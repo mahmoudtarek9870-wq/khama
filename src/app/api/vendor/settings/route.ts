@@ -1,0 +1,41 @@
+import { NextRequest, NextResponse } from "next/server";
+import { prisma } from "@/lib/prisma";
+import { getCurrentUser } from "@/lib/auth";
+import { vendorSettingsSchema } from "@/lib/validations";
+
+export async function PATCH(request: NextRequest) {
+  try {
+    const user = await getCurrentUser();
+    if (!user || user.role !== "VENDOR" || !user.vendor) {
+      return NextResponse.json({ error: "غير مصرح" }, { status: 403 });
+    }
+
+    const body = await request.json();
+    const parsed = vendorSettingsSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: parsed.error.issues[0]?.message ?? "بيانات الإعدادات غير صالحة" },
+        { status: 400 }
+      );
+    }
+
+    const updated = await prisma.vendor.update({
+      where: { id: user.vendor.id },
+      data: {
+        bio: parsed.data.bio,
+        returnPolicy: parsed.data.returnPolicy,
+        freeShippingThreshold:
+          parsed.data.freeShippingThreshold === 0
+            ? null
+            : parsed.data.freeShippingThreshold ?? null,
+      },
+    });
+
+    return NextResponse.json({ vendor: updated });
+  } catch {
+    return NextResponse.json(
+      { error: "تعذر تحديث إعدادات المتجر" },
+      { status: 500 }
+    );
+  }
+}

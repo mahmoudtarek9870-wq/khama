@@ -1,0 +1,78 @@
+import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
+import { prisma } from "@/lib/prisma";
+import { getCurrentUser } from "@/lib/auth";
+
+const updateProductSchema = z.object({
+  isActive: z.boolean().optional(),
+  cutType: z.enum(["SLIM", "REGULAR", "OVERSIZED"]).optional(),
+});
+
+export async function PATCH(
+  request: NextRequest,
+  context: { params: Promise<{ id: string }> }
+) {
+  try {
+    const user = await getCurrentUser();
+    if (!user || user.role !== "VENDOR" || !user.vendor) {
+      return NextResponse.json({ error: "غير مصرح" }, { status: 403 });
+    }
+
+    const { id } = await context.params;
+    const body = await request.json();
+    const parsed = updateProductSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json({ error: "بيانات غير صالحة" }, { status: 400 });
+    }
+
+    const product = await prisma.product.findUnique({ where: { id } });
+    if (!product || product.vendorId !== user.vendor.id) {
+      return NextResponse.json({ error: "المنتج غير موجود" }, { status: 404 });
+    }
+
+    let nextSizeChartJson: string | undefined;
+    if (parsed.data.cutType) {
+      try {
+        const parsedChart = JSON.parse(product.sizeChartJson) as Record<
+          string,
+          unknown
+        >;
+        nextSizeChartJson = JSON.stringify({
+          ...parsedChart,
+          cutType: parsed.data.cutType,
+        });
+      } catch {
+        nextSizeChartJson = JSON.stringify({
+          cutType: parsed.data.cutType,
+          unit: "سم",
+          headers: ["المقاس", "عرض الصدر", "الطول"],
+          rows: [
+            ["S", "108", "68"],
+            ["M", "114", "71"],
+            ["L", "120", "74"],
+            ["XL", "126", "77"],
+          ],
+        });
+      }
+    }
+
+    const updated = await prisma.product.update({
+      where: { id },
+      data: {
+        ...(parsed.data.isActive !== undefined
+          ? { isActive: parsed.data.isActive }
+          : {}),
+        ...(nextSizeChartJson !== undefined
+          ? { sizeChartJson: nextSizeChartJson }
+          : {}),
+      },
+    });
+
+    return NextResponse.json({ product: updated });
+  } catch {
+    return NextResponse.json(
+      { error: "تعذر تحديث بيانات المنتج" },
+      { status: 500 }
+    );
+  }
+}

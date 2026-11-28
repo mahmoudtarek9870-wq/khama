@@ -1,0 +1,79 @@
+import React, { Suspense } from "react";
+import { notFound } from "next/navigation";
+import { prisma } from "@/lib/prisma";
+import { queryCatalogProducts } from "@/lib/catalog";
+import { roundMoney } from "@/lib/constants";
+import { BrandStoreClient } from "@/components/BrandStoreClient";
+
+async function BrandLoader({ params }: { params: Promise<{ slug: string }> }) {
+  const { slug } = await params;
+
+  const vendor = await prisma.vendor.findUnique({
+    where: { slug },
+  });
+
+  if (!vendor || vendor.status !== "APPROVED") {
+    notFound();
+  }
+
+  const [products, reviews] = await Promise.all([
+    queryCatalogProducts({ vendorIdOnly: vendor.id }),
+    prisma.review.findMany({
+      where: { product: { vendorId: vendor.id } },
+      select: { rating: true },
+    }),
+  ]);
+
+  const averageRating =
+    reviews.length > 0
+      ? roundMoney(
+          reviews.reduce((sum, r) => sum + r.rating, 0) / reviews.length
+        )
+      : 4.8;
+
+  return (
+    <BrandStoreClient
+      brand={{
+        id: vendor.id,
+        storeName: vendor.storeName,
+        slug: vendor.slug,
+        logoUrl: vendor.logoUrl,
+        coverUrl: vendor.coverUrl,
+        bio: vendor.bio,
+        returnPolicy: vendor.returnPolicy,
+        socialHandle: vendor.socialHandle,
+        freeShippingThreshold: vendor.freeShippingThreshold,
+        isVerified: vendor.isVerified,
+        averageRating,
+        reviewCount: reviews.length,
+      }}
+      products={products}
+    />
+  );
+}
+
+export default function BrandPage({
+  params,
+}: {
+  params: Promise<{ slug: string }>;
+}) {
+  return (
+    <Suspense
+      fallback={
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 space-y-6">
+          <div className="h-72 rounded-3xl bg-stone-200 animate-pulse" />
+          <div className="grid grid-cols-1 sm:grid-cols-4 gap-5">
+            {Array.from({ length: 4 }).map((_, i) => (
+              <div
+                key={i}
+                className="h-96 rounded-2xl bg-stone-200 animate-pulse"
+              />
+            ))}
+          </div>
+        </div>
+      }
+    >
+      <BrandLoader params={params} />
+    </Suspense>
+  );
+}

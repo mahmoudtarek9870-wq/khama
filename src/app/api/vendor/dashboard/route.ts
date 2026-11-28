@@ -1,0 +1,132 @@
+import { NextResponse } from "next/server";
+import { prisma } from "@/lib/prisma";
+import { getCurrentUser } from "@/lib/auth";
+import { roundMoney } from "@/lib/constants";
+
+export async function GET() {
+  try {
+    const user = await getCurrentUser();
+    if (!user || user.role !== "VENDOR" || !user.vendor) {
+      return NextResponse.json(
+        { error: "يرجى تسجيل الدخول بحساب تاجر أو التبديل من الشريط العلوي" },
+        { status: 403 }
+      );
+    }
+
+    const vendor = await prisma.vendor.findUnique({
+      where: { id: user.vendor.id },
+    });
+
+    if (!vendor) {
+      return NextResponse.json({ error: "البراند غير موجود" }, { status: 404 });
+    }
+
+    const [vendorOrders, products, returns, promoCodes, categories] =
+      await Promise.all([
+        prisma.vendorOrder.findMany({
+          where: { vendorId: vendor.id },
+          orderBy: { updatedAt: "desc" },
+          include: {
+            order: {
+              select: {
+                id: true,
+                orderNumber: true,
+                customerName: true,
+                customerPhone: true,
+                shippingAddress: true,
+                governorate: true,
+                paymentMethod: true,
+                paymentStatus: true,
+                createdAt: true,
+              },
+            },
+            items: {
+              include: {
+                variant: {
+                  include: {
+                    product: { select: { id: true, title: true, slug: true } },
+                    images: { orderBy: { sortOrder: "asc" }, take: 1 },
+                  },
+                },
+              },
+            },
+          },
+        }),
+        prisma.product.findMany({
+          where: { vendorId: vendor.id },
+          orderBy: { createdAt: "desc" },
+          include: {
+            category: { select: { id: true, name: true, slug: true } },
+            variants: { orderBy: [{ colorName: "asc" }, { size: "asc" }] },
+            images: { orderBy: { sortOrder: "asc" }, take: 2 },
+          },
+        }),
+        prisma.returnRequest.findMany({
+          where: { vendorOrder: { vendorId: vendor.id } },
+          orderBy: { createdAt: "desc" },
+          include: {
+            customer: { select: { id: true, name: true, phone: true } },
+            vendorOrder: {
+              select: {
+                id: true,
+                status: true,
+                order: { select: { orderNumber: true } },
+              },
+            },
+            orderItem: {
+              include: {
+                variant: {
+                  include: {
+                    product: { select: { id: true, title: true, slug: true } },
+                  },
+                },
+              },
+            },
+          },
+        }),
+        prisma.promoCode.findMany({
+          where: { vendorId: vendor.id },
+          orderBy: { code: "asc" },
+        }),
+        prisma.category.findMany({
+          orderBy: { name: "asc" },
+        }),
+      ]);
+
+    const nonCancelledOrders = vendorOrders.filter(
+      (vo) => vo.status !== "CANCELLED"
+    );
+    const totalSales = roundMoney(
+      nonCancelledOrders.reduce((sum, vo) => sum + vo.subtotal, 0)
+    );
+    const totalCommission = roundMoney(
+      nonCancelledOrders.reduce((sum, vo) => sum + vo.commissionAmount, 0)
+    );
+    const netPayout = roundMoney(
+      nonCancelledOrders.reduce((sum, vo) => sum + vo.netPayout, 0)
+    );
+    const activeOrdersCount = vendorOrders.filter((vo) =>
+      ["PENDING", "CONFIRMED", "PROCESSING", "SHIPPED"].includes(vo.status)
+    ).length;
+
+    return NextResponse.json({
+      vendor,
+      kpis: {
+        totalSales,
+        totalCommission,
+        netPayout,
+        activeOrdersCount,
+      },
+      vendorOrders,
+      products,
+      returns,
+      promoCodes,
+      categories,
+    });
+  } catch {
+    return NextResponse.json(
+      { error: "تعذر تحميل بيانات لوحة التاجر" },
+      { status: 500 }
+    );
+  }
+}
