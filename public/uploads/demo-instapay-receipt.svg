@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="520" height="680" viewBox="0 0 520 680">
+  <rect width="520" height="680" rx="24" fill="#f8f6f2"/>
+  <rect x="24" y="24" width="472" height="632" rx="20" fill="#ffffff" stroke="#e5dfd5" stroke-width="2"/>
+  <rect x="24" y="24" width="472" height="104" rx="20" fill="#4f2269"/>
+  <text x="260" y="72" text-anchor="middle" font-family="Arial, sans-serif" font-size="28" font-weight="bold" fill="#ffffff">InstaPay إيصال تحويل</text>
+  <text x="260" y="104" text-anchor="middle" font-family="Arial, sans-serif" font-size="16" fill="#e9d8f4">تمت العملية بنجاح ✓</text>
+
+  <text x="260" y="185" text-anchor="middle" font-family="Arial, sans-serif" font-size="40" font-weight="bold" fill="#18181b">70.00 EGP</text>
+  <text x="260" y="218" text-anchor="middle" font-family="Arial, sans-serif" font-size="15" fill="#71717a">عربون الشحن — طلب خامة</text>
+
+  <line x1="56" y1="250" x2="464" y2="250" stroke="#ece6dc" stroke-width="2"/>
+
+  <text x="440" y="295" text-anchor="end" font-family="Arial, sans-serif" font-size="16" fill="#71717a">إلى حساب:</text>
+  <text x="80" y="295" text-anchor="start" font-family="monospace" font-size="16" font-weight="bold" fill="#18181b">khama.store@instapay</text>
+
+  <text x="440" y="340" text-anchor="end" font-family="Arial, sans-serif" font-size="16" fill="#71717a">المرسل:</text>
+  <text x="80" y="340" text-anchor="start" font-family="monospace" font-size="16" font-weight="bold" fill="#18181b">01123456789</text>
+
+  <text x="440" y="385" text-anchor="end" font-family="Arial, sans-serif" font-size="16" fill="#71717a">رقم المرجع:</text>
+  <text x="80" y="385" text-anchor="start" font-family="monospace" font-size="16" font-weight="bold" fill="#18181b">IPA-99210-EG</text>
+
+  <text x="440" y="430" text-anchor="end" font-family="Arial, sans-serif" font-size="16" fill="#71717a">التاريخ:</text>
+  <text x="80" y="430" text-anchor="start" font-family="Arial, sans-serif" font-size="16" fill="#18181b">2026-12-04 18:45</text>
+
+  <rect x="56" y="490" width="408" height="110" rx="14" fill="#f0fdf4" stroke="#bbf7d0"/>
+  <text x="260" y="542" text-anchor="middle" font-family="Arial, sans-serif" font-size="18" font-weight="bold" fill="#166534">إيصال تجريبي للتحقق في لوحة الإدارة</text>
+  <text x="260" y="572" text-anchor="middle" font-family="Arial, sans-serif" font-size="14" fill="#15803d">KHAMA MVP Operations Demo</text>
+</svg>

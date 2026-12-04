@@ -11,8 +11,12 @@ import {
   Smartphone,
   Tag,
   Truck,
+  Upload,
+  Wallet,
+  Copy,
+  X,
 } from "lucide-react";
-import type { PaymentMethod } from "@prisma/client";
+import type { PaymentMethod, PaymentScope } from "@prisma/client";
 import { useAuthCart } from "@/components/AuthCartProvider";
 import {
   GOVERNORATES,
@@ -23,7 +27,8 @@ import type { CartQuoteResult } from "@/lib/checkout-engine";
 
 export default function CheckoutPage() {
   const router = useRouter();
-  const { user, cart, clearCart, showToast, switchDemoRole } = useAuthCart();
+  const { user, cart, removeVariantsFromCart, clearCart, showToast, switchDemoRole } =
+    useAuthCart();
 
   const [customerNameInput, setCustomerNameInput] = useState<string | null>(null);
   const [customerPhoneInput, setCustomerPhoneInput] = useState<string | null>(
@@ -34,6 +39,20 @@ export default function CheckoutPage() {
   const [shippingAddress, setShippingAddress] = useState("");
   const [governorate, setGovernorate] = useState<GovernorateKey>("Cairo");
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("COD");
+  const [paymentScope, setPaymentScope] =
+    useState<PaymentScope>("SHIPPING_DEPOSIT");
+  const [paymentReceiptUrl, setPaymentReceiptUrl] = useState("");
+  const [uploadingReceipt, setUploadingReceipt] = useState(false);
+  const [senderReference, setSenderReference] = useState("");
+  const [paymentConfig, setPaymentConfig] = useState<{
+    enableOnlineGateways: boolean;
+    instapayHandle: string;
+    vodafoneCashNumber: string;
+  }>({
+    enableOnlineGateways: false,
+    instapayHandle: "",
+    vodafoneCashNumber: "",
+  });
   const [promoInput, setPromoInput] = useState("");
   const [appliedPromo, setAppliedPromo] = useState("");
   const [quote, setQuote] = useState<CartQuoteResult | null>(null);
@@ -82,7 +101,16 @@ export default function CheckoutPage() {
           signal: controller.signal,
         });
         if (res.ok) {
-          setQuote(await res.json());
+          const data = (await res.json()) as CartQuoteResult;
+          if (data.missingVariantIds && data.missingVariantIds.length > 0) {
+            removeVariantsFromCart(data.missingVariantIds);
+            showToast(
+              "تمت إزالة منتج لم يعد متوفراً من حقيبة التسوق",
+              "info"
+            );
+            return;
+          }
+          setQuote(data);
         }
       } catch {
         // ignore abort
@@ -92,7 +120,78 @@ export default function CheckoutPage() {
     };
     void loadQuote();
     return () => controller.abort();
-  }, [cart, governorate, appliedPromo]);
+  }, [cart, governorate, appliedPromo, removeVariantsFromCart, showToast]);
+
+  useEffect(() => {
+    let active = true;
+    const loadConfig = async () => {
+      try {
+        const res = await fetch("/api/config/payment", { cache: "no-store" });
+        if (res.ok && active) {
+          const json = await res.json();
+          setPaymentConfig({
+            enableOnlineGateways: Boolean(json.enableOnlineGateways),
+            instapayHandle: json.instapayHandle || "",
+            vodafoneCashNumber: json.vodafoneCashNumber || "",
+          });
+        }
+      } catch {
+        // fallback defaults
+      }
+    };
+    const t = setTimeout(() => {
+      void loadConfig();
+    }, 0);
+    return () => {
+      active = false;
+      clearTimeout(t);
+    };
+  }, []);
+
+  const isTransferMethod =
+    paymentMethod === "INSTAPAY" || paymentMethod === "VODAFONE_CASH";
+
+  const handleReceiptUpload = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const allowed = ["image/jpeg", "image/jpg", "image/png", "image/webp"];
+    if (!allowed.includes(file.type)) {
+      const msg = "يرجى اختيار صورة إيصال بصيغة JPG أو PNG أو WEBP";
+      setError(msg);
+      showToast(msg, "error");
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      const msg = "الحد الأقصى لحجم صورة الإيصال 5 ميجابايت";
+      setError(msg);
+      showToast(msg, "error");
+      return;
+    }
+
+    setError(null);
+    setUploadingReceipt(true);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      fd.append("purpose", "receipt");
+      const res = await fetch("/api/upload", { method: "POST", body: fd });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "تعذر رفع صورة الإيصال");
+        showToast(data.error || "تعذر رفع صورة الإيصال", "error");
+        return;
+      }
+      setPaymentReceiptUrl(data.url);
+      showToast("تم رفع صورة إيصال التحويل بنجاح");
+    } catch {
+      setError("حدث خطأ أثناء رفع صورة الإيصال");
+    } finally {
+      setUploadingReceipt(false);
+    }
+  };
 
   const handleApplyPromo = (e: React.FormEvent) => {
     e.preventDefault();
@@ -114,6 +213,19 @@ export default function CheckoutPage() {
       return;
     }
 
+    if (isTransferMethod && !paymentReceiptUrl.trim()) {
+      const msg = "يرجى رفع صورة إيصال التحويل قبل تأكيد الطلب";
+      setError(msg);
+      showToast(msg, "error");
+      return;
+    }
+
+    const effectiveScope: PaymentScope = isTransferMethod
+      ? quote && quote.shippingTotal <= 0
+        ? "FULL"
+        : paymentScope
+      : "NONE";
+
     setSubmitting(true);
     try {
       const res = await fetch("/api/checkout", {
@@ -126,6 +238,12 @@ export default function CheckoutPage() {
           shippingAddress,
           governorate,
           paymentMethod,
+          paymentScope: effectiveScope,
+          paymentReceiptUrl: isTransferMethod ? paymentReceiptUrl : null,
+          senderReference:
+            isTransferMethod && senderReference.trim()
+              ? senderReference.trim()
+              : null,
           promoCode: appliedPromo || undefined,
         }),
       });
@@ -279,22 +397,32 @@ export default function CheckoutPage() {
             {[
               {
                 key: "COD" as PaymentMethod,
-                title: "الدفع عند الاستلام",
+                title: "الدفع عند الاستلام (COD)",
                 desc: "كاش للمندوب عند استلام الشحنة",
                 icon: Banknote,
               },
               {
                 key: "INSTAPAY" as PaymentMethod,
-                title: "تحويل إنستاباي",
-                desc: "InstaPay فوري بدون رسوم",
+                title: "تحويل إنستا باي (InstaPay)",
+                desc: "تحويل لحظي مع إرفاق الإيصال",
                 icon: Smartphone,
               },
               {
-                key: "ONLINE" as PaymentMethod,
-                title: "بطاقة بنكية",
-                desc: "فيزا / ماستركارد / ميزة",
-                icon: CreditCard,
+                key: "VODAFONE_CASH" as PaymentMethod,
+                title: "فودافون كاش",
+                desc: "محفظة إلكترونية مع إرفاق الإيصال",
+                icon: Wallet,
               },
+              ...(paymentConfig.enableOnlineGateways
+                ? [
+                    {
+                      key: "ONLINE" as PaymentMethod,
+                      title: "بطاقة بنكية (أونلاين)",
+                      desc: "فيزا / ماستركارد / ميزة",
+                      icon: CreditCard,
+                    },
+                  ]
+                : []),
             ].map((pm) => {
               const Icon = pm.icon;
               const active = paymentMethod === pm.key;
@@ -302,7 +430,16 @@ export default function CheckoutPage() {
                 <button suppressHydrationWarning
                   key={pm.key}
                   type="button"
-                  onClick={() => setPaymentMethod(pm.key)}
+                  onClick={() => {
+                    setPaymentMethod(pm.key);
+                    if (
+                      (pm.key === "INSTAPAY" || pm.key === "VODAFONE_CASH") &&
+                      quote &&
+                      quote.shippingTotal <= 0
+                    ) {
+                      setPaymentScope("FULL");
+                    }
+                  }}
                   className={`text-right p-4 rounded-2xl border transition cursor-pointer space-y-1.5 ${
                     active
                       ? "border-[#141414] bg-[#141414] text-white"
@@ -323,15 +460,162 @@ export default function CheckoutPage() {
             })}
           </div>
 
-          {paymentMethod === "INSTAPAY" && (
-            <div className="rounded-2xl bg-[#FAF8F5] border border-[#E6E0D6] p-4 text-xs text-stone-700 space-y-1">
-              <p className="font-extrabold text-[#141414]">
-                تفاصيل الدفع عبر InstaPay:
-              </p>
-              <p>
-                عنوان الدفع: <strong className="font-mono">khama.eg@instapay</strong>{" "}
-                — سيتم تأكيد طلبك فوراً ومتابعته في صفحة طلباتي.
-              </p>
+          {isTransferMethod && quote && (
+            <div className="rounded-2xl bg-[#FAF8F5] border border-[#E6E0D6] p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-stone-200">
+                <div>
+                  <p className="text-sm font-extrabold text-[#141414]">
+                    {paymentMethod === "INSTAPAY"
+                      ? "بيانات التحويل عبر إنستا باي (InstaPay)"
+                      : "بيانات التحويل عبر فودافون كاش"}
+                  </p>
+                  <p className="text-xs text-stone-500 mt-0.5">
+                    حوّل المبلغ المطلوب ثم ارفع صورة الإيصال ليقوم فريقنا بمراجعتها وتأكيد الطلب
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-2 bg-white border border-[#E6E0D6] rounded-xl px-3.5 py-2">
+                  <span className="font-mono font-extrabold text-sm text-[#141414]" dir="ltr">
+                    {paymentMethod === "INSTAPAY"
+                      ? paymentConfig.instapayHandle || "khama.store@instapay"
+                      : paymentConfig.vodafoneCashNumber || "01001234567"}
+                  </span>
+                  <button
+                    suppressHydrationWarning
+                    type="button"
+                    onClick={() => {
+                      const val =
+                        paymentMethod === "INSTAPAY"
+                          ? paymentConfig.instapayHandle ||
+                            "khama.store@instapay"
+                          : paymentConfig.vodafoneCashNumber || "01001234567";
+                      navigator.clipboard?.writeText(val);
+                      showToast("تم نسخ بيانات التحويل");
+                    }}
+                    className="text-stone-500 hover:text-[#141414] cursor-pointer"
+                    title="نسخ"
+                  >
+                    <Copy className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+
+              {/* Payment Scope */}
+              <div className="space-y-2">
+                <label className="text-xs font-extrabold text-stone-700 block">
+                  اختر مبلغ التحويل:
+                </label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <button
+                    suppressHydrationWarning
+                    type="button"
+                    disabled={quote.shippingTotal <= 0}
+                    onClick={() => setPaymentScope("SHIPPING_DEPOSIT")}
+                    className={`p-3.5 rounded-xl border text-right transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+                      paymentScope === "SHIPPING_DEPOSIT" &&
+                      quote.shippingTotal > 0
+                        ? "border-[#141414] bg-white ring-2 ring-[#141414]/10"
+                        : "border-[#E6E0D6] bg-white/60 hover:border-stone-400"
+                    }`}
+                  >
+                    <div className="text-xs font-extrabold text-[#141414]">
+                      دفع عربون الشحن فقط والباقي عند الاستلام
+                    </div>
+                    <div className="text-[11px] text-stone-500 mt-1">
+                      {quote.shippingTotal > 0 ? (
+                        <>
+                          تحويل الآن:{" "}
+                          <strong className="text-[#A45A45]">
+                            {formatEGP(quote.shippingTotal)}
+                          </strong>{" "}
+                          · المتبقي عند الاستلام:{" "}
+                          <strong>
+                            {formatEGP(quote.totalAmount - quote.shippingTotal)}
+                          </strong>
+                        </>
+                      ) : (
+                        "الشحن مجاني لهذا الطلب"
+                      )}
+                    </div>
+                  </button>
+
+                  <button
+                    suppressHydrationWarning
+                    type="button"
+                    onClick={() => setPaymentScope("FULL")}
+                    className={`p-3.5 rounded-xl border text-right transition cursor-pointer ${
+                      paymentScope === "FULL" || quote.shippingTotal <= 0
+                        ? "border-[#141414] bg-white ring-2 ring-[#141414]/10"
+                        : "border-[#E6E0D6] bg-white/60 hover:border-stone-400"
+                    }`}
+                  >
+                    <div className="text-xs font-extrabold text-[#141414]">
+                      دفع كامل قيمة الطلب
+                    </div>
+                    <div className="text-[11px] text-stone-500 mt-1">
+                      تحويل الآن:{" "}
+                      <strong className="text-emerald-700">
+                        {formatEGP(quote.totalAmount)}
+                      </strong>{" "}
+                      · المتبقي عند الاستلام: <strong>0 ج.م</strong>
+                    </div>
+                  </button>
+                </div>
+              </div>
+
+              {/* Receipt Upload + Sender Reference */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                <div className="space-y-1.5">
+                  <label className="text-xs font-extrabold text-stone-700 block">
+                    صورة إيصال التحويل (إجباري — JPG/PNG/WEBP، حتى 5MB)
+                  </label>
+                  <label className="flex items-center justify-center gap-2 rounded-xl border border-dashed border-stone-400 bg-white px-4 py-3 text-xs font-bold hover:border-[#141414] cursor-pointer">
+                    <Upload className="w-4 h-4 text-[#A45A45]" />
+                    <span>
+                      {uploadingReceipt
+                        ? "جاري رفع الإيصال..."
+                        : paymentReceiptUrl
+                        ? "تغيير صورة الإيصال"
+                        : "اختر صورة إيصال التحويل"}
+                    </span>
+                    <input
+                      suppressHydrationWarning
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      onChange={handleReceiptUpload}
+                      className="hidden"
+                    />
+                  </label>
+                  {paymentReceiptUrl && (
+                    <div className="flex items-center justify-between gap-2 bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2 text-[11px] text-emerald-800 font-bold">
+                      <span>✓ تم رفع الإيصال بنجاح</span>
+                      <button
+                        suppressHydrationWarning
+                        type="button"
+                        onClick={() => setPaymentReceiptUrl("")}
+                        className="text-red-600 hover:underline inline-flex items-center gap-0.5 cursor-pointer"
+                      >
+                        <X className="w-3 h-3" />
+                        حذف
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-stone-600 block">
+                    رقم الهاتف المحوّل منه / رقم المرجع (اختياري)
+                  </label>
+                  <input
+                    suppressHydrationWarning
+                    type="text"
+                    value={senderReference}
+                    onChange={(e) => setSenderReference(e.target.value)}
+                    placeholder="مثال: 010xxxxxxxx أو IPA-9921"
+                    className="w-full rounded-xl border border-[#E6E0D6] bg-white px-3.5 py-3 text-xs font-mono"
+                  />
+                </div>
+              </div>
             </div>
           )}
 
@@ -463,13 +747,36 @@ export default function CheckoutPage() {
                   <span>الإجمالي المستحق</span>
                   <span>{formatEGP(quote.totalAmount)}</span>
                 </div>
+                {isTransferMethod && (
+                  <div className="space-y-1.5 pt-2 border-t border-stone-200 text-xs">
+                    <div className="flex justify-between font-extrabold text-emerald-700">
+                      <span>المطلوب تحويله الآن:</span>
+                      <span>
+                        {formatEGP(
+                          quote.shippingTotal <= 0 || paymentScope === "FULL"
+                            ? quote.totalAmount
+                            : quote.shippingTotal
+                        )}
+                      </span>
+                    </div>
+                    <div className="flex justify-between font-bold text-[#A45A45]">
+                      <span>المتبقي عند الاستلام (COD):</span>
+                      <span>
+                        {formatEGP(
+                          quote.shippingTotal <= 0 || paymentScope === "FULL"
+                            ? 0
+                            : quote.totalAmount - quote.shippingTotal
+                        )}
+                      </span>
+                    </div>
+                  </div>
+                )}
               </div>
 
               <div className="flex items-center gap-2 text-[11px] text-stone-500 pt-1">
                 <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0" />
                 <span>
-                  يتم التحقق من المخزون والأسعار وتخصيص الشحن ذرياً لحظة تأكيد
-                  الطلب.
+                  يتم حجز المخزون فور الطلب ويبدأ التجهيز والشحن بمجرد تأكيد الإدارة.
                 </span>
               </div>
             </div>

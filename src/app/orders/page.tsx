@@ -12,15 +12,23 @@ import {
   ArrowLeft,
 } from "lucide-react";
 import type {
+  CourierName,
+  OrderStatus,
   PaymentMethod,
+  PaymentScope,
   ProductSize,
+  PaymentVerificationStatus,
   ReturnStatus,
   ReturnType,
   VendorOrderStatus,
 } from "@prisma/client";
 import { useAuthCart } from "@/components/AuthCartProvider";
 import {
+  COURIER_LABELS,
+  ORDER_STATUS_LABELS,
   PAYMENT_METHOD_LABELS,
+  PAYMENT_SCOPE_LABELS,
+  PAYMENT_VERIFICATION_LABELS,
   PRODUCT_SIZES,
   RETURN_STATUS_LABELS,
   RETURN_TYPE_LABELS,
@@ -65,6 +73,7 @@ interface VendorOrderDTO {
   shippingFee: number;
   discountAllocated: number;
   status: VendorOrderStatus;
+  courierName: CourierName | null;
   trackingNumber: string | null;
   vendor: {
     id: string;
@@ -88,7 +97,13 @@ interface MasterOrderDTO {
   discountAmount: number;
   totalAmount: number;
   promoCodeUsed: string | null;
+  status: OrderStatus;
   paymentMethod: PaymentMethod;
+  paymentScope: PaymentScope;
+  paidAmount: number;
+  remainingCodAmount: number;
+  paymentVerificationStatus: PaymentVerificationStatus;
+  paymentRejectionReason: string | null;
   createdAt: string;
   vendorOrders: VendorOrderDTO[];
 }
@@ -301,14 +316,61 @@ function OrdersContent() {
                     {order.shippingAddress} ·{" "}
                     {PAYMENT_METHOD_LABELS[order.paymentMethod]}
                   </p>
+                  <div className="flex flex-wrap items-center gap-2 pt-1.5 text-[11px]">
+                    <span
+                      className={`px-2.5 py-0.5 rounded-full font-extrabold ${
+                        order.status === "COMPLETED"
+                          ? "bg-emerald-100 text-emerald-800"
+                          : order.status === "CANCELLED"
+                          ? "bg-red-100 text-red-700"
+                          : order.status === "CONFIRMED"
+                          ? "bg-blue-100 text-blue-800"
+                          : "bg-amber-100 text-amber-800"
+                      }`}
+                    >
+                      {ORDER_STATUS_LABELS[order.status]}
+                    </span>
+                    {order.paymentMethod !== "COD" && (
+                      <span
+                        className={`px-2.5 py-0.5 rounded-full font-bold ${
+                          order.paymentVerificationStatus === "APPROVED"
+                            ? "bg-emerald-100 text-emerald-800"
+                            : order.paymentVerificationStatus === "REJECTED"
+                            ? "bg-red-100 text-red-700"
+                            : "bg-amber-100 text-amber-800"
+                        }`}
+                      >
+                        {PAYMENT_VERIFICATION_LABELS[order.paymentVerificationStatus]}
+                      </span>
+                    )}
+                    {order.paymentScope !== "NONE" && (
+                      <span className="text-stone-600 font-bold">
+                        ({PAYMENT_SCOPE_LABELS[order.paymentScope]})
+                      </span>
+                    )}
+                  </div>
+                  {order.paymentVerificationStatus === "REJECTED" &&
+                    order.paymentRejectionReason && (
+                      <p className="text-xs font-bold text-red-700 mt-1">
+                        سبب رفض الإيصال: {order.paymentRejectionReason}
+                      </p>
+                    )}
                 </div>
 
-                <div className="text-left">
+                <div className="text-left space-y-0.5">
                   <span className="text-xs text-stone-500 block">
-                    الإجمالي المدفوع
+                    إجمالي الطلب
                   </span>
-                  <span className="text-lg font-extrabold text-[#141414]">
+                  <span className="text-lg font-extrabold text-[#141414] block">
                     {formatEGP(order.totalAmount)}
+                  </span>
+                  {order.paidAmount > 0 && (
+                    <span className="text-[11px] font-bold text-emerald-700 block">
+                      مدفوع بالتحويل: {formatEGP(order.paidAmount)}
+                    </span>
+                  )}
+                  <span className="text-[11px] font-bold text-stone-600 block">
+                    المطلوب عند الاستلام: {formatEGP(order.remainingCodAmount)}
                   </span>
                 </div>
               </div>
@@ -344,17 +406,21 @@ function OrdersContent() {
                         </Link>
 
                         <div className="flex flex-wrap items-center gap-2">
-                          {vo.trackingNumber && (
+                          {(vo.courierName || vo.trackingNumber) && (
                             <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-stone-100 text-xs font-mono font-bold text-stone-700">
                               <Truck className="w-3.5 h-3.5 text-[#A45A45]" />
-                              {vo.trackingNumber}
+                              {vo.courierName
+                                ? `${COURIER_LABELS[vo.courierName]} · `
+                                : ""}
+                              {vo.trackingNumber ?? ""}
                             </span>
                           )}
                           <span
                             className={`px-3 py-1 rounded-full text-xs font-extrabold ${
                               vo.status === "DELIVERED"
                                 ? "bg-emerald-100 text-emerald-800"
-                                : vo.status === "CANCELLED"
+                                : vo.status === "CANCELLED" ||
+                                  vo.status === "RETURNED"
                                 ? "bg-red-100 text-red-700"
                                 : "bg-amber-100 text-amber-900"
                             }`}
@@ -365,7 +431,7 @@ function OrdersContent() {
                       </div>
 
                       {/* Independent Status Stepper */}
-                      {vo.status !== "CANCELLED" && (
+                      {vo.status !== "CANCELLED" && vo.status !== "RETURNED" && (
                         <div className="grid grid-cols-5 gap-2 pt-1">
                           {VENDOR_ORDER_STEPS.map((step, idx) => {
                             const done = idx <= currentStepIdx;

@@ -28,6 +28,20 @@ export async function PATCH(request: NextRequest) {
           parsed.data.freeShippingThreshold === 0
             ? null
             : parsed.data.freeShippingThreshold ?? null,
+        ...(parsed.data.telegramChatId !== undefined
+          ? {
+              telegramChatId:
+                parsed.data.telegramChatId && parsed.data.telegramChatId.trim()
+                  ? parsed.data.telegramChatId.trim()
+                  : null,
+            }
+          : {}),
+        ...(parsed.data.telegramNotificationsEnabled !== undefined
+          ? {
+              telegramNotificationsEnabled:
+                parsed.data.telegramNotificationsEnabled,
+            }
+          : {}),
       },
     });
 

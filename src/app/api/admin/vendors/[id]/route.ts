@@ -46,6 +46,20 @@ export async function PATCH(
         ...(parsed.data.isVerified !== undefined
           ? { isVerified: parsed.data.isVerified }
           : {}),
+        ...(parsed.data.telegramChatId !== undefined
+          ? {
+              telegramChatId:
+                parsed.data.telegramChatId && parsed.data.telegramChatId.trim()
+                  ? parsed.data.telegramChatId.trim()
+                  : null,
+            }
+          : {}),
+        ...(parsed.data.telegramNotificationsEnabled !== undefined
+          ? {
+              telegramNotificationsEnabled:
+                parsed.data.telegramNotificationsEnabled,
+            }
+          : {}),
       },
     });
 

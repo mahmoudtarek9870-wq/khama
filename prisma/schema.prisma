@@ -31,7 +31,21 @@ enum ProductSize {
 enum PaymentMethod {
   COD
   INSTAPAY
+  VODAFONE_CASH
   ONLINE
+}
+
+enum PaymentScope {
+  NONE
+  SHIPPING_DEPOSIT
+  FULL
+}
+
+enum PaymentVerificationStatus {
+  NOT_REQUIRED
+  PENDING_REVIEW
+  APPROVED
+  REJECTED
 }
 
 enum PaymentStatus {
@@ -40,13 +54,46 @@ enum PaymentStatus {
   FAILED
 }
 
-enum VendorOrderStatus {
-  PENDING
+enum OrderStatus {
+  PENDING_CONFIRMATION
   CONFIRMED
-  PROCESSING
+  COMPLETED
+  CANCELLED
+}
+
+enum VendorOrderStatus {
+  PENDING_CONFIRMATION
+  CONFIRMED
+  READY_FOR_PICKUP
   SHIPPED
   DELIVERED
   CANCELLED
+  RETURNED
+}
+
+enum CourierName {
+  BOSTA
+  TURBO
+  MYLERZ
+  SIDEUP
+  OTHER
+}
+
+enum LedgerEntryType {
+  ORDER_DELIVERY
+  ADJUSTMENT
+}
+
+enum LedgerStatus {
+  UNSETTLED
+  SETTLED
+}
+
+enum PayoutMethod {
+  INSTAPAY
+  BANK_TRANSFER
+  VODAFONE_CASH
+  CASH
 }
 
 enum FitFeedback {
@@ -97,17 +144,22 @@ model Vendor {
   coverUrl              String
   bio                   String
   returnPolicy          String
-  socialHandle          String?
-  commissionRate        Float        @default(10.0)
-  freeShippingThreshold Float?
-  status                VendorStatus @default(PENDING)
-  isVerified            Boolean      @default(false)
-  createdAt             DateTime     @default(now())
+  socialHandle                String?
+  commissionRate              Float        @default(12.0)
+  telegramChatId              String?
+  telegramNotificationsEnabled Boolean     @default(true)
+  telegramLinkToken           String?      @unique
+  freeShippingThreshold       Float?
+  status                      VendorStatus @default(PENDING)
+  isVerified                  Boolean      @default(false)
+  createdAt                   DateTime     @default(now())
 
-  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
-  products     Product[]
-  vendorOrders VendorOrder[]
-  promoCodes   PromoCode[]
+  user          User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  products      Product[]
+  vendorOrders  VendorOrder[]
+  promoCodes    PromoCode[]
+  ledgerEntries VendorLedgerEntry[]
+  payouts       VendorPayout[]
 
   @@index([userId])
   @@index([status])
@@ -183,46 +235,67 @@ model ProductImage {
 }
 
 model Order {
-  id              String        @id @default(cuid())
-  orderNumber     String        @unique
-  customerId      String
-  customerName    String
-  customerPhone   String
-  shippingAddress String
-  governorate     String
-  subtotalAmount  Float
-  shippingTotal   Float
-  discountAmount  Float         @default(0)
-  totalAmount     Float
-  promoCodeUsed   String?
-  paymentMethod   PaymentMethod
-  paymentStatus   PaymentStatus @default(PENDING)
-  createdAt       DateTime      @default(now())
+  id                        String                    @id @default(cuid())
+  orderNumber               String                    @unique
+  customerId                String
+  customerName              String
+  customerPhone             String
+  shippingAddress           String
+  governorate               String
+  subtotalAmount            Float
+  shippingTotal             Float
+  discountAmount            Float                     @default(0)
+  totalAmount               Float
+  promoCodeUsed             String?
+  status                    OrderStatus               @default(PENDING_CONFIRMATION)
+  paymentMethod             PaymentMethod             @default(COD)
+  paymentScope              PaymentScope              @default(NONE)
+  paidAmount                Float                     @default(0)
+  remainingCodAmount        Float                     @default(0)
+  paymentReceiptUrl         String?
+  senderReference           String?
+  paymentVerificationStatus PaymentVerificationStatus @default(NOT_REQUIRED)
+  paymentRejectionReason    String?
+  paymentStatus             PaymentStatus             @default(PENDING)
+  confirmedAt               DateTime?
+  createdAt                 DateTime                  @default(now())
 
   customer     User          @relation(fields: [customerId], references: [id], onDelete: Restrict)
   vendorOrders VendorOrder[]
 
   @@index([customerId])
+  @@index([status])
+  @@index([paymentVerificationStatus])
   @@index([createdAt])
 }
 
 model VendorOrder {
-  id                String            @id @default(cuid())
-  orderId           String
-  vendorId          String
-  subtotal          Float
-  shippingFee       Float
-  discountAllocated Float             @default(0)
-  commissionAmount  Float
-  netPayout         Float
-  status            VendorOrderStatus @default(PENDING)
-  trackingNumber    String?
-  updatedAt         DateTime          @updatedAt
+  id                 String            @id @default(cuid())
+  orderId            String
+  vendorId           String
+  subtotal           Float
+  shippingFee        Float
+  discountAllocated  Float             @default(0)
+  commissionAmount   Float
+  netPayout          Float
+  status             VendorOrderStatus @default(PENDING_CONFIRMATION)
+  courierName        CourierName?
+  trackingNumber     String?
+  actualShippingCost Float?
+  codCollectedAmount Float?
+  stockRestored      Boolean           @default(false)
+  readyAt            DateTime?
+  shippedAt          DateTime?
+  deliveredAt        DateTime?
+  telegramNotifiedAt DateTime?
+  telegramLastError  String?
+  updatedAt          DateTime          @updatedAt
 
-  order          Order           @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  vendor         Vendor          @relation(fields: [vendorId], references: [id], onDelete: Restrict)
+  order          Order               @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  vendor         Vendor              @relation(fields: [vendorId], references: [id], onDelete: Restrict)
   items          OrderItem[]
   returnRequests ReturnRequest[]
+  ledgerEntries  VendorLedgerEntry[]
 
   @@index([orderId])
   @@index([vendorId])
@@ -306,4 +379,46 @@ model WishlistItem {
   @@unique([userId, productId])
   @@index([userId])
   @@index([productId])
+}
+
+model VendorLedgerEntry {
+  id               String          @id @default(cuid())
+  vendorId         String
+  vendorOrderId    String
+  entryType        LedgerEntryType @default(ORDER_DELIVERY)
+  grossAmount      Float
+  commissionRate   Float
+  commissionAmount Float
+  deductions       Float           @default(0)
+  netPayable       Float
+  status           LedgerStatus    @default(UNSETTLED)
+  payoutId         String?
+  notes            String?
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+
+  vendor      Vendor       @relation(fields: [vendorId], references: [id], onDelete: Restrict)
+  vendorOrder VendorOrder  @relation(fields: [vendorOrderId], references: [id], onDelete: Cascade)
+  payout      VendorPayout? @relation(fields: [payoutId], references: [id], onDelete: SetNull)
+
+  @@unique([vendorOrderId, entryType])
+  @@index([vendorId, status])
+  @@index([payoutId])
+}
+
+model VendorPayout {
+  id              String       @id @default(cuid())
+  vendorId        String
+  totalAmount     Float
+  payoutMethod    PayoutMethod
+  referenceNumber String?
+  receiptUrl      String?
+  notes           String?
+  paidAt          DateTime     @default(now())
+  createdAt       DateTime     @default(now())
+
+  vendor  Vendor              @relation(fields: [vendorId], references: [id], onDelete: Restrict)
+  entries VendorLedgerEntry[]
+
+  @@index([vendorId, paidAt])
 }

@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { hashPassword } from "@/lib/auth";
 import { buildBrandAssetUrl } from "@/lib/garment-svg";
+import { getDefaultCommissionRate } from "@/lib/constants";
 import { vendorApplySchema } from "@/lib/validations";
 
 export async function POST(request: NextRequest) {
@@ -82,7 +83,8 @@ export async function POST(request: NextRequest) {
           bio: data.bio,
           returnPolicy: data.returnPolicy,
           socialHandle: data.socialHandle,
-          commissionRate: 10.0,
+          commissionRate: getDefaultCommissionRate(),
+          telegramLinkToken: `khm_${crypto.randomBytes(8).toString("hex")}`,
           freeShippingThreshold: 1500,
           status: "PENDING",
           isVerified: false,

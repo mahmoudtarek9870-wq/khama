@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 import { roundMoney } from "@/lib/constants";
+import { TelegramService } from "@/lib/telegram";
 
 export async function GET() {
   try {
@@ -21,10 +22,17 @@ export async function GET() {
       return NextResponse.json({ error: "البراند غير موجود" }, { status: 404 });
     }
 
+    const telegramLinkToken =
+      vendor.telegramLinkToken ??
+      (await TelegramService.ensureVendorLinkToken(vendor.id));
+
     const [vendorOrders, products, returns, promoCodes, categories] =
       await Promise.all([
         prisma.vendorOrder.findMany({
-          where: { vendorId: vendor.id },
+          where: {
+            vendorId: vendor.id,
+            status: { not: "PENDING_CONFIRMATION" },
+          },
           orderBy: { updatedAt: "desc" },
           include: {
             order: {
@@ -36,6 +44,7 @@ export async function GET() {
                 shippingAddress: true,
                 governorate: true,
                 paymentMethod: true,
+                paymentScope: true,
                 paymentStatus: true,
                 createdAt: true,
               },
@@ -94,7 +103,7 @@ export async function GET() {
       ]);
 
     const nonCancelledOrders = vendorOrders.filter(
-      (vo) => vo.status !== "CANCELLED"
+      (vo) => vo.status !== "CANCELLED" && vo.status !== "RETURNED"
     );
     const totalSales = roundMoney(
       nonCancelledOrders.reduce((sum, vo) => sum + vo.subtotal, 0)
@@ -106,11 +115,11 @@ export async function GET() {
       nonCancelledOrders.reduce((sum, vo) => sum + vo.netPayout, 0)
     );
     const activeOrdersCount = vendorOrders.filter((vo) =>
-      ["PENDING", "CONFIRMED", "PROCESSING", "SHIPPED"].includes(vo.status)
+      ["CONFIRMED", "READY_FOR_PICKUP", "SHIPPED"].includes(vo.status)
     ).length;
 
     return NextResponse.json({
-      vendor,
+      vendor: { ...vendor, telegramLinkToken },
       kpis: {
         totalSales,
         totalCommission,

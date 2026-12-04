@@ -22,6 +22,7 @@ export default function CartPage() {
     cart,
     updateCartQuantity,
     removeFromCart,
+    removeVariantsFromCart,
     showToast,
   } = useAuthCart();
 
@@ -73,6 +74,14 @@ export default function CartPage() {
         });
         if (res.ok) {
           const data = (await res.json()) as CartQuoteResult;
+          if (data.missingVariantIds && data.missingVariantIds.length > 0) {
+            removeVariantsFromCart(data.missingVariantIds);
+            showToast(
+              "تمت إزالة منتج لم يعد متوفراً من حقيبة التسوق",
+              "info"
+            );
+            return;
+          }
           setQuote(data);
         }
       } catch {
@@ -83,7 +92,7 @@ export default function CartPage() {
     };
     void fetchQuote();
     return () => controller.abort();
-  }, [cart, governorate, appliedPromo]);
+  }, [cart, governorate, appliedPromo, removeVariantsFromCart, showToast]);
 
   const handleGovernorateChange = (gov: GovernorateKey) => {
     setGovernorate(gov);

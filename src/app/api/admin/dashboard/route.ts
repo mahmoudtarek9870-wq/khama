@@ -77,6 +77,8 @@ export async function GET() {
         slug: v.slug,
         status: v.status,
         commissionRate: v.commissionRate,
+        telegramChatId: v.telegramChatId,
+        telegramNotificationsEnabled: v.telegramNotificationsEnabled,
         ordersCount: ordersForVendor.length,
         grossSales,
         commissionDeducted,

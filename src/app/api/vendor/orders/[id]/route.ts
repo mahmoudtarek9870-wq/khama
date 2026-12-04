@@ -40,14 +40,30 @@ export async function PATCH(
       );
     }
 
+    if (existing.status === "PENDING_CONFIRMATION") {
+      return NextResponse.json(
+        { error: "الطلب ما زال بانتظار تأكيد الإدارة ولا يمكن تجهيزه حالياً" },
+        { status: 403 }
+      );
+    }
+
+    if (
+      existing.status === "SHIPPED" ||
+      existing.status === "DELIVERED" ||
+      existing.status === "CANCELLED" ||
+      existing.status === "RETURNED"
+    ) {
+      return NextResponse.json(
+        { error: "لا يمكن تعديل شحنة تم شحنها أو تسليمها بالفعل" },
+        { status: 400 }
+      );
+    }
+
     const updated = await prisma.vendorOrder.update({
       where: { id },
       data: {
         status: parsed.data.status,
-        trackingNumber:
-          parsed.data.trackingNumber !== undefined
-            ? parsed.data.trackingNumber || null
-            : existing.trackingNumber,
+        readyAt: existing.readyAt ?? new Date(),
       },
     });
 

@@ -1,8 +1,14 @@
 import {
+  CourierName,
   DiscountType,
   FitFeedback,
+  LedgerEntryType,
+  LedgerStatus,
+  OrderStatus,
   PaymentMethod,
+  PaymentScope,
   PaymentStatus,
+  PaymentVerificationStatus,
   PrismaClient,
   ProductSize,
   UserRole,
@@ -68,6 +74,8 @@ const DENIM_CHART = JSON.stringify({
 
 async function main() {
   console.log("🧹 Cleaning existing KHAMA data...");
+  await prisma.vendorLedgerEntry.deleteMany();
+  await prisma.vendorPayout.deleteMany();
   await prisma.wishlistItem.deleteMany();
   await prisma.returnRequest.deleteMany();
   await prisma.review.deleteMany();
@@ -1154,7 +1162,7 @@ async function main() {
     ],
   });
 
-  console.log("📦 Seeding 2 Sample Past Orders (1 DELIVERED + 1 PROCESSING)...");
+  console.log("📦 Seeding Sample Orders (DELIVERED + CONFIRMED + PENDING_CONFIRMATION)...");
   // Order 1: DELIVERED multi-vendor order (Cairo Street + Nile Basics)
   const vHoodie = hoodie.variants[0]!; // 1250 EGP
   const vNileTee = nileTee.variants[1]!; // 480 EGP (qty 2 = 960)
@@ -1165,7 +1173,7 @@ async function main() {
   const order1Discount = 221; // KHAMA10 = 10%
   const order1Total = order1Sub + order1Ship - order1Discount; // 2109
 
-  await prisma.order.create({
+  const deliveredOrder = await prisma.order.create({
     data: {
       orderNumber: "KHM-261101",
       customerId: customerSara.id,
@@ -1178,8 +1186,16 @@ async function main() {
       discountAmount: order1Discount,
       totalAmount: order1Total,
       promoCodeUsed: "KHAMA10",
+      status: OrderStatus.COMPLETED,
       paymentMethod: PaymentMethod.INSTAPAY,
+      paymentScope: PaymentScope.FULL,
+      paidAmount: order1Total,
+      remainingCodAmount: 0,
+      paymentReceiptUrl: "/uploads/demo-instapay-receipt.svg",
+      senderReference: "sara.m@instapay",
+      paymentVerificationStatus: PaymentVerificationStatus.APPROVED,
       paymentStatus: PaymentStatus.PAID,
+      confirmedAt: new Date(Date.now() - 5 * 86400_000),
       vendorOrders: {
         create: [
           {
@@ -1190,7 +1206,14 @@ async function main() {
             commissionAmount: 125, // 10% of 1250
             netPayout: 1125,
             status: VendorOrderStatus.DELIVERED,
+            courierName: CourierName.BOSTA,
             trackingNumber: "BOSTA-EG-88412",
+            actualShippingCost: 55,
+            codCollectedAmount: 0,
+            readyAt: new Date(Date.now() - 4 * 86400_000),
+            shippedAt: new Date(Date.now() - 3 * 86400_000),
+            deliveredAt: new Date(Date.now() - 2 * 86400_000),
+            telegramNotifiedAt: new Date(Date.now() - 5 * 86400_000),
             items: {
               create: [
                 {
@@ -1209,7 +1232,14 @@ async function main() {
             commissionAmount: 96, // 10% of 960
             netPayout: 864,
             status: VendorOrderStatus.DELIVERED,
-            trackingNumber: "ARAMEX-EG-44219",
+            courierName: CourierName.MYLERZ,
+            trackingNumber: "MYL-EG-44219",
+            actualShippingCost: 58,
+            codCollectedAmount: 0,
+            readyAt: new Date(Date.now() - 4 * 86400_000),
+            shippedAt: new Date(Date.now() - 3 * 86400_000),
+            deliveredAt: new Date(Date.now() - 2 * 86400_000),
+            telegramNotifiedAt: new Date(Date.now() - 5 * 86400_000),
             items: {
               create: [
                 {
@@ -1223,15 +1253,40 @@ async function main() {
         ],
       },
     },
+    include: {
+      vendorOrders: true,
+    },
   });
 
-  // Order 2: PROCESSING multi-vendor order (Setti Style + Urban Denim)
+  // Seed idempotent ledger entries for deliveredOrder sub-orders (UNSETTLED)
+  for (const vo of deliveredOrder.vendorOrders) {
+    const rate = vo.vendorId === cairoStreet.id ? 10 : 10;
+    const comm = Math.round(vo.subtotal * (rate / 100) * 100) / 100;
+    const net = Math.round((vo.subtotal - comm) * 100) / 100;
+    await prisma.vendorLedgerEntry.create({
+      data: {
+        vendorId: vo.vendorId,
+        vendorOrderId: vo.id,
+        entryType: LedgerEntryType.ORDER_DELIVERY,
+        grossAmount: vo.subtotal,
+        commissionRate: rate,
+        commissionAmount: comm,
+        deductions: 0,
+        netPayable: net,
+        status: LedgerStatus.UNSETTLED,
+        notes: `مستحق طلب ${deliveredOrder.orderNumber}`,
+      },
+    });
+  }
+
+  // Order 2: CONFIRMED / READY_FOR_PICKUP COD multi-vendor order (Setti Style + Urban Denim)
   const vKimono = kimono.variants[1]!; // 1380
   const vJeans = jeans.variants[1]!; // 1350
   const vo3Sub = vKimono.price; // 1380 (Giza shipping 60, under 1400)
   const vo4Sub = vJeans.price; // 1350 (Giza shipping 60, under 1800)
   const order2Sub = vo3Sub + vo4Sub; // 2730
   const order2Ship = 60 + 60; // 120
+  const order2Total = order2Sub + order2Ship;
 
   await prisma.order.create({
     data: {
@@ -1244,10 +1299,16 @@ async function main() {
       subtotalAmount: order2Sub,
       shippingTotal: order2Ship,
       discountAmount: 0,
-      totalAmount: order2Sub + order2Ship,
+      totalAmount: order2Total,
       promoCodeUsed: null,
+      status: OrderStatus.CONFIRMED,
       paymentMethod: PaymentMethod.COD,
+      paymentScope: PaymentScope.NONE,
+      paidAmount: 0,
+      remainingCodAmount: order2Total,
+      paymentVerificationStatus: PaymentVerificationStatus.NOT_REQUIRED,
       paymentStatus: PaymentStatus.PENDING,
+      confirmedAt: new Date(Date.now() - 86400_000),
       vendorOrders: {
         create: [
           {
@@ -1257,7 +1318,9 @@ async function main() {
             discountAllocated: 0,
             commissionAmount: Math.round(vo3Sub * 0.12 * 100) / 100, // 12%
             netPayout: Math.round((vo3Sub - vo3Sub * 0.12) * 100) / 100,
-            status: VendorOrderStatus.PROCESSING,
+            status: VendorOrderStatus.READY_FOR_PICKUP,
+            readyAt: new Date(Date.now() - 43200_000),
+            telegramNotifiedAt: new Date(Date.now() - 86400_000),
             trackingNumber: null,
             items: {
               create: [
@@ -1277,6 +1340,7 @@ async function main() {
             commissionAmount: Math.round(vo4Sub * 0.1 * 100) / 100, // 10%
             netPayout: Math.round((vo4Sub - vo4Sub * 0.1) * 100) / 100,
             status: VendorOrderStatus.CONFIRMED,
+            telegramNotifiedAt: new Date(Date.now() - 86400_000),
             trackingNumber: null,
             items: {
               create: [
@@ -1284,6 +1348,59 @@ async function main() {
                   variantId: vJeans.id,
                   quantity: 1,
                   unitPrice: vJeans.price,
+                },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  });
+
+  // Order 3: PENDING_CONFIRMATION with INSTAPAY shipping deposit pending admin review
+  const vYoussefHoodie = hoodie.variants[1]!; // 1250 EGP
+  const order3Sub = vYoussefHoodie.price;
+  const order3Ship = 70; // Alexandria
+  const order3Total = order3Sub + order3Ship;
+
+  await prisma.order.create({
+    data: {
+      orderNumber: "KHM-261103",
+      customerId: customerYoussef.id,
+      customerName: "يوسف طارق",
+      customerPhone: "01123456789",
+      shippingAddress: "12 طريق الجيش، سيدي جابر، الإسكندرية",
+      governorate: "Alexandria",
+      subtotalAmount: order3Sub,
+      shippingTotal: order3Ship,
+      discountAmount: 0,
+      totalAmount: order3Total,
+      promoCodeUsed: null,
+      status: OrderStatus.PENDING_CONFIRMATION,
+      paymentMethod: PaymentMethod.INSTAPAY,
+      paymentScope: PaymentScope.SHIPPING_DEPOSIT,
+      paidAmount: order3Ship,
+      remainingCodAmount: order3Sub,
+      paymentReceiptUrl: "/uploads/demo-instapay-receipt.svg",
+      senderReference: "01123456789 / IPA-99210",
+      paymentVerificationStatus: PaymentVerificationStatus.PENDING_REVIEW,
+      paymentStatus: PaymentStatus.PENDING,
+      vendorOrders: {
+        create: [
+          {
+            vendorId: cairoStreet.id,
+            subtotal: order3Sub,
+            shippingFee: order3Ship,
+            discountAllocated: 0,
+            commissionAmount: Math.round(order3Sub * 0.1 * 100) / 100,
+            netPayout: Math.round((order3Sub - order3Sub * 0.1) * 100) / 100,
+            status: VendorOrderStatus.PENDING_CONFIRMATION,
+            items: {
+              create: [
+                {
+                  variantId: vYoussefHoodie.id,
+                  quantity: 1,
+                  unitPrice: vYoussefHoodie.price,
                 },
               ],
             },

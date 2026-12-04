@@ -16,6 +16,7 @@ import {
   Wallet,
 } from "lucide-react";
 import type { DiscountType, VendorStatus } from "@prisma/client";
+import { AdminOrdersPanel } from "@/components/AdminOrdersPanel";
 import { useAuthCart } from "@/components/AuthCartProvider";
 import { VENDOR_STATUS_LABELS, formatEGP } from "@/lib/constants";
 
@@ -26,6 +27,8 @@ interface AdminVendorRow {
   bio: string;
   socialHandle: string | null;
   commissionRate: number;
+  telegramChatId: string | null;
+  telegramNotificationsEnabled: boolean;
   status: VendorStatus;
   isVerified: boolean;
   logoUrl: string;
@@ -39,6 +42,8 @@ interface PayoutRow {
   slug: string;
   status: VendorStatus;
   commissionRate: number;
+  telegramChatId: string | null;
+  telegramNotificationsEnabled: boolean;
   ordersCount: number;
   grossSales: number;
   commissionDeducted: number;
@@ -81,11 +86,14 @@ export default function AdminDashboardPage() {
   const [data, setData] = useState<AdminDashboardPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<
-    "brands" | "payouts" | "platform"
-  >("brands");
+    "orders" | "brands" | "payouts" | "platform"
+  >("orders");
 
   const [commissionDrafts, setCommissionDrafts] = useState<
     Record<string, number>
+  >({});
+  const [telegramDrafts, setTelegramDrafts] = useState<
+    Record<string, { chatId: string; enabled: boolean }>
   >({});
 
   // Platform promo form
@@ -114,10 +122,16 @@ export default function AdminDashboardPage() {
         const json = (await res.json()) as AdminDashboardPayload;
         setData(json);
         const cd: Record<string, number> = {};
+        const td: Record<string, { chatId: string; enabled: boolean }> = {};
         for (const v of json.vendors) {
           cd[v.id] = v.commissionRate;
+          td[v.id] = {
+            chatId: v.telegramChatId ?? "",
+            enabled: v.telegramNotificationsEnabled ?? true,
+          };
         }
         setCommissionDrafts(cd);
+        setTelegramDrafts(td);
       }
     } finally {
       setLoading(false);
@@ -133,7 +147,12 @@ export default function AdminDashboardPage() {
 
   const handleUpdateVendor = async (
     vendorId: string,
-    payload: { status?: VendorStatus; commissionRate?: number }
+    payload: {
+      status?: VendorStatus;
+      commissionRate?: number;
+      telegramChatId?: string | null;
+      telegramNotificationsEnabled?: boolean;
+    }
   ) => {
     const res = await fetch(`/api/admin/vendors/${vendorId}`, {
       method: "PATCH",
@@ -264,11 +283,20 @@ export default function AdminDashboardPage() {
             متابعة إجمالي المبيعات (GMV)، اعتماد البراندات، العمولات، والتسويات
           </p>
         </div>
-        {pendingVendors.length > 0 && (
-          <span className="px-4 py-2 rounded-full bg-amber-100 text-amber-900 text-xs font-extrabold">
-            يوجد {pendingVendors.length} طلب انضمام براند بانتظار المراجعة
-          </span>
-        )}
+        <div className="flex flex-wrap items-center gap-2.5">
+          <Link
+            href="/admin/finance"
+            className="px-4 py-2.5 rounded-full bg-[#141414] text-white text-xs font-extrabold hover:bg-[#A45A45] transition inline-flex items-center gap-1.5"
+          >
+            <Wallet className="w-3.5 h-3.5" />
+            <span>الحسابات والتسويات المالية</span>
+          </Link>
+          {pendingVendors.length > 0 && (
+            <span className="px-4 py-2 rounded-full bg-amber-100 text-amber-900 text-xs font-extrabold">
+              يوجد {pendingVendors.length} طلب انضمام براند بانتظار المراجعة
+            </span>
+          )}
+        </div>
       </div>
 
       {/* Platform KPIs */}
@@ -318,13 +346,18 @@ export default function AdminDashboardPage() {
       <div className="flex flex-wrap gap-2 border-b border-[#E6E0D6] pb-3">
         {[
           {
+            key: "orders" as const,
+            label: "الطلبات وبوابة التأكيد والشحن",
+            icon: ShoppingBag,
+          },
+          {
             key: "brands" as const,
             label: `إدارة البراندات (${data.vendors.length})`,
             icon: Store,
           },
           {
             key: "payouts" as const,
-            label: "التسويات والمستحقات المالية",
+            label: "ملخص المبيعات حسب البراند",
             icon: Wallet,
           },
           {
@@ -351,6 +384,9 @@ export default function AdminDashboardPage() {
           );
         })}
       </div>
+
+      {/* TAB 0: ORDERS CONFIRMATION GATE, RECEIPTS & COURIER TRACKING */}
+      {activeTab === "orders" && <AdminOrdersPanel />}
 
       {/* TAB 1: BRANDS MANAGEMENT */}
       {activeTab === "brands" && (
@@ -425,6 +461,68 @@ export default function AdminDashboardPage() {
                     }
                     className="p-1 rounded-full bg-[#141414] text-white hover:bg-[#A45A45] cursor-pointer"
                     title="حفظ نسبة العمولة"
+                  >
+                    <Check className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+
+                {/* Inline Telegram Chat ID Config */}
+                <div className="flex items-center gap-1.5 bg-[#FAF8F5] border border-[#E6E0D6] rounded-full px-3 py-1.5 text-xs">
+                  <span className="font-bold text-stone-600">Telegram ID:</span>
+                  <input
+                    suppressHydrationWarning
+                    type="text"
+                    dir="ltr"
+                    value={telegramDrafts[v.id]?.chatId ?? v.telegramChatId ?? ""}
+                    onChange={(e) =>
+                      setTelegramDrafts((prev) => ({
+                        ...prev,
+                        [v.id]: {
+                          chatId: e.target.value,
+                          enabled:
+                            prev[v.id]?.enabled ??
+                            v.telegramNotificationsEnabled,
+                        },
+                      }))
+                    }
+                    placeholder="Chat ID"
+                    className="w-24 bg-white border border-stone-300 rounded-lg px-2 py-0.5 text-[11px] font-mono text-left"
+                  />
+                  <label className="inline-flex items-center gap-1 text-[11px] font-bold cursor-pointer">
+                    <input
+                      suppressHydrationWarning
+                      type="checkbox"
+                      checked={
+                        telegramDrafts[v.id]?.enabled ??
+                        v.telegramNotificationsEnabled
+                      }
+                      onChange={(e) =>
+                        setTelegramDrafts((prev) => ({
+                          ...prev,
+                          [v.id]: {
+                            chatId:
+                              prev[v.id]?.chatId ?? v.telegramChatId ?? "",
+                            enabled: e.target.checked,
+                          },
+                        }))
+                      }
+                    />
+                    <span>تليجرام</span>
+                  </label>
+                  <button
+                    suppressHydrationWarning
+                    type="button"
+                    onClick={() =>
+                      handleUpdateVendor(v.id, {
+                        telegramChatId:
+                          (telegramDrafts[v.id]?.chatId ?? "").trim() || null,
+                        telegramNotificationsEnabled:
+                          telegramDrafts[v.id]?.enabled ??
+                          v.telegramNotificationsEnabled,
+                      })
+                    }
+                    className="p-1 rounded-full bg-[#141414] text-white hover:bg-[#A45A45] cursor-pointer"
+                    title="حفظ إعدادات تليجرام"
                   >
                     <Check className="w-3.5 h-3.5" />
                   </button>

@@ -66,6 +66,7 @@ export interface CartQuoteResult {
   promoError: string | null;
   hasStockIssues: boolean;
   stockIssues: string[];
+  missingVariantIds: string[];
 }
 
 export class CheckoutBusinessError extends Error {
@@ -113,6 +114,7 @@ export async function computeCartQuote(
       promoError: null,
       hasStockIssues: false,
       stockIssues: [],
+      missingVariantIds: [],
     };
   }
 
@@ -131,6 +133,7 @@ export async function computeCartQuote(
 
   const variantMap = new Map(variants.map((v) => [v.id, v]));
   const stockIssues: string[] = [];
+  const missingVariantIds: string[] = [];
 
   type GroupAccumulator = {
     vendor: Vendor;
@@ -145,6 +148,7 @@ export async function computeCartQuote(
       const msg = "أحد المنتجات المختارة لم يعد متوفراً في المتجر";
       if (strict) throw new CheckoutBusinessError(msg, 400);
       stockIssues.push(msg);
+      missingVariantIds.push(variantId);
       continue;
     }
 
@@ -155,6 +159,7 @@ export async function computeCartQuote(
       const msg = `المنتج "${product.title}" غير متاح حالياً للطلب`;
       if (strict) throw new CheckoutBusinessError(msg, 400);
       stockIssues.push(msg);
+      missingVariantIds.push(variantId);
       continue;
     }
 
@@ -341,5 +346,6 @@ export async function computeCartQuote(
     promoError,
     hasStockIssues: stockIssues.length > 0,
     stockIssues,
+    missingVariantIds,
   };
 }

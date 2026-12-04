@@ -6,6 +6,7 @@ import {
   CheckoutBusinessError,
   computeCartQuote,
 } from "@/lib/checkout-engine";
+import { isOnlineGatewaysEnabled, roundMoney } from "@/lib/constants";
 import { checkoutSchema } from "@/lib/validations";
 
 export async function POST(request: NextRequest) {
@@ -70,6 +71,66 @@ export async function POST(request: NextRequest) {
       )}`;
 
       // 7b. Create 1 Master Order + N VendorOrders + OrderItems
+      const isTransfer =
+        input.paymentMethod === "INSTAPAY" ||
+        input.paymentMethod === "VODAFONE_CASH";
+
+      if (input.paymentMethod === "ONLINE" && !isOnlineGatewaysEnabled()) {
+        throw new CheckoutBusinessError(
+          "بوابة الدفع الإلكتروني معطلة حالياً. يرجى اختيار الدفع عند الاستلام أو التحويل.",
+          400
+        );
+      }
+
+      let resolvedScope: "NONE" | "SHIPPING_DEPOSIT" | "FULL" = "NONE";
+      let paidAmount = 0;
+      let remainingCodAmount = quote.totalAmount;
+      let paymentVerificationStatus:
+        | "NOT_REQUIRED"
+        | "PENDING_REVIEW" = "NOT_REQUIRED";
+      let paymentReceiptUrl: string | null = null;
+      let senderReference: string | null = null;
+
+      if (isTransfer) {
+        if (
+          input.paymentScope !== "FULL" &&
+          input.paymentScope !== "SHIPPING_DEPOSIT"
+        ) {
+          throw new CheckoutBusinessError(
+            "يرجى اختيار نطاق الدفع: كامل قيمة الطلب أو عربون الشحن فقط",
+            400
+          );
+        }
+        const receipt = input.paymentReceiptUrl?.trim() || "";
+        if (!receipt) {
+          throw new CheckoutBusinessError(
+            "يرجى رفع صورة إيصال التحويل لإتمام الطلب",
+            400
+          );
+        }
+        if (
+          input.paymentScope === "SHIPPING_DEPOSIT" &&
+          quote.shippingTotal <= 0
+        ) {
+          throw new CheckoutBusinessError(
+            "الشحن مجاني لهذا الطلب بالفعل — اختر دفع كامل الطلب أو الدفع عند الاستلام",
+            400
+          );
+        }
+
+        resolvedScope = input.paymentScope;
+        paidAmount =
+          resolvedScope === "FULL"
+            ? roundMoney(quote.totalAmount)
+            : roundMoney(quote.shippingTotal);
+        remainingCodAmount = roundMoney(
+          Math.max(0, quote.totalAmount - paidAmount)
+        );
+        paymentVerificationStatus = "PENDING_REVIEW";
+        paymentReceiptUrl = receipt;
+        senderReference = input.senderReference?.trim() || null;
+      }
+
       return tx.order.create({
         data: {
           orderNumber,
@@ -83,8 +144,15 @@ export async function POST(request: NextRequest) {
           discountAmount: quote.discountAmount,
           totalAmount: quote.totalAmount,
           promoCodeUsed: quote.promoApplied?.code ?? null,
+          status: "PENDING_CONFIRMATION",
           paymentMethod: input.paymentMethod,
-          paymentStatus: input.paymentMethod === "ONLINE" ? "PAID" : "PENDING",
+          paymentScope: resolvedScope,
+          paidAmount,
+          remainingCodAmount,
+          paymentReceiptUrl,
+          senderReference,
+          paymentVerificationStatus,
+          paymentStatus: "PENDING",
           vendorOrders: {
             create: quote.vendorGroups.map((group) => ({
               vendorId: group.vendor.id,
@@ -93,7 +161,7 @@ export async function POST(request: NextRequest) {
               discountAllocated: group.discountAllocated,
               commissionAmount: group.commissionAmount,
               netPayout: group.netPayout,
-              status: "PENDING",
+              status: "PENDING_CONFIRMATION",
               items: {
                 create: group.items.map((item) => ({
                   variantId: item.variantId,

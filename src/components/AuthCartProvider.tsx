@@ -53,6 +53,7 @@ interface AuthCartContextValue {
   addToCart: (variantId: string, quantity?: number) => void;
   updateCartQuantity: (variantId: string, quantity: number) => void;
   removeFromCart: (variantId: string) => void;
+  removeVariantsFromCart: (variantIds: string[]) => void;
   clearCart: () => void;
   wishlistIds: string[];
   toggleWishlist: (productId: string) => Promise<void>;
@@ -248,6 +249,12 @@ export function AuthCartProvider({ children }: { children: React.ReactNode }) {
     setCart((prev) => prev.filter((i) => i.variantId !== variantId));
   }, []);
 
+  const removeVariantsFromCart = useCallback((variantIds: string[]) => {
+    if (variantIds.length === 0) return;
+    const toRemove = new Set(variantIds);
+    setCart((prev) => prev.filter((i) => !toRemove.has(i.variantId)));
+  }, []);
+
   const clearCart = useCallback(() => {
     setCart([]);
   }, []);
@@ -309,6 +316,7 @@ export function AuthCartProvider({ children }: { children: React.ReactNode }) {
         addToCart,
         updateCartQuantity,
         removeFromCart,
+        removeVariantsFromCart,
         clearCart,
         wishlistIds,
         toggleWishlist,

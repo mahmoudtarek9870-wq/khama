@@ -22,7 +22,10 @@ import {
   X,
 } from "lucide-react";
 import type {
+  CourierName,
   DiscountType,
+  PaymentMethod,
+  PaymentScope,
   ProductSize,
   ReturnStatus,
   ReturnType,
@@ -31,6 +34,7 @@ import type {
 } from "@prisma/client";
 import { useAuthCart } from "@/components/AuthCartProvider";
 import {
+  COURIER_LABELS,
   PAYMENT_METHOD_LABELS,
   PRODUCT_SIZES,
   RETURN_STATUS_LABELS,
@@ -54,6 +58,7 @@ interface VendorOrderRow {
   commissionAmount: number;
   netPayout: number;
   status: VendorOrderStatus;
+  courierName: CourierName | null;
   trackingNumber: string | null;
   order: {
     id: string;
@@ -62,7 +67,8 @@ interface VendorOrderRow {
     customerPhone: string;
     shippingAddress: string;
     governorate: string;
-    paymentMethod: "COD" | "INSTAPAY" | "ONLINE";
+    paymentMethod: PaymentMethod;
+    paymentScope?: PaymentScope;
     createdAt: string;
   };
   items: {
@@ -140,6 +146,9 @@ interface DashboardPayload {
     status: VendorStatus;
     isVerified: boolean;
     logoUrl: string;
+    telegramChatId?: string | null;
+    telegramNotificationsEnabled?: boolean;
+    telegramLinkToken?: string;
   };
   kpis: {
     totalSales: number;
@@ -170,10 +179,7 @@ export default function VendorDashboardPage() {
     "orders" | "products" | "returns" | "settings"
   >("orders");
 
-  // Order edits map
-  const [orderEdits, setOrderEdits] = useState<
-    Record<string, { status: VendorOrderStatus; trackingNumber: string }>
-  >({});
+  const [packingOrderId, setPackingOrderId] = useState<string | null>(null);
 
   // Variant inline stock edits
   const [stockDrafts, setStockDrafts] = useState<Record<string, number>>({});
@@ -182,6 +188,8 @@ export default function VendorDashboardPage() {
   const [bio, setBio] = useState("");
   const [returnPolicy, setReturnPolicy] = useState("");
   const [freeThreshold, setFreeThreshold] = useState("");
+  const [telegramChatId, setTelegramChatId] = useState("");
+  const [telegramEnabled, setTelegramEnabled] = useState(true);
 
   // Promo form
   const [promoCode, setPromoCode] = useState("");
@@ -234,19 +242,9 @@ export default function VendorDashboardPage() {
         setFreeThreshold(
           json.vendor.freeShippingThreshold?.toString() ?? ""
         );
+        setTelegramChatId(json.vendor.telegramChatId ?? "");
+        setTelegramEnabled(json.vendor.telegramNotificationsEnabled ?? true);
         setNewCategoryId((prev) => prev || (json.categories[0]?.id ?? ""));
-
-        const oe: Record<
-          string,
-          { status: VendorOrderStatus; trackingNumber: string }
-        > = {};
-        for (const vo of json.vendorOrders) {
-          oe[vo.id] = {
-            status: vo.status,
-            trackingNumber: vo.trackingNumber ?? "",
-          };
-        }
-        setOrderEdits(oe);
 
         const sd: Record<string, number> = {};
         for (const p of json.products) {
@@ -268,24 +266,26 @@ export default function VendorDashboardPage() {
     return () => clearTimeout(t);
   }, [loadDashboard]);
 
-  const handleSaveOrder = async (orderId: string) => {
-    const edit = orderEdits[orderId];
-    if (!edit) return;
-    const res = await fetch(`/api/vendor/orders/${orderId}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        status: edit.status,
-        trackingNumber: edit.trackingNumber || null,
-      }),
-    });
-    const json = await res.json();
-    if (!res.ok) {
-      showToast(json.error || "تعذر تحديث الطلب", "error");
-      return;
+  const handleMarkReadyForPickup = async (orderId: string) => {
+    setPackingOrderId(orderId);
+    try {
+      const res = await fetch(`/api/vendor/orders/${orderId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          status: "READY_FOR_PICKUP",
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        showToast(json.error || "تعذر تحديث حالة الطلب", "error");
+        return;
+      }
+      showToast("تم تجهيز الشحنة وتحديدها «جاهز للاستلام»");
+      await loadDashboard();
+    } finally {
+      setPackingOrderId(null);
     }
-    showToast("تم تحديث حالة الطلب ورقم التتبع");
-    await loadDashboard();
   };
 
   const handleSaveVariantStock = async (variantId: string) => {
@@ -363,6 +363,8 @@ export default function VendorDashboardPage() {
         bio,
         returnPolicy,
         freeShippingThreshold: freeThreshold ? Number(freeThreshold) : null,
+        telegramChatId: telegramChatId.trim() || null,
+        telegramNotificationsEnabled: telegramEnabled,
       }),
     });
     const json = await res.json();
@@ -553,13 +555,22 @@ export default function VendorDashboardPage() {
           </div>
         </div>
 
-        <Link
-          href={`/brand/${vendor.slug}`}
-          className="px-4 py-2.5 rounded-full bg-[#FAF8F5] border border-[#E6E0D6] text-xs font-extrabold hover:border-[#141414] inline-flex items-center gap-1.5"
-        >
-          <span>معاينة صفحة البراند</span>
-          <ExternalLink className="w-3.5 h-3.5" />
-        </Link>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <Link
+            href="/vendor/finance"
+            className="px-4 py-2.5 rounded-full bg-[#141414] text-white text-xs font-extrabold hover:bg-[#A45A45] transition inline-flex items-center gap-1.5"
+          >
+            <Wallet className="w-3.5 h-3.5" />
+            <span>المستحقات والحسابات</span>
+          </Link>
+          <Link
+            href={`/brand/${vendor.slug}`}
+            className="px-4 py-2.5 rounded-full bg-[#FAF8F5] border border-[#E6E0D6] text-xs font-extrabold hover:border-[#141414] inline-flex items-center gap-1.5"
+          >
+            <span>معاينة صفحة البراند</span>
+            <ExternalLink className="w-3.5 h-3.5" />
+          </Link>
+        </div>
       </div>
 
       {/* KPI Cards */}
@@ -649,125 +660,125 @@ export default function VendorDashboardPage() {
         <div className="space-y-4">
           {data.vendorOrders.length === 0 ? (
             <div className="bg-white rounded-2xl border border-[#E6E0D6] p-10 text-center text-sm text-stone-500">
-              لا توجد طلبات لهذا البراند حتى الآن.
+              لا توجد طلبات مؤكدة لهذا البراند حالياً (الطلبات قيد مراجعة الإدارة تظهر هنا فور تأكيدها).
             </div>
           ) : (
-            data.vendorOrders.map((vo) => {
-              const edit = orderEdits[vo.id] ?? {
-                status: vo.status,
-                trackingNumber: vo.trackingNumber ?? "",
-              };
-
-              return (
-                <div
-                  key={vo.id}
-                  className="bg-white rounded-2xl border border-[#E6E0D6] p-5 space-y-4"
-                >
-                  <div className="flex flex-wrap items-start justify-between gap-4 pb-3 border-b border-stone-100">
-                    <div className="space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-extrabold text-base">
-                          #{vo.order.orderNumber}
-                        </span>
-                        <span className="px-2.5 py-0.5 rounded-full bg-[#FAF8F5] border border-stone-200 text-xs font-bold">
-                          {PAYMENT_METHOD_LABELS[vo.order.paymentMethod]}
-                        </span>
-                      </div>
-                      <p className="text-xs text-stone-600">
-                        العميل: <strong>{vo.order.customerName}</strong> (
-                        {vo.order.customerPhone}) —{" "}
-                        {getGovernorateLabel(vo.order.governorate)}:{" "}
-                        {vo.order.shippingAddress}
-                      </p>
-                    </div>
-
-                    <div className="text-left text-xs space-y-0.5">
-                      <div className="font-extrabold text-sm">
-                        مبيعات: {formatEGP(vo.subtotal)}
-                      </div>
-                      <div className="text-emerald-700 font-bold">
-                        صافي لك: {formatEGP(vo.netPayout)} (شحن{" "}
-                        {formatEGP(vo.shippingFee)})
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Items */}
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-                    {vo.items.map((item) => (
-                      <div
-                        key={item.id}
-                        className="rounded-xl bg-[#FAF8F5] border border-[#E6E0D6] px-3.5 py-2.5 text-xs flex items-center justify-between"
+            data.vendorOrders.map((vo) => (
+              <div
+                key={vo.id}
+                className="bg-white rounded-2xl border border-[#E6E0D6] p-5 space-y-4"
+              >
+                <div className="flex flex-wrap items-start justify-between gap-4 pb-3 border-b border-stone-100">
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-extrabold text-base">
+                        #{vo.order.orderNumber}
+                      </span>
+                      <span
+                        className={`px-2.5 py-0.5 rounded-full text-xs font-extrabold ${
+                          vo.status === "DELIVERED"
+                            ? "bg-emerald-100 text-emerald-800"
+                            : vo.status === "READY_FOR_PICKUP" ||
+                              vo.status === "SHIPPED"
+                            ? "bg-blue-100 text-blue-800"
+                            : vo.status === "CANCELLED" ||
+                              vo.status === "RETURNED"
+                            ? "bg-red-100 text-red-700"
+                            : "bg-amber-100 text-amber-800"
+                        }`}
                       >
-                        <div>
-                          <span className="font-bold text-[#141414]">
-                            {item.variant.product.title}
-                          </span>
-                          <span className="block text-stone-500 mt-0.5">
-                            {item.variant.colorName} · مقاس {item.variant.size} ·
-                            الكمية {item.quantity}
-                          </span>
-                        </div>
-                        <span className="font-extrabold">
-                          {formatEGP(item.unitPrice * item.quantity)}
-                        </span>
-                      </div>
-                    ))}
+                        {VENDOR_ORDER_STATUS_LABELS[vo.status]}
+                      </span>
+                      <span className="px-2.5 py-0.5 rounded-full bg-[#FAF8F5] border border-stone-200 text-xs font-bold">
+                        {PAYMENT_METHOD_LABELS[vo.order.paymentMethod]}
+                      </span>
+                    </div>
+                    <p className="text-xs text-stone-600">
+                      منطقة التوصيل: <strong>{getGovernorateLabel(vo.order.governorate)}</strong>{" "}
+                      — {vo.order.shippingAddress}
+                    </p>
                   </div>
 
-                  {/* Status + Tracking Editor */}
-                  <div className="flex flex-wrap items-center gap-3 pt-2">
-                    <select suppressHydrationWarning
-                      value={edit.status}
-                      onChange={(e) =>
-                        setOrderEdits((prev) => ({
-                          ...prev,
-                          [vo.id]: {
-                            ...edit,
-                            status: e.target.value as VendorOrderStatus,
-                          },
-                        }))
-                      }
-                      className="rounded-xl border border-[#E6E0D6] bg-[#FAF8F5] px-3.5 py-2 text-xs font-bold"
-                    >
-                      {(
-                        Object.keys(
-                          VENDOR_ORDER_STATUS_LABELS
-                        ) as VendorOrderStatus[]
-                      ).map((st) => (
-                        <option key={st} value={st}>
-                          {VENDOR_ORDER_STATUS_LABELS[st]}
-                        </option>
-                      ))}
-                    </select>
-
-                    <input suppressHydrationWarning
-                      type="text"
-                      value={edit.trackingNumber}
-                      onChange={(e) =>
-                        setOrderEdits((prev) => ({
-                          ...prev,
-                          [vo.id]: {
-                            ...edit,
-                            trackingNumber: e.target.value,
-                          },
-                        }))
-                      }
-                      placeholder="رقم بوليصة الشحن (مثال: BOSTA-9941)"
-                      className="flex-1 min-w-[210px] rounded-xl border border-[#E6E0D6] bg-[#FAF8F5] px-3.5 py-2 text-xs font-mono"
-                    />
-
-                    <button suppressHydrationWarning
-                      type="button"
-                      onClick={() => handleSaveOrder(vo.id)}
-                      className="px-5 py-2 rounded-full bg-[#141414] text-white text-xs font-bold hover:bg-[#A45A45] transition cursor-pointer"
-                    >
-                      حفظ التحديث
-                    </button>
+                  <div className="text-left text-xs space-y-0.5">
+                    <div className="font-extrabold text-sm">
+                      مبيعات البراند: {formatEGP(vo.subtotal)}
+                    </div>
+                    <div className="text-emerald-700 font-bold">
+                      صافي لك: {formatEGP(vo.netPayout)} (عمولة{" "}
+                      {formatEGP(vo.commissionAmount)})
+                    </div>
                   </div>
                 </div>
-              );
-            })
+
+                {/* Items */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                  {vo.items.map((item) => (
+                    <div
+                      key={item.id}
+                      className="rounded-xl bg-[#FAF8F5] border border-[#E6E0D6] px-3.5 py-2.5 text-xs flex items-center justify-between"
+                    >
+                      <div>
+                        <span className="font-bold text-[#141414]">
+                          {item.variant.product.title}
+                        </span>
+                        <span className="block text-stone-500 mt-0.5">
+                          {item.variant.colorName} · مقاس {item.variant.size} ·
+                          الكمية {item.quantity}
+                        </span>
+                      </div>
+                      <span className="font-extrabold">
+                        {formatEGP(item.unitPrice * item.quantity)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Fulfillment Action */}
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+                  <div className="text-xs text-stone-600">
+                    {vo.courierName || vo.trackingNumber ? (
+                      <span>
+                        الشحن عبر:{" "}
+                        <strong>
+                          {vo.courierName
+                            ? COURIER_LABELS[vo.courierName]
+                            : "شركة الشحن"}
+                        </strong>{" "}
+                        {vo.trackingNumber && (
+                          <span className="font-mono font-bold bg-[#FAF8F5] border border-stone-200 px-2 py-0.5 rounded-lg mr-1">
+                            AWB: {vo.trackingNumber}
+                          </span>
+                        )}
+                      </span>
+                    ) : (
+                      <span>
+                        يتم ربط شركة الشحن وبوليصة التوصيل بواسطة إدارة خامة عند الاستلام.
+                      </span>
+                    )}
+                  </div>
+
+                  {vo.status === "CONFIRMED" && (
+                    <button
+                      suppressHydrationWarning
+                      type="button"
+                      disabled={packingOrderId === vo.id}
+                      onClick={() => handleMarkReadyForPickup(vo.id)}
+                      className="px-5 py-2.5 rounded-full bg-[#141414] text-white text-xs font-extrabold hover:bg-[#A45A45] disabled:opacity-50 transition cursor-pointer"
+                    >
+                      {packingOrderId === vo.id
+                        ? "جاري التحديث..."
+                        : "تجهيز الشحنة — «جاهز للاستلام»"}
+                    </button>
+                  )}
+
+                  {vo.status === "READY_FOR_PICKUP" && (
+                    <span className="px-4 py-2 rounded-full bg-blue-50 border border-blue-200 text-blue-800 text-xs font-extrabold">
+                      ✓ تم التجهيز — بانتظار مندوب الشحن
+                    </span>
+                  )}
+                </div>
+              </div>
+            ))
           )}
         </div>
       )}
@@ -1051,6 +1062,62 @@ export default function VendorDashboardPage() {
                 placeholder="1500"
                 className="w-full rounded-xl border border-[#E6E0D6] bg-[#FAF8F5] px-4 py-2.5 text-sm"
               />
+            </div>
+
+            {/* Telegram Notifications Integration */}
+            <div className="rounded-2xl border border-[#E6E0D6] bg-[#FAF8F5] p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-extrabold text-[#141414]">
+                    إشعارات الطلبات الفورية عبر تليجرام (Telegram)
+                  </h3>
+                  <p className="text-[11px] text-stone-500 mt-0.5">
+                    تصلك تفاصيل الطلبات المؤكدة لمتجرك فقط فور اعتماد الإدارة
+                  </p>
+                </div>
+                <label className="inline-flex items-center gap-2 text-xs font-bold cursor-pointer">
+                  <input
+                    suppressHydrationWarning
+                    type="checkbox"
+                    checked={telegramEnabled}
+                    onChange={(e) => setTelegramEnabled(e.target.checked)}
+                  />
+                  <span>{telegramEnabled ? "مفعّل" : "معطّل"}</span>
+                </label>
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-stone-600 block">
+                  معرف محادثة تليجرام (Telegram Chat ID)
+                </label>
+                <input
+                  suppressHydrationWarning
+                  type="text"
+                  value={telegramChatId}
+                  onChange={(e) => setTelegramChatId(e.target.value)}
+                  placeholder="مثال: 123456789"
+                  dir="ltr"
+                  className="w-full rounded-xl border border-[#E6E0D6] bg-white px-4 py-2 text-sm font-mono text-left"
+                />
+              </div>
+
+              <div className="rounded-xl bg-white border border-stone-200 p-3 text-[11px] text-stone-600 space-y-1 leading-relaxed">
+                <p className="font-extrabold text-[#141414]">
+                  كيف تحصل على Telegram Chat ID الخاص بك في 30 ثانية؟
+                </p>
+                <p>
+                  1. افتح تطبيق تليجرام وابحث عن البوت{" "}
+                  <span className="font-mono font-bold">@userinfobot</span> واضغط Start لتحصل على رقمك (<span className="font-mono">Id</span>).
+                </p>
+                {vendor.telegramLinkToken && (
+                  <p>
+                    2. أو أرسل الأمر التالي إلى بوت متجر خامة لربطه تلقائياً:{" "}
+                    <code className="font-mono font-bold bg-[#FAF8F5] px-1.5 py-0.5 rounded border border-stone-200">
+                      /start {vendor.telegramLinkToken}
+                    </code>
+                  </p>
+                )}
+              </div>
             </div>
 
             <button suppressHydrationWarning
