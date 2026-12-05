@@ -11,9 +11,37 @@ import {
 import { assertSameOrigin, parseJsonBody } from "@/lib/http";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import { loginSchema } from "@/lib/validations";
+import { maskEgyptPhone } from "@/lib/phone";
 import { recordAuditLog } from "@/lib/audit";
 
 const LOGIN_WINDOW_MS = 15 * 60 * 1000;
+
+const USER_LOGIN_SELECT = {
+  id: true,
+  name: true,
+  email: true,
+  phone: true,
+  role: true,
+  shoppingPreference: true,
+  passwordHash: true,
+  isActive: true,
+  tokenVersion: true,
+  mustSetPassword: true,
+  twoFactorEnabled: true,
+  phoneVerifiedAt: true,
+  vendor: {
+    select: {
+      id: true,
+      storeName: true,
+      storeNameEn: true,
+      slug: true,
+      status: true,
+      isVerified: true,
+      commissionRate: true,
+      freeShippingThreshold: true,
+    },
+  },
+} as const;
 
 export async function POST(request: NextRequest) {
   const csrfError = assertSameOrigin(request);
@@ -25,7 +53,8 @@ export async function POST(request: NextRequest) {
       key: `login-ip:${ip}`,
       limit: 60,
       windowMs: LOGIN_WINDOW_MS,
-      message: "تم تجاوز الحد المسموح لمحاولات الدخول. يرجى الانتظار والمحاولة لاحقاً",
+      message:
+        "تم تجاوز الحد المسموح لمحاولات الدخول. يرجى الانتظار والمحاولة لاحقاً",
     });
     if (ipLimit.response) return ipLimit.response;
 
@@ -40,9 +69,9 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const email = parsed.data.email.toLowerCase();
+    const { identifierType, identifierValue, password } = parsed.data;
     const acctLimit = checkRateLimit({
-      key: `login-acct:${ip}:${email}`,
+      key: `login-acct:${ip}:${identifierType}:${identifierValue}`,
       limit: 10,
       windowMs: LOGIN_WINDOW_MS,
       message:
@@ -50,38 +79,27 @@ export async function POST(request: NextRequest) {
     });
     if (acctLimit.response) return acctLimit.response;
 
-    const user = await prisma.user.findUnique({
-      where: { email },
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        phone: true,
-        role: true,
-        passwordHash: true,
-        isActive: true,
-        tokenVersion: true,
-        mustSetPassword: true,
-        twoFactorEnabled: true,
-        phoneVerifiedAt: true,
-        vendor: {
-          select: {
-            id: true,
-            storeName: true,
-            storeNameEn: true,
-            slug: true,
-            status: true,
-            isVerified: true,
-            commissionRate: true,
-            freeShippingThreshold: true,
-          },
-        },
-      },
-    });
+    let user = null;
+    if (identifierType === "email") {
+      user = await prisma.user.findUnique({
+        where: { email: identifierValue },
+        select: USER_LOGIN_SELECT,
+      });
+    } else {
+      const phoneMatches = await prisma.user.findMany({
+        where: { phone: identifierValue },
+        take: 2,
+        select: USER_LOGIN_SELECT,
+      });
+      // Reject ambiguous legacy duplicates without leaking existence
+      if (phoneMatches.length === 1) {
+        user = phoneMatches[0]!;
+      }
+    }
 
-    // Always run scrypt verification to eliminate email-enumeration timing side channels
+    // Always run scrypt verification to eliminate account-enumeration timing side channels
     const passwordValid = verifyPassword(
-      parsed.data.password,
+      password,
       user?.passwordHash ?? DUMMY_PASSWORD_HASH
     );
 
@@ -95,14 +113,18 @@ export async function POST(request: NextRequest) {
           targetId: user.id,
           request,
           metadata: {
-            email,
+            identifierType,
+            identifier:
+              identifierType === "email"
+                ? identifierValue
+                : maskEgyptPhone(identifierValue),
             accountInactive: !user.isActive,
             mustSetPassword: user.mustSetPassword,
           },
         });
       }
       return NextResponse.json(
-        { error: "البريد الإلكتروني أو كلمة المرور غير صحيحة" },
+        { error: "البريد الإلكتروني أو رقم الموبايل أو كلمة المرور غير صحيحة" },
         { status: 401 }
       );
     }
@@ -130,6 +152,7 @@ export async function POST(request: NextRequest) {
         email: user.email,
         phone: user.phone,
         role: user.role,
+        shoppingPreference: user.shoppingPreference,
         mustSetPassword: user.mustSetPassword,
         twoFactorEnabled: user.twoFactorEnabled,
         phoneVerifiedAt: user.phoneVerifiedAt

@@ -62,6 +62,7 @@ function AuthPageInner() {
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
+  const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
   const [regShoppingPref, setRegShoppingPref] =
     useState<GenderPreference>("ALL");
@@ -231,6 +232,7 @@ function AuthPageInner() {
     setName("");
     setPhone("");
     setEmail("");
+    setIdentifier("");
     setPassword("");
     setRegShoppingPref("ALL");
     setForgotSent(false);
@@ -455,7 +457,7 @@ function AuthPageInner() {
         mode === "login" ? "/api/auth/login" : "/api/auth/register";
       const payload =
         mode === "login"
-          ? { email, password }
+          ? { identifier, password }
           : { name, phone, email, password, shoppingPreference: regShoppingPref };
 
       const res = await fetch(endpoint, {
@@ -1515,21 +1517,42 @@ function AuthPageInner() {
                   </>
                 )}
 
-                <div className="space-y-1.5">
-                  <label className="text-xs font-bold text-stone-600 block">
-                    {isEn ? "Email Address" : "البريد الإلكتروني"}
-                  </label>
-                  <input
-                    suppressHydrationWarning
-                    type="email"
-                    required
-                    dir="ltr"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="customer@khama.eg"
-                    className="w-full rounded-xl border border-[#E6E0D6] bg-[#FAF8F5] px-4 py-3 text-sm text-start focus:outline-none focus:border-[#141414]"
-                  />
-                </div>
+                {mode === "login" ? (
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-bold text-stone-600 block">
+                      {isEn
+                        ? "Email or Mobile Number"
+                        : "البريد الإلكتروني أو رقم الموبايل"}
+                    </label>
+                    <input
+                      suppressHydrationWarning
+                      type="text"
+                      autoComplete="username"
+                      required
+                      dir="ltr"
+                      value={identifier}
+                      onChange={(e) => setIdentifier(e.target.value)}
+                      placeholder="010XXXXXXXX / name@example.com"
+                      className="w-full rounded-xl border border-[#E6E0D6] bg-[#FAF8F5] px-4 py-3 text-sm text-start focus:outline-none focus:border-[#141414]"
+                    />
+                  </div>
+                ) : (
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-bold text-stone-600 block">
+                      {isEn ? "Email Address" : "البريد الإلكتروني"}
+                    </label>
+                    <input
+                      suppressHydrationWarning
+                      type="email"
+                      required
+                      dir="ltr"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="customer@khama.eg"
+                      className="w-full rounded-xl border border-[#E6E0D6] bg-[#FAF8F5] px-4 py-3 text-sm text-start focus:outline-none focus:border-[#141414]"
+                    />
+                  </div>
+                )}
 
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between">

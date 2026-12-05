@@ -1348,7 +1348,93 @@ async function run() {
     });
     assert.equal(prefRestoreAll.status, 200);
 
-    console.log("✅ ALL 23 SECURITY HTTP REGRESSION ASSERTIONS PASSED!");
+    console.log("2️⃣4️⃣ Verifying login by Email OR Egyptian Phone Number + duplicate phone protection...");
+    const phEmail = `phone-login-${suffix}@khama.eg`;
+    const phLocal = `0108${String(crypto.randomInt(1000000, 9999999))}`;
+    const phIntl = `+20 ${phLocal.slice(1, 4)} ${phLocal.slice(4, 7)} ${phLocal.slice(7)}`;
+    const phArabicDigits = phLocal.replace(/\d/g, (d) =>
+      String.fromCharCode(0x0660 + Number(d))
+    );
+    const phPass = "PhonePass123";
+
+    const phReg = await api(null, "/api/auth/register", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: "Phone Login User",
+        email: phEmail,
+        phone: phIntl,
+        password: phPass,
+      }),
+    });
+    assert.equal(phReg.status, 201);
+    const phCreatedUser = (phReg.json as { user: { id: string; phone: string } }).user;
+    assert.equal(phCreatedUser.phone, phLocal);
+    createdUserIds.push(phCreatedUser.id);
+
+    // Duplicate phone registration must be rejected with 409
+    const dupPhoneReg = await api(null, "/api/auth/register", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: "Duplicate Phone",
+        email: `dup-${suffix}@khama.eg`,
+        phone: phLocal,
+        password: phPass,
+      }),
+    });
+    assert.equal(dupPhoneReg.status, 409);
+
+    for (const variant of [phLocal, phIntl, phArabicDigits]) {
+      const jar = new CookieJar();
+      const res = await api(jar, "/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ identifier: variant, password: phPass }),
+      });
+      assert.equal(res.status, 200, `Phone login failed for ${variant}: ${res.text}`);
+      assert.ok(
+        jar.header().includes("khama_session="),
+        `Expected khama_session cookie for ${variant}`
+      );
+    }
+
+    // Legacy { email, password } still works
+    const legacyLoginJar = new CookieJar();
+    const legacyLoginRes = await api(legacyLoginJar, "/api/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: phEmail, password: phPass }),
+    });
+    assert.equal(legacyLoginRes.status, 200);
+    assert.ok(legacyLoginJar.header().includes("khama_session="));
+
+    // Malformed identifier -> 400; wrong password / unknown phone -> identical 401
+    const malformedLogin = await api(null, "/api/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ identifier: "not-valid-id", password: phPass }),
+    });
+    assert.equal(malformedLogin.status, 400);
+
+    const badPassPhone = await api(null, "/api/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ identifier: phLocal, password: "WrongPassword9" }),
+    });
+    const unknownPhone = await api(null, "/api/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ identifier: "01599998888", password: phPass }),
+    });
+    assert.equal(badPassPhone.status, 401);
+    assert.equal(unknownPhone.status, 401);
+    assert.equal(
+      (badPassPhone.json as { error?: string }).error,
+      (unknownPhone.json as { error?: string }).error
+    );
+
+    console.log("✅ ALL 24 SECURITY HTTP REGRESSION ASSERTIONS PASSED!");
   } finally {
     await prisma.phoneOtp.deleteMany({
       where: { createdAt: { gte: testStartedAt } },

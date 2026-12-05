@@ -74,6 +74,8 @@ import {
   checkoutSchema,
   createPromoSchema,
   isSafeAssetUrl,
+  loginSchema,
+  parseLoginIdentifier,
 } from "../src/lib/validations";
 import { POST as telegramWebhookPost } from "../src/app/api/telegram/webhook/route";
 
@@ -888,5 +890,51 @@ describe("Security Hardening — Auth, XSS, Validation, Rate Limiting & Atomic S
       name: "Admin 2FA OAuth",
     });
     assert.equal(adminWith2fa.outcome, "TWO_FACTOR_CHALLENGE");
+  });
+
+  it("parses email OR Egyptian mobile identifiers (including +20 & Arabic digits) and keeps { email, password } compatibility", () => {
+    assert.deepEqual(parseLoginIdentifier("  Customer@Khama.EG "), {
+      kind: "email",
+      value: "customer@khama.eg",
+    });
+    assert.deepEqual(parseLoginIdentifier("01012345678"), {
+      kind: "phone",
+      value: "01012345678",
+    });
+    assert.deepEqual(parseLoginIdentifier("+20 101 234 5678"), {
+      kind: "phone",
+      value: "01012345678",
+    });
+    assert.deepEqual(parseLoginIdentifier("٠١٠١٢٣٤٥٦٧٨"), {
+      kind: "phone",
+      value: "01012345678",
+    });
+    assert.equal(parseLoginIdentifier("not-a-valid-phone-or-email"), null);
+
+    const legacyEmailRes = loginSchema.safeParse({
+      email: "Customer@Khama.eg",
+      password: "Password123",
+    });
+    assert.equal(legacyEmailRes.success, true);
+    if (legacyEmailRes.success) {
+      assert.equal(legacyEmailRes.data.identifierType, "email");
+      assert.equal(legacyEmailRes.data.identifierValue, "customer@khama.eg");
+    }
+
+    const phoneIdRes = loginSchema.safeParse({
+      identifier: "٠١١٢٣٤٥٦٧٨٩",
+      password: "Password123",
+    });
+    assert.equal(phoneIdRes.success, true);
+    if (phoneIdRes.success) {
+      assert.equal(phoneIdRes.data.identifierType, "phone");
+      assert.equal(phoneIdRes.data.identifierValue, "01123456789");
+    }
+
+    const invalidRes = loginSchema.safeParse({
+      identifier: "bad-input",
+      password: "Password123",
+    });
+    assert.equal(invalidRes.success, false);
   });
 });

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { normalizeEgyptPhone } from "./phone";
 
 export function isSafeAssetUrl(raw: string): boolean {
   const val = raw.trim();
@@ -63,10 +64,56 @@ export function parseGenderPreferenceQuery(raw: string | null | undefined):
   return { ok: true, gender: parsed.data };
 }
 
-export const loginSchema = z.object({
-  email: z.string().trim().email("البريد الإلكتروني غير صحيح"),
-  password: z.string().min(4, "كلمة المرور مطلوبة"),
-});
+export function parseLoginIdentifier(raw: string):
+  | { kind: "email"; value: string }
+  | { kind: "phone"; value: string }
+  | null {
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 254) return null;
+  if (trimmed.includes("@")) {
+    const emailCheck = z.string().email().safeParse(trimmed);
+    if (!emailCheck.success) return null;
+    return { kind: "email", value: trimmed.toLowerCase() };
+  }
+  const normalizedPhone = normalizeEgyptPhone(trimmed);
+  if (!normalizedPhone) return null;
+  return { kind: "phone", value: normalizedPhone };
+}
+
+export const loginSchema = z
+  .object({
+    identifier: z.string().trim().optional(),
+    email: z.string().trim().optional(),
+    password: z.string().min(4, "كلمة المرور مطلوبة"),
+  })
+  .superRefine((val, ctx) => {
+    const raw = (val.identifier ?? val.email ?? "").trim();
+    if (!raw) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "يرجى إدخال البريد الإلكتروني أو رقم الموبايل",
+        path: ["identifier"],
+      });
+      return;
+    }
+    if (!parseLoginIdentifier(raw)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "البريد الإلكتروني أو رقم الموبايل غير صحيح",
+        path: ["identifier"],
+      });
+    }
+  })
+  .transform((val) => {
+    const resolved = parseLoginIdentifier(
+      (val.identifier ?? val.email ?? "").trim()
+    )!;
+    return {
+      identifierType: resolved.kind,
+      identifierValue: resolved.value,
+      password: val.password,
+    };
+  });
 
 export const registerSchema = z.object({
   name: z.string().trim().min(2, "الاسم يجب أن يكون حرفين على الأقل"),
