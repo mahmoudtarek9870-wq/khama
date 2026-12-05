@@ -1,6 +1,12 @@
 import type { Prisma, ProductSize } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { roundMoney } from "@/lib/constants";
+import {
+  normalizeProductGender,
+  prioritizeByGender,
+  type GenderPreference,
+  type ProductGender,
+} from "@/lib/gender";
 import { expandBilingualSearchQuery } from "@/lib/i18n";
 
 export interface CatalogFilters {
@@ -9,6 +15,8 @@ export interface CatalogFilters {
   brands?: string[];
   sizes?: ProductSize[];
   colors?: string[];
+  gender?: GenderPreference;
+  genderAffinityWeights?: Partial<Record<ProductGender, number>>;
   minPrice?: number;
   maxPrice?: number;
   sort?: "newest" | "price_asc" | "price_desc" | "rating";
@@ -21,6 +29,7 @@ export interface ProductCardDTO {
   title: string;
   titleEn: string | null;
   slug: string;
+  gender: ProductGender;
   description: string;
   descriptionEn: string | null;
   basePrice: number;
@@ -63,6 +72,10 @@ export async function queryCatalogProducts(
 
   if (filters.vendorIdOnly) {
     where.vendorId = filters.vendorIdOnly;
+  }
+
+  if (filters.gender === "MEN" || filters.gender === "WOMEN") {
+    where.gender = { in: [filters.gender, "UNISEX"] };
   }
 
   if (filters.q && filters.q.trim().length > 0) {
@@ -205,6 +218,7 @@ export async function queryCatalogProducts(
       title: p.title,
       titleEn: p.titleEn,
       slug: p.slug,
+      gender: normalizeProductGender(p.gender),
       description: p.description,
       descriptionEn: p.descriptionEn,
       basePrice: p.basePrice,
@@ -225,10 +239,18 @@ export async function queryCatalogProducts(
     mapped.sort((a, b) => b.averageRating - a.averageRating || b.reviewCount - a.reviewCount);
   }
 
+  const ordered = filters.gender
+    ? prioritizeByGender(
+        mapped,
+        filters.gender,
+        filters.genderAffinityWeights
+      )
+    : mapped;
+
   if (filters.limit && filters.limit > 0) {
-    return mapped.slice(0, filters.limit);
+    return ordered.slice(0, filters.limit);
   }
-  return mapped;
+  return ordered;
 }
 
 export async function queryCatalogPage(

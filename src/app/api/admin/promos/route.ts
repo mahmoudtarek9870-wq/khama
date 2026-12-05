@@ -1,21 +1,35 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { getCurrentUser } from "@/lib/auth";
+import { requireAdminSession } from "@/lib/auth";
+import { assertSameOrigin, parseJsonBody } from "@/lib/http";
 import { createPromoSchema } from "@/lib/validations";
+import { recordAuditLog } from "@/lib/audit";
 
 export async function POST(request: NextRequest) {
-  try {
-    const user = await getCurrentUser();
-    if (!user || user.role !== "ADMIN") {
-      return NextResponse.json({ error: "غير مصرح" }, { status: 403 });
-    }
+  const csrfError = assertSameOrigin(request);
+  if (csrfError) return csrfError;
 
-    const body = await request.json();
-    const parsed = createPromoSchema.safeParse(body);
+  try {
+    const auth = await requireAdminSession();
+    if (!auth.user) return auth.errorResponse;
+
+    const json = await parseJsonBody(request);
+    if (json.errorResponse) return json.errorResponse;
+    const parsed = createPromoSchema.safeParse(json.body);
     if (!parsed.success) {
       return NextResponse.json(
         { error: parsed.error.issues[0]?.message ?? "بيانات كود الخصم غير صالحة" },
+        { status: 400 }
+      );
+    }
+
+    if (
+      parsed.data.discountType === "PERCENT" &&
+      parsed.data.discountValue > 100
+    ) {
+      return NextResponse.json(
+        { error: "نسبة الخصم لا يمكن أن تتجاوز 100%" },
         { status: 400 }
       );
     }
@@ -37,10 +51,26 @@ export async function POST(request: NextRequest) {
         discountType: parsed.data.discountType,
         discountValue: parsed.data.discountValue,
         minOrderValue: parsed.data.minOrderValue,
+        maxUses: parsed.data.maxUses ?? null,
         isActive: true,
       },
       include: {
         vendor: { select: { id: true, storeName: true, slug: true } },
+      },
+    });
+
+    await recordAuditLog({
+      actorId: auth.user.id,
+      actorRole: auth.user.role,
+      action: "ADMIN_PROMO_CREATE",
+      targetType: "PromoCode",
+      targetId: promo.id,
+      request,
+      metadata: {
+        code: promo.code,
+        discountType: promo.discountType,
+        discountValue: promo.discountValue,
+        maxUses: promo.maxUses,
       },
     });
 
@@ -59,14 +89,16 @@ const toggleSchema = z.object({
 });
 
 export async function PATCH(request: NextRequest) {
-  try {
-    const user = await getCurrentUser();
-    if (!user || user.role !== "ADMIN") {
-      return NextResponse.json({ error: "غير مصرح" }, { status: 403 });
-    }
+  const csrfError = assertSameOrigin(request);
+  if (csrfError) return csrfError;
 
-    const body = await request.json();
-    const parsed = toggleSchema.safeParse(body);
+  try {
+    const auth = await requireAdminSession();
+    if (!auth.user) return auth.errorResponse;
+
+    const json = await parseJsonBody(request);
+    if (json.errorResponse) return json.errorResponse;
+    const parsed = toggleSchema.safeParse(json.body);
     if (!parsed.success) {
       return NextResponse.json({ error: "بيانات غير صالحة" }, { status: 400 });
     }
@@ -74,6 +106,16 @@ export async function PATCH(request: NextRequest) {
     const promo = await prisma.promoCode.update({
       where: { id: parsed.data.id },
       data: { isActive: parsed.data.isActive },
+    });
+
+    await recordAuditLog({
+      actorId: auth.user.id,
+      actorRole: auth.user.role,
+      action: "ADMIN_PROMO_TOGGLE",
+      targetType: "PromoCode",
+      targetId: promo.id,
+      request,
+      metadata: { code: promo.code, isActive: promo.isActive },
     });
 
     return NextResponse.json({ promo });

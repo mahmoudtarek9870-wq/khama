@@ -1,21 +1,24 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getCurrentUser } from "@/lib/auth";
+import { requireVendorSession } from "@/lib/auth";
+import { assertSameOrigin, parseJsonBody } from "@/lib/http";
 import { vendorVariantUpdateSchema } from "@/lib/validations";
 
 export async function PATCH(
   request: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
+  const csrfError = assertSameOrigin(request);
+  if (csrfError) return csrfError;
+
   try {
-    const user = await getCurrentUser();
-    if (!user || user.role !== "VENDOR" || !user.vendor) {
-      return NextResponse.json({ error: "غير مصرح" }, { status: 403 });
-    }
+    const auth = await requireVendorSession();
+    if (!auth.user) return auth.errorResponse;
 
     const { id } = await context.params;
-    const body = await request.json();
-    const parsed = vendorVariantUpdateSchema.safeParse(body);
+    const json = await parseJsonBody(request);
+    if (json.errorResponse) return json.errorResponse;
+    const parsed = vendorVariantUpdateSchema.safeParse(json.body);
     if (!parsed.success) {
       return NextResponse.json(
         { error: parsed.error.issues[0]?.message ?? "قيمة المخزون غير صالحة" },
@@ -31,7 +34,7 @@ export async function PATCH(
     if (!variant) {
       return NextResponse.json({ error: "المتغير غير موجود" }, { status: 404 });
     }
-    if (variant.product.vendorId !== user.vendor.id) {
+    if (variant.product.vendorId !== auth.vendor.id) {
       return NextResponse.json({ error: "غير مصرح" }, { status: 403 });
     }
 

@@ -129,6 +129,19 @@ export interface TranslationDictionary {
   sort_newest: string;
   sort_lowest_price: string;
   sort_most_stock: string;
+
+  // Outfits & Shop the Look
+  navOutfits: string;
+  drawerOutfitsDesc: string;
+  shopTheLookHeading: string;
+  shopTheLookSub: string;
+  viewAllOutfits: string;
+  outfitBadgeLabel: string;
+  outfitPiecesCount: string;
+  outfitSaveAmount: string;
+  outfitSavePct: string;
+  outfitUnavailableBadge: string;
+  outfitStoreLooksHeading: string;
 }
 
 export type TranslationKey = keyof TranslationDictionary;

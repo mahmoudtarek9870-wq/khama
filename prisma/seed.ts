@@ -24,6 +24,7 @@ import {
 import { seedExtraStoresAndProducts } from "./seed-extra-stores";
 import { seedEnglishTranslations } from "./seed-en-translations";
 import { seedStoreRankingSignals } from "./seed-ranking-signals";
+import { seedOutfits } from "./seed-outfits";
 
 const prisma = new PrismaClient();
 
@@ -77,6 +78,9 @@ const DENIM_CHART = JSON.stringify({
 
 async function main() {
   console.log("🧹 Cleaning existing KHAMA data...");
+  await prisma.phoneOtp.deleteMany();
+  await prisma.authToken.deleteMany();
+  await prisma.auditLog.deleteMany();
   await prisma.storeMetricEvent.deleteMany();
   await prisma.vendorLedgerEntry.deleteMany();
   await prisma.vendorPayout.deleteMany();
@@ -87,6 +91,8 @@ async function main() {
   await prisma.vendorOrder.deleteMany();
   await prisma.order.deleteMany();
   await prisma.promoCode.deleteMany();
+  await prisma.outfitItem.deleteMany();
+  await prisma.outfit.deleteMany();
   await prisma.productImage.deleteMany();
   await prisma.productVariant.deleteMany();
   await prisma.product.deleteMany();
@@ -95,6 +101,7 @@ async function main() {
   await prisma.user.deleteMany();
 
   const defaultPass = hashPassword("khama123");
+  const verifiedNow = new Date();
 
   console.log("👤 Seeding Users...");
   const [
@@ -114,6 +121,7 @@ async function main() {
         phone: "01012345678",
         passwordHash: defaultPass,
         role: UserRole.CUSTOMER,
+        phoneVerifiedAt: verifiedNow,
       },
     }),
     prisma.user.create({
@@ -123,6 +131,7 @@ async function main() {
         phone: "01123456789",
         passwordHash: defaultPass,
         role: UserRole.CUSTOMER,
+        phoneVerifiedAt: verifiedNow,
       },
     }),
     prisma.user.create({
@@ -132,6 +141,7 @@ async function main() {
         phone: "01000000001",
         passwordHash: defaultPass,
         role: UserRole.ADMIN,
+        phoneVerifiedAt: verifiedNow,
       },
     }),
     prisma.user.create({
@@ -141,6 +151,7 @@ async function main() {
         phone: "01091112233",
         passwordHash: defaultPass,
         role: UserRole.VENDOR,
+        phoneVerifiedAt: verifiedNow,
       },
     }),
     prisma.user.create({
@@ -150,6 +161,7 @@ async function main() {
         phone: "01092223344",
         passwordHash: defaultPass,
         role: UserRole.VENDOR,
+        phoneVerifiedAt: verifiedNow,
       },
     }),
     prisma.user.create({
@@ -159,6 +171,7 @@ async function main() {
         phone: "01093334455",
         passwordHash: defaultPass,
         role: UserRole.VENDOR,
+        phoneVerifiedAt: verifiedNow,
       },
     }),
     prisma.user.create({
@@ -168,6 +181,7 @@ async function main() {
         phone: "01094445566",
         passwordHash: defaultPass,
         role: UserRole.VENDOR,
+        phoneVerifiedAt: verifiedNow,
       },
     }),
     prisma.user.create({
@@ -177,6 +191,7 @@ async function main() {
         phone: "01095556677",
         passwordHash: defaultPass,
         role: UserRole.VENDOR,
+        phoneVerifiedAt: verifiedNow,
       },
     }),
   ]);
@@ -357,6 +372,7 @@ async function main() {
     vendorId: string;
     brandLabel: string;
     categoryId: string;
+    gender?: "MEN" | "WOMEN" | "UNISEX";
     title: string;
     slug: string;
     description: string;
@@ -958,10 +974,18 @@ async function main() {
   }[] = [];
 
   for (const [pIdx, p] of productCatalog.entries()) {
+    const resolvedGender =
+      p.gender ??
+      (p.categoryId === catWomen.id
+        ? "WOMEN"
+        : p.categoryId === catMen.id
+        ? "MEN"
+        : "UNISEX");
     const product = await prisma.product.create({
       data: {
         vendorId: p.vendorId,
         categoryId: p.categoryId,
+        gender: resolvedGender,
         title: p.title,
         slug: p.slug,
         description: p.description,
@@ -1435,6 +1459,8 @@ async function main() {
   });
 
   await seedEnglishTranslations(prisma);
+
+  await seedOutfits(prisma);
 
   await seedStoreRankingSignals({
     prisma,

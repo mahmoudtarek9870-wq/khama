@@ -1,17 +1,20 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getCurrentUser } from "@/lib/auth";
+import { requireAdminSession } from "@/lib/auth";
+import { assertSameOrigin } from "@/lib/http";
 import { TelegramService } from "@/lib/telegram";
+import { recordAuditLog } from "@/lib/audit";
 
 export async function POST(
-  _request: NextRequest,
+  request: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
+  const csrfError = assertSameOrigin(request);
+  if (csrfError) return csrfError;
+
   try {
-    const user = await getCurrentUser();
-    if (!user || user.role !== "ADMIN") {
-      return NextResponse.json({ error: "غير مصرح" }, { status: 403 });
-    }
+    const auth = await requireAdminSession();
+    if (!auth.user) return auth.errorResponse;
 
     const { id } = await context.params;
     const existing = await prisma.order.findUnique({
@@ -78,6 +81,16 @@ export async function POST(
     } catch (err) {
       console.error("[Confirm Order] Telegram notification error:", err);
     }
+
+    await recordAuditLog({
+      actorId: auth.user.id,
+      actorRole: auth.user.role,
+      action: "ADMIN_ORDER_CONFIRM",
+      targetType: "Order",
+      targetId: confirmedOrder.id,
+      request,
+      metadata: { orderNumber: confirmedOrder.orderNumber },
+    });
 
     return NextResponse.json({
       order: confirmedOrder,

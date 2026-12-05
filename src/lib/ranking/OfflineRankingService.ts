@@ -9,6 +9,11 @@ import type {
   VendorOrderStatus,
 } from "@prisma/client";
 import {
+  normalizeProductGender,
+  type ProductGender,
+  type VendorGenderMix,
+} from "@/lib/gender";
+import {
   ALL_SIZES,
   RANKING_CONFIG,
   normalizeStyleTag,
@@ -21,6 +26,7 @@ export interface OfflineProductInput {
   title: string;
   description: string;
   categorySlug: string;
+  gender?: ProductGender;
   basePrice: number;
   sizeChartJson: string;
   isActive: boolean;
@@ -115,6 +121,7 @@ export interface OfflineStoreScoreOutput {
   primaryStyleTag: string;
   styleTags: string[];
   availableSizes: Record<string, SizeAvailabilityEntry>;
+  genderMix: VendorGenderMix;
   impressions30d: number;
   addToCart30d: number;
   ctr30d: number;
@@ -673,7 +680,7 @@ export function scoreSingleStore(
     100
   );
 
-  // --- 4. Activity & Stock Health (15%) + Size Map + Price Tier ---
+  // --- 4. Activity & Stock Health (15%) + Size Map + Price Tier + Gender Mix ---
   const activeProducts = store.products.filter((p) => p.isActive);
   let inStockProductsCount = 0;
   let activeInStockVariants = 0;
@@ -683,6 +690,7 @@ export function scoreSingleStore(
     now.getTime() - config.activityStock.recentProductWindowDays * MS_PER_DAY;
   const inStockPrices: number[] = [];
   const allActivePrices: number[] = [];
+  const genderMix: VendorGenderMix = { MEN: 0, WOMEN: 0, UNISEX: 0 };
 
   const availableSizes: Record<string, SizeAvailabilityEntry> = {};
   for (const size of ALL_SIZES) {
@@ -703,6 +711,7 @@ export function scoreSingleStore(
     if (productHasStock) {
       inStockProductsCount++;
       inStockPrices.push(prod.basePrice);
+      genderMix[normalizeProductGender(prod.gender)]++;
     }
 
     const sizeInStockMap = new Map<ProductSize, { units: number; offered: boolean }>();
@@ -891,6 +900,7 @@ export function scoreSingleStore(
     primaryStyleTag,
     styleTags,
     availableSizes,
+    genderMix,
     impressions30d,
     addToCart30d: atcRecent,
     ctr30d,
@@ -985,6 +995,7 @@ export async function computeAndPersistAllStoreRankings(
       title: p.title,
       description: p.description,
       categorySlug: p.category.slug,
+      gender: normalizeProductGender(p.gender),
       basePrice: p.basePrice,
       sizeChartJson: p.sizeChartJson,
       isActive: p.isActive,
@@ -1038,6 +1049,7 @@ export async function computeAndPersistAllStoreRankings(
           primaryStyleTag: res.primaryStyleTag,
           styleTagsJson: JSON.stringify(res.styleTags),
           availableSizesJson: JSON.stringify(res.availableSizes),
+          genderMixJson: JSON.stringify(res.genderMix),
           impressions30d: res.impressions30d,
           addToCart30d: res.addToCart30d,
           ctr30d: res.ctr30d,

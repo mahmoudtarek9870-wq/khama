@@ -2,15 +2,29 @@ import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import type { ProductSize } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { getCurrentUser } from "@/lib/auth";
+import { requireVendorSession } from "@/lib/auth";
 import { queryCatalogProducts } from "@/lib/catalog";
 import { buildGarmentImageUrl } from "@/lib/garment-svg";
 import { PRODUCT_SIZES } from "@/lib/constants";
-import { vendorProductCreateSchema } from "@/lib/validations";
+import { assertSameOrigin, parseJsonBody } from "@/lib/http";
+import {
+  MAX_AFFINITY_HEADER_BYTES,
+  parseAffinityPayload,
+} from "@/lib/ranking/VisitorAffinityTracker";
+import {
+  parseGenderPreferenceQuery,
+  vendorProductCreateSchema,
+} from "@/lib/validations";
 
 export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
+    const genderCheck = parseGenderPreferenceQuery(searchParams.get("gender"));
+    if (!genderCheck.ok) {
+      return NextResponse.json({ error: genderCheck.error }, { status: 400 });
+    }
+    const gender = genderCheck.gender;
+
     const q = searchParams.get("q") || undefined;
     const catParam = searchParams.get("category");
     const brandParam = searchParams.get("brand");
@@ -45,10 +59,12 @@ export async function GET(request: NextRequest) {
       maxPriceParam && !Number.isNaN(Number(maxPriceParam))
         ? Number(maxPriceParam)
         : undefined;
-    const limit =
+    const rawLimit =
       limitParam && !Number.isNaN(Number(limitParam))
         ? Number(limitParam)
         : undefined;
+    const limit =
+      rawLimit && rawLimit >= 1 ? Math.min(100, Math.floor(rawLimit)) : undefined;
 
     const sort =
       sortParam === "price_asc" ||
@@ -57,12 +73,20 @@ export async function GET(request: NextRequest) {
         ? sortParam
         : "newest";
 
+    const rawAffinityHeader = request.headers.get("x-mersal-affinity");
+    const boundedAffinity =
+      rawAffinityHeader && rawAffinityHeader.length <= MAX_AFFINITY_HEADER_BYTES
+        ? parseAffinityPayload(rawAffinityHeader)
+        : null;
+
     const products = await queryCatalogProducts({
       q,
       categories,
       brands,
       sizes,
       colors,
+      gender,
+      genderAffinityWeights: boundedAffinity?.gender_weights,
       minPrice,
       maxPrice,
       sort,
@@ -79,23 +103,17 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  try {
-    const user = await getCurrentUser();
-    if (!user || user.role !== "VENDOR" || !user.vendor) {
-      return NextResponse.json(
-        { error: "هذه العملية متاحة لحسابات التجار فقط" },
-        { status: 403 }
-      );
-    }
-    if (user.vendor.status !== "APPROVED") {
-      return NextResponse.json(
-        { error: "حساب البراند لم يتم تفعيله بعد لإضافة منتجات" },
-        { status: 403 }
-      );
-    }
+  const csrfError = assertSameOrigin(request);
+  if (csrfError) return csrfError;
 
-    const body = await request.json();
-    const parsed = vendorProductCreateSchema.safeParse(body);
+  try {
+    const auth = await requireVendorSession({ requireApproved: true });
+    if (!auth.user) return auth.errorResponse;
+    const vendor = auth.vendor;
+
+    const json = await parseJsonBody(request);
+    if (json.errorResponse) return json.errorResponse;
+    const parsed = vendorProductCreateSchema.safeParse(json.body);
     if (!parsed.success) {
       return NextResponse.json(
         { error: parsed.error.issues[0]?.message ?? "بيانات المنتج غير مكتملة" },
@@ -153,8 +171,9 @@ export async function POST(request: NextRequest) {
     const created = await prisma.$transaction(async (tx) => {
       const product = await tx.product.create({
         data: {
-          vendorId: user.vendor!.id,
+          vendorId: vendor.id,
           categoryId: data.categoryId,
+          gender: data.gender ?? "UNISEX",
           title: data.title,
           titleEn: data.titleEn ?? null,
           slug,
@@ -172,7 +191,7 @@ export async function POST(request: NextRequest) {
         buildGarmentImageUrl({
           type: "tee",
           colorHex: data.variants[0]?.colorHex ?? "#18181B",
-          brand: user.vendor!.storeName,
+          brand: vendor.storeName,
           badge: "NEW DROP",
         });
 
@@ -217,7 +236,7 @@ export async function POST(request: NextRequest) {
           buildGarmentImageUrl({
             type: "tee",
             colorHex: v.colorHex,
-            brand: user.vendor!.storeName,
+            brand: vendor.storeName,
             badge: "NEW DROP",
           });
 

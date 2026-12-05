@@ -11,8 +11,25 @@ export async function GET(
     const product = await prisma.product.findUnique({
       where: { slug },
       include: {
-        category: true,
-        vendor: true,
+        category: {
+          select: { id: true, name: true, nameEn: true, slug: true },
+        },
+        vendor: {
+          select: {
+            id: true,
+            storeName: true,
+            storeNameEn: true,
+            slug: true,
+            logoUrl: true,
+            bio: true,
+            bioEn: true,
+            returnPolicy: true,
+            returnPolicyEn: true,
+            freeShippingThreshold: true,
+            isVerified: true,
+            status: true,
+          },
+        },
         variants: true,
         images: { orderBy: { sortOrder: "asc" } },
         reviews: {
@@ -24,12 +41,15 @@ export async function GET(
       },
     });
 
-    if (!product) {
+    if (!product || !product.isActive || product.vendor.status !== "APPROVED") {
       return NextResponse.json(
         { error: "المنتج غير موجود" },
         { status: 404 }
       );
     }
+
+    const { status: _vendorStatus, ...publicVendor } = product.vendor;
+    void _vendorStatus;
 
     // Compute brand rating across all its reviews
     const brandReviews = await prisma.review.findMany({
@@ -74,6 +94,7 @@ export async function GET(
     return NextResponse.json({
       product: {
         ...product,
+        vendor: publicVendor,
         averageRating,
         reviewCount: totalReviews,
         fitSummary,

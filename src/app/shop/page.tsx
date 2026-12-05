@@ -3,6 +3,7 @@ import type { ProductSize } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { queryCatalogProducts } from "@/lib/catalog";
 import { PRODUCT_SIZES } from "@/lib/constants";
+import { resolveServerGenderPreference } from "@/lib/gender-server";
 import { ShopCatalogClient } from "@/components/ShopCatalogClient";
 
 async function ShopLoader({
@@ -15,6 +16,9 @@ async function ShopLoader({
     const val = sp[key];
     return typeof val === "string" ? val : undefined;
   };
+
+  const { gender: initialGender, hasExplicitUrlParam } =
+    await resolveServerGenderPreference(sp);
 
   const q = str("q");
   const categoriesParam = str("category")?.split(",").filter(Boolean);
@@ -34,13 +38,14 @@ async function ShopLoader({
       ? sortRaw
       : "newest";
 
-  const [initialProducts, categories, brands] = await Promise.all([
+  const [initialProducts, categories] = await Promise.all([
     queryCatalogProducts({
       q,
       categories: categoriesParam,
       brands: brandsParam,
       sizes: sizesParam,
       colors: colorsParam,
+      gender: initialGender,
       minPrice: minPrice !== undefined && !Number.isNaN(minPrice) ? minPrice : undefined,
       maxPrice: maxPrice !== undefined && !Number.isNaN(maxPrice) ? maxPrice : undefined,
       sort,
@@ -50,18 +55,14 @@ async function ShopLoader({
       select: { id: true, name: true, nameEn: true, slug: true },
       orderBy: { name: "asc" },
     }),
-    prisma.vendor.findMany({
-      where: { status: "APPROVED" },
-      select: { id: true, storeName: true, storeNameEn: true, slug: true },
-      orderBy: { storeName: "asc" },
-    }),
   ]);
 
   return (
     <ShopCatalogClient
       initialProducts={initialProducts}
       categories={categories}
-      brands={brands}
+      initialGender={initialGender}
+      hasExplicitUrlGender={hasExplicitUrlParam}
     />
   );
 }

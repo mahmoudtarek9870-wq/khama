@@ -1,21 +1,26 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getCurrentUser } from "@/lib/auth";
+import { requireAdminSession } from "@/lib/auth";
+import { assertSameOrigin, parseJsonBody } from "@/lib/http";
 import { adminVendorUpdateSchema } from "@/lib/validations";
+import { recordAuditLog } from "@/lib/audit";
+import { issueAndSendVendorActivation } from "@/lib/vendor-activation";
 
 export async function PATCH(
   request: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
+  const csrfError = assertSameOrigin(request);
+  if (csrfError) return csrfError;
+
   try {
-    const user = await getCurrentUser();
-    if (!user || user.role !== "ADMIN") {
-      return NextResponse.json({ error: "غير مصرح" }, { status: 403 });
-    }
+    const auth = await requireAdminSession();
+    if (!auth.user) return auth.errorResponse;
 
     const { id } = await context.params;
-    const body = await request.json();
-    const parsed = adminVendorUpdateSchema.safeParse(body);
+    const json = await parseJsonBody(request);
+    if (json.errorResponse) return json.errorResponse;
+    const parsed = adminVendorUpdateSchema.safeParse(json.body);
     if (!parsed.success) {
       return NextResponse.json(
         { error: parsed.error.issues[0]?.message ?? "بيانات التحديث غير صالحة" },
@@ -23,7 +28,12 @@ export async function PATCH(
       );
     }
 
-    const existing = await prisma.vendor.findUnique({ where: { id } });
+    const existing = await prisma.vendor.findUnique({
+      where: { id },
+      include: {
+        user: { select: { id: true, mustSetPassword: true, isActive: true } },
+      },
+    });
     if (!existing) {
       return NextResponse.json({ error: "البراند غير موجود" }, { status: 404 });
     }
@@ -63,7 +73,47 @@ export async function PATCH(
       },
     });
 
-    return NextResponse.json({ vendor: updated });
+    let activationEmailSent = false;
+    if (
+      existing.status !== "APPROVED" &&
+      updated.status === "APPROVED" &&
+      existing.user.mustSetPassword &&
+      existing.user.isActive
+    ) {
+      const delivery = await issueAndSendVendorActivation({
+        vendorId: updated.id,
+        request,
+      });
+      activationEmailSent = delivery.ok;
+      await recordAuditLog({
+        actorId: auth.user.id,
+        actorRole: auth.user.role,
+        action: "ADMIN_VENDOR_ACTIVATION_SENT",
+        targetType: "Vendor",
+        targetId: updated.id,
+        request,
+        metadata: {
+          storeName: updated.storeName,
+          activationEmailSent,
+        },
+      });
+    }
+
+    await recordAuditLog({
+      actorId: auth.user.id,
+      actorRole: auth.user.role,
+      action: "ADMIN_VENDOR_UPDATE",
+      targetType: "Vendor",
+      targetId: updated.id,
+      request,
+      metadata: {
+        status: updated.status,
+        isVerified: updated.isVerified,
+        commissionRate: updated.commissionRate,
+      },
+    });
+
+    return NextResponse.json({ vendor: updated, activationEmailSent });
   } catch {
     return NextResponse.json(
       { error: "تعذر تحديث بيانات البراند" },

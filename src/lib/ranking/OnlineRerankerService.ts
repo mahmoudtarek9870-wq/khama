@@ -1,4 +1,5 @@
 import type { CourierName, ProductSize } from "@prisma/client";
+import type { GenderPreference, VendorGenderMix } from "@/lib/gender";
 import type { SizeAvailabilityEntry } from "./OfflineRankingService";
 import { round2, round4, clamp } from "./OfflineRankingService";
 import {
@@ -41,6 +42,7 @@ export interface OnlineStoreCandidate {
   primaryStyleTag: string;
   styleTags: string[];
   availableSizes: Record<string, SizeAvailabilityEntry>;
+  genderMix?: VendorGenderMix;
   impressions30d: number;
   addToCart30d: number;
   ctr30d: number;
@@ -71,6 +73,7 @@ export interface RankDebugEntry {
     size_boost: number;
     price_tier_boost: number;
     style_boost: number;
+    gender_boost?: number;
     total_personal_boost: number;
   };
   cart_synergy: number;
@@ -92,6 +95,7 @@ export interface OnlineRerankInput {
   styleFilter?: string | null;
   priceTierFilter?: StorePriceTier | string | null;
   selectedSize?: ProductSize | null;
+  genderPreference?: GenderPreference | null;
   visitorProfile?: VisitorAffinityProfile | null;
   cartContext?: CartSynergyContext | null;
   sessionId?: string;
@@ -203,6 +207,47 @@ function computeStyleBoost(
   if (matchedSum <= 0) return 0;
   const ratio = clamp(matchedSum / maxVisitorWeight, 0, 1);
   return round4(config.onlineReranking.weights.styleMatchMaxBoost * ratio);
+}
+
+function computeGenderBoost(
+  store: OnlineStoreCandidate,
+  genderPref: GenderPreference | null | undefined,
+  profile: VisitorAffinityProfile | null | undefined,
+  config: RankingConfig
+): number {
+  const mix = store.genderMix;
+  if (!mix) return 0;
+  const totalInv = mix.MEN + mix.WOMEN + mix.UNISEX;
+  if (totalInv <= 0) return 0;
+
+  if (genderPref === "MEN" || genderPref === "WOMEN") {
+    const directCount = mix[genderPref];
+    const unisexCount = mix.UNISEX;
+    if (directCount === 0 && unisexCount === 0) {
+      return config.onlineReranking.weights.genderZeroInventoryPenalty;
+    }
+    const directShare = directCount / totalInv;
+    const relevantShare = clamp((directCount + unisexCount * 0.55) / totalInv, 0, 1);
+    const factor = clamp(0.55 * directShare + 0.45 * relevantShare, 0.15, 1);
+    return round4(config.onlineReranking.weights.genderMatchBoost * factor);
+  }
+
+  // Subtle implicit gender lift in ALL mode ONLY when visitor has explicit gender clicks/ATC
+  const gw = profile?.gender_weights;
+  if (!gw) return 0;
+  const menW = gw.MEN ?? 0;
+  const womenW = gw.WOMEN ?? 0;
+  const totalW = menW + womenW;
+  if (totalW < 2 || Math.abs(menW - womenW) < 1) return 0;
+
+  const dominant = menW > womenW ? "MEN" : "WOMEN";
+  const confidence = clamp(Math.abs(menW - womenW) / totalW, 0, 1);
+  const domShare = clamp((mix[dominant] + mix.UNISEX * 0.4) / totalInv, 0, 1);
+  return round4(
+    config.onlineReranking.weights.implicitGenderAffinityMaxBoost *
+      confidence *
+      domShare
+  );
 }
 
 function computeCartSynergy(
@@ -604,6 +649,7 @@ export const OnlineRerankerService = {
             size_boost: 0,
             price_tier_boost: 0,
             style_boost: 0,
+            gender_boost: 0,
             total_personal_boost: 0,
           },
           cart_synergy: 0,
@@ -644,8 +690,14 @@ export const OnlineRerankerService = {
           config
         );
         const styleBoost = computeStyleBoost(store, input.visitorProfile, config);
+        const genderBoost = computeGenderBoost(
+          store,
+          input.genderPreference,
+          input.visitorProfile,
+          config
+        );
         const totalPersonalBoost = round4(
-          sizeBoost + priceTierBoost + styleBoost
+          sizeBoost + priceTierBoost + styleBoost + genderBoost
         );
         const cartSynergy = computeCartSynergy(store, input.cartContext, config);
         const jitter = computeDeterministicJitter(
@@ -680,6 +732,7 @@ export const OnlineRerankerService = {
               size_boost: sizeBoost,
               price_tier_boost: priceTierBoost,
               style_boost: styleBoost,
+              gender_boost: genderBoost,
               total_personal_boost: totalPersonalBoost,
             },
             cart_synergy: cartSynergy,

@@ -1,12 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { getCurrentUser } from "@/lib/auth";
+import { requireVendorSession } from "@/lib/auth";
+import { assertSameOrigin, parseJsonBody } from "@/lib/http";
+import { productGenderSchema } from "@/lib/validations";
 
 const updateProductSchema = z.object({
   isActive: z.boolean().optional(),
   cutType: z.enum(["SLIM", "REGULAR", "OVERSIZED"]).optional(),
-  title: z.string().trim().min(3).optional(),
+  gender: productGenderSchema.optional(),
+  title: z.string().trim().min(3).max(160).optional(),
   titleEn: z
     .string()
     .max(160)
@@ -17,7 +20,7 @@ const updateProductSchema = z.object({
       const trimmed = v?.trim();
       return trimmed && trimmed.length > 0 ? trimmed : null;
     }),
-  description: z.string().trim().min(10).optional(),
+  description: z.string().trim().min(10).max(2000).optional(),
   descriptionEn: z
     .string()
     .max(2000)
@@ -34,22 +37,27 @@ export async function PATCH(
   request: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
+  const csrfError = assertSameOrigin(request);
+  if (csrfError) return csrfError;
+
   try {
-    const user = await getCurrentUser();
-    if (!user || user.role !== "VENDOR" || !user.vendor) {
-      return NextResponse.json({ error: "غير مصرح" }, { status: 403 });
-    }
+    const auth = await requireVendorSession();
+    if (!auth.user) return auth.errorResponse;
 
     const { id } = await context.params;
-    const body = await request.json();
-    const parsed = updateProductSchema.safeParse(body);
+    const json = await parseJsonBody(request);
+    if (json.errorResponse) return json.errorResponse;
+    const parsed = updateProductSchema.safeParse(json.body);
     if (!parsed.success) {
       return NextResponse.json({ error: "بيانات غير صالحة" }, { status: 400 });
     }
 
     const product = await prisma.product.findUnique({ where: { id } });
-    if (!product || product.vendorId !== user.vendor.id) {
+    if (!product) {
       return NextResponse.json({ error: "المنتج غير موجود" }, { status: 404 });
+    }
+    if (product.vendorId !== auth.vendor.id) {
+      return NextResponse.json({ error: "غير مصرح بتعديل هذا المنتج" }, { status: 403 });
     }
 
     let nextSizeChartJson: string | undefined;
@@ -87,6 +95,9 @@ export async function PATCH(
         ...(parsed.data.title !== undefined ? { title: parsed.data.title } : {}),
         ...(parsed.data.titleEn !== undefined
           ? { titleEn: parsed.data.titleEn }
+          : {}),
+        ...(parsed.data.gender !== undefined
+          ? { gender: parsed.data.gender }
           : {}),
         ...(parsed.data.description !== undefined
           ? { description: parsed.data.description }

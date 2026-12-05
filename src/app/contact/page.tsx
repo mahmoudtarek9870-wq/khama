@@ -4,6 +4,8 @@ import React from "react";
 import Link from "next/link";
 import { Mail, MessageCircle, Phone, Store } from "lucide-react";
 import { useLocale } from "@/components/I18nProvider";
+import { SocialLinksBar } from "@/components/SocialLinksBar";
+import { SITE_CONTACT } from "@/lib/site-config";
 
 export default function ContactPage() {
   const { locale } = useLocale();
@@ -11,7 +13,7 @@ export default function ContactPage() {
 
   return (
     <div className="max-w-4xl mx-auto px-4 sm:px-6 py-10 space-y-8">
-      <div className="bg-white rounded-3xl border border-[#E6E0D6] p-6 sm:p-10 space-y-3">
+      <div className="bg-white rounded-3xl border border-[#E6E0D6] p-6 sm:p-10 space-y-5">
         <h1 className="text-2xl sm:text-3xl font-extrabold text-[#141414]">
           {isEn ? "Contact Us — MERSAL" : "تواصل معنا — مرسال"}
         </h1>
@@ -21,16 +23,24 @@ export default function ContactPage() {
             : "فريق خدمة عملاء ومتاجر مرسال متاح يومياً لمساعدتك في متابعة طلباتك، الاستفسار عن الشحن، أو تفعيل متجرك على المنصة."}
         </p>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-4">
-          <div className="rounded-2xl bg-[#FAF8F5] border border-[#E6E0D6] p-4 space-y-1.5">
-            <Phone className="w-5 h-5 text-[#A45A45]" />
-            <h2 className="text-sm font-extrabold">
-              {isEn ? "Phone & WhatsApp" : "الهاتف / واتساب"}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2">
+          <a
+            href={SITE_CONTACT.whatsappUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="rounded-2xl bg-[#FAF8F5] border border-[#E6E0D6] hover:border-emerald-500 p-4 space-y-1.5 transition block"
+          >
+            <Phone className="w-5 h-5 text-emerald-600" />
+            <h2 className="text-sm font-extrabold text-[#141414]">
+              {isEn ? "WhatsApp & Phone" : "واتساب والهاتف"}
             </h2>
-            <p className="text-xs font-mono text-stone-700" dir="ltr">
-              +20 100 123 4567
+            <p className="text-xs font-mono font-bold text-stone-700" dir="ltr">
+              {SITE_CONTACT.whatsappDisplay}
             </p>
-          </div>
+            <p className="text-[11px] font-bold text-emerald-700">
+              {isEn ? "Chat on WhatsApp →" : "اضغط للمحادثة على واتساب"}
+            </p>
+          </a>
 
           <div className="rounded-2xl bg-[#FAF8F5] border border-[#E6E0D6] p-4 space-y-1.5">
             <Mail className="w-5 h-5 text-[#A45A45]" />
@@ -38,7 +48,7 @@ export default function ContactPage() {
               {isEn ? "Email" : "البريد الإلكتروني"}
             </h2>
             <p className="text-xs font-mono text-stone-700" dir="ltr">
-              support@mersal.eg
+              {SITE_CONTACT.supportEmail}
             </p>
           </div>
 
@@ -51,6 +61,13 @@ export default function ContactPage() {
               {isEn ? "Daily from 10 AM to 10 PM" : "يومياً من ١٠ صباحاً حتى ١٠ مساءً"}
             </p>
           </div>
+        </div>
+
+        <div className="pt-3 border-t border-[#E6E0D6] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <p className="text-xs font-extrabold text-stone-700">
+            {isEn ? "Official Social Channels" : "حسابات مرسال الرسمية"}
+          </p>
+          <SocialLinksBar variant="light" showLabels />
         </div>
       </div>
 

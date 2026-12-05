@@ -21,6 +21,7 @@ import {
   vendorProductCreateSchema,
   vendorSettingsSchema,
 } from "../src/lib/validations";
+import { prioritizeByGender } from "../src/lib/gender";
 import {
   classifyReturnReason,
   computeBayesianAverage,
@@ -919,5 +920,125 @@ describe("Two-Layer Store Ranking Engine", () => {
       assert.equal(emptySettingsParse.data.bioEn, null);
       assert.equal(emptySettingsParse.data.returnPolicyEn, null);
     }
+  });
+
+  it("prioritizeByGender places direct MEN/WOMEN items before UNISEX and excludes opposite gender", () => {
+    const items = [
+      { id: "u1", gender: "UNISEX" },
+      { id: "w1", gender: "WOMEN" },
+      { id: "m1", gender: "MEN" },
+      { id: "u2", gender: "UNISEX" },
+      { id: "m2", gender: "MEN" },
+    ];
+
+    const menView = prioritizeByGender(items, "MEN");
+    assert.deepEqual(
+      menView.map((x) => x.id),
+      ["m1", "m2", "u1", "u2"]
+    );
+
+    const womenView = prioritizeByGender(items, "WOMEN");
+    assert.deepEqual(
+      womenView.map((x) => x.id),
+      ["w1", "u1", "u2"]
+    );
+
+    const allNeutral = prioritizeByGender(items, "ALL");
+    assert.deepEqual(
+      allNeutral.map((x) => x.id),
+      ["u1", "w1", "m1", "u2", "m2"]
+    );
+
+    const allWithImplicitWomen = prioritizeByGender(items, "ALL", {
+      MEN: 1,
+      WOMEN: 4,
+    });
+    assert.deepEqual(
+      allWithImplicitWomen.map((x) => x.id),
+      ["w1", "u1", "m1", "u2", "m2"]
+    );
+  });
+
+  it("OnlineRerankerService applies bounded gender_boost when genderPreference is MEN/WOMEN and preserves ALL baseline", () => {
+    const menFocused = makeCandidate("men-focused", {
+      effectiveBaseScore: 76,
+      baseScore: 76,
+      primaryStyleTag: "streetwear",
+      styleTags: ["streetwear"],
+      genderMix: { MEN: 8, WOMEN: 0, UNISEX: 2 },
+    });
+    const womenFocused = makeCandidate("women-focused", {
+      effectiveBaseScore: 78,
+      baseScore: 78,
+      primaryStyleTag: "formal",
+      styleTags: ["formal"],
+      genderMix: { MEN: 0, WOMEN: 10, UNISEX: 0 },
+    });
+    const balancedStore = makeCandidate("balanced-store", {
+      effectiveBaseScore: 77,
+      baseScore: 77,
+      primaryStyleTag: "basic",
+      styleTags: ["basic"],
+      genderMix: { MEN: 3, WOMEN: 3, UNISEX: 4 },
+    });
+
+    const baselineA = OnlineRerankerService.rerank({
+      candidates: [menFocused, womenFocused, balancedStore],
+      sort: "recommended",
+      sessionId: "gender-test-sess",
+      now: NOW,
+      page: 1,
+      pageSize: 10,
+    });
+    const baselineAll = OnlineRerankerService.rerank({
+      candidates: [menFocused, womenFocused, balancedStore],
+      sort: "recommended",
+      genderPreference: "ALL",
+      sessionId: "gender-test-sess",
+      now: NOW,
+      page: 1,
+      pageSize: 10,
+    });
+
+    // ALL mode with no implicit gender affinity produces identical scores & zero gender_boost
+    assert.deepEqual(
+      baselineA.items.map((x) => ({
+        id: x.store.id,
+        score: x.finalScore,
+        gb: x.rankDebug.personal_boost_breakdown.gender_boost ?? 0,
+      })),
+      baselineAll.items.map((x) => ({
+        id: x.store.id,
+        score: x.finalScore,
+        gb: x.rankDebug.personal_boost_breakdown.gender_boost ?? 0,
+      }))
+    );
+    for (const item of baselineAll.items) {
+      assert.equal(item.rankDebug.personal_boost_breakdown.gender_boost ?? 0, 0);
+    }
+
+    const menReranked = OnlineRerankerService.rerank({
+      candidates: [menFocused, womenFocused, balancedStore],
+      sort: "recommended",
+      genderPreference: "MEN",
+      sessionId: "gender-test-sess",
+      now: NOW,
+      page: 1,
+      pageSize: 10,
+    });
+    assert.equal(menReranked.items[0]?.store.id, "men-focused");
+    const menDebug = menReranked.items.find((x) => x.store.id === "men-focused")!;
+    const womenPenaltyDebug = menReranked.items.find(
+      (x) => x.store.id === "women-focused"
+    )!;
+    assert.ok((menDebug.rankDebug.personal_boost_breakdown.gender_boost ?? 0) > 0);
+    assert.ok(
+      (menDebug.rankDebug.personal_boost_breakdown.gender_boost ?? 0) <=
+        RANKING_CONFIG.onlineReranking.weights.genderMatchBoost
+    );
+    assert.equal(
+      womenPenaltyDebug.rankDebug.personal_boost_breakdown.gender_boost,
+      RANKING_CONFIG.onlineReranking.weights.genderZeroInventoryPenalty
+    );
   });
 });

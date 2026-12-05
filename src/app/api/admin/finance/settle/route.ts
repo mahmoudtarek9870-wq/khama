@@ -1,18 +1,22 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getCurrentUser } from "@/lib/auth";
+import { requireAdminSession } from "@/lib/auth";
+import { assertSameOrigin, parseJsonBody, SafeDomainError } from "@/lib/http";
 import { adminVendorSettlementSchema } from "@/lib/validations";
 import { roundMoney } from "@/lib/constants";
+import { recordAuditLog } from "@/lib/audit";
 
 export async function POST(request: NextRequest) {
-  try {
-    const user = await getCurrentUser();
-    if (!user || user.role !== "ADMIN") {
-      return NextResponse.json({ error: "غير مصرح" }, { status: 403 });
-    }
+  const csrfError = assertSameOrigin(request);
+  if (csrfError) return csrfError;
 
-    const body = await request.json();
-    const parsed = adminVendorSettlementSchema.safeParse(body);
+  try {
+    const auth = await requireAdminSession();
+    if (!auth.user) return auth.errorResponse;
+
+    const json = await parseJsonBody(request);
+    if (json.errorResponse) return json.errorResponse;
+    const parsed = adminVendorSettlementSchema.safeParse(json.body);
     if (!parsed.success) {
       return NextResponse.json(
         { error: parsed.error.issues[0]?.message ?? "بيانات التسوية غير صالحة" },
@@ -34,7 +38,7 @@ export async function POST(request: NextRequest) {
       });
 
       if (entries.length === 0) {
-        throw new Error("لا توجد مستحقات غير مسوّاة للتاجر المحدد");
+        throw new SafeDomainError("لا توجد مستحقات غير مسوّاة للتاجر المحدد", 400);
       }
 
       const totalAmount = roundMoney(
@@ -42,8 +46,9 @@ export async function POST(request: NextRequest) {
       );
 
       if (totalAmount <= 0) {
-        throw new Error(
-          "صافي الرصيد القابل للتحويل يجب أن يكون أكبر من صفر ج.م"
+        throw new SafeDomainError(
+          "صافي الرصيد القابل للتحويل يجب أن يكون أكبر من صفر ج.م",
+          400
         );
       }
 
@@ -72,18 +77,38 @@ export async function POST(request: NextRequest) {
       });
 
       if (updated.count !== entryIdsToSettle.length) {
-        throw new Error(
-          "حدث تعارض أثناء تسوية المستحقات — يرجى إعادة المحاولة"
+        throw new SafeDomainError(
+          "حدث تعارض أثناء تسوية المستحقات — يرجى إعادة المحاولة",
+          409
         );
       }
 
       return { payout, settledCount: updated.count };
     });
 
+    await recordAuditLog({
+      actorId: auth.user.id,
+      actorRole: auth.user.role,
+      action: "ADMIN_FINANCE_SETTLE",
+      targetType: "VendorPayout",
+      targetId: result.payout.id,
+      request,
+      metadata: {
+        vendorId: input.vendorId,
+        totalAmount: result.payout.totalAmount,
+        settledCount: result.settledCount,
+        payoutMethod: input.payoutMethod,
+      },
+    });
+
     return NextResponse.json(result, { status: 201 });
   } catch (err) {
-    const msg =
-      err instanceof Error ? err.message : "تعذر تنفيذ التسوية المالية";
-    return NextResponse.json({ error: msg }, { status: 400 });
+    if (err instanceof SafeDomainError) {
+      return NextResponse.json({ error: err.message }, { status: err.status });
+    }
+    return NextResponse.json(
+      { error: "تعذر تنفيذ التسوية المالية" },
+      { status: 500 }
+    );
   }
 }

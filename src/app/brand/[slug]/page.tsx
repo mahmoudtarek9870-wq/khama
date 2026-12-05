@@ -2,6 +2,7 @@ import React, { Suspense } from "react";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { queryCatalogProducts } from "@/lib/catalog";
+import { queryPublicOutfits } from "@/lib/outfits";
 import { roundMoney } from "@/lib/constants";
 import { BrandStoreClient } from "@/components/BrandStoreClient";
 
@@ -16,8 +17,9 @@ async function BrandLoader({ params }: { params: Promise<{ slug: string }> }) {
     notFound();
   }
 
-  const [products, reviews] = await Promise.all([
+  const [products, outfits, reviews] = await Promise.all([
     queryCatalogProducts({ vendorIdOnly: vendor.id }),
+    queryPublicOutfits({ vendorId: vendor.id, includeUnavailable: false }),
     prisma.review.findMany({
       where: { product: { vendorId: vendor.id } },
       select: { rating: true },
@@ -64,6 +66,7 @@ async function BrandLoader({ params }: { params: Promise<{ slug: string }> }) {
         priceTier: vendor.priceTier,
       }}
       products={products}
+      outfits={outfits}
     />
   );
 }

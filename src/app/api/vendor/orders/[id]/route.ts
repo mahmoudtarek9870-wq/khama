@@ -1,24 +1,24 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getCurrentUser } from "@/lib/auth";
+import { requireVendorSession } from "@/lib/auth";
+import { assertSameOrigin, parseJsonBody } from "@/lib/http";
 import { vendorOrderUpdateSchema } from "@/lib/validations";
 
 export async function PATCH(
   request: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
+  const csrfError = assertSameOrigin(request);
+  if (csrfError) return csrfError;
+
   try {
-    const user = await getCurrentUser();
-    if (!user || user.role !== "VENDOR" || !user.vendor) {
-      return NextResponse.json(
-        { error: "غير مصرح بتحديث الطلب" },
-        { status: 403 }
-      );
-    }
+    const auth = await requireVendorSession();
+    if (!auth.user) return auth.errorResponse;
 
     const { id } = await context.params;
-    const body = await request.json();
-    const parsed = vendorOrderUpdateSchema.safeParse(body);
+    const json = await parseJsonBody(request);
+    if (json.errorResponse) return json.errorResponse;
+    const parsed = vendorOrderUpdateSchema.safeParse(json.body);
     if (!parsed.success) {
       return NextResponse.json(
         { error: parsed.error.issues[0]?.message ?? "بيانات التحديث غير صالحة" },
@@ -33,7 +33,7 @@ export async function PATCH(
         { status: 404 }
       );
     }
-    if (existing.vendorId !== user.vendor.id) {
+    if (existing.vendorId !== auth.vendor.id) {
       return NextResponse.json(
         { error: "لا تملك صلاحية تعديل هذا الطلب" },
         { status: 403 }

@@ -4,13 +4,16 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   BadgeCheck,
   ShieldCheck,
+  Sparkles,
   Star,
   Truck,
   AtSign,
 } from "lucide-react";
 import type { ProductCardDTO } from "@/lib/catalog";
+import type { OutfitDTO } from "@/lib/outfits";
 import { PRODUCT_SIZES, formatEGP } from "@/lib/constants";
 import { ProductCard } from "@/components/ProductCard";
+import { OutfitCard } from "@/components/OutfitCard";
 import { useLocale } from "@/components/I18nProvider";
 import { VisitorAffinityTracker } from "@/lib/ranking/VisitorAffinityTracker";
 import type { StorePriceTier } from "@/lib/ranking/ranking_config";
@@ -37,10 +40,15 @@ interface BrandStoreProps {
     priceTier?: StorePriceTier;
   };
   products: ProductCardDTO[];
+  outfits?: OutfitDTO[];
 }
 
-export function BrandStoreClient({ brand, products }: BrandStoreProps) {
-  const { locale, localize } = useLocale();
+export function BrandStoreClient({
+  brand,
+  products,
+  outfits = [],
+}: BrandStoreProps) {
+  const { locale, localize, t } = useLocale();
   const isEn = locale === "en";
 
   const [selectedCategory, setSelectedCategory] = useState<string>("ALL");
@@ -187,6 +195,31 @@ export function BrandStoreClient({ brand, products }: BrandStoreProps) {
           </div>
         </div>
       </section>
+
+      {/* Curated Outfits by This Brand */}
+      {outfits.length > 0 && (
+        <section className="space-y-4">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <Sparkles className="w-5 h-5 text-[#A45A45]" />
+              <h2 className="text-xl font-extrabold text-[#141414]">
+                {t("outfitStoreLooksHeading", { store: storeTitle })}
+              </h2>
+            </div>
+            <span className="text-xs font-bold text-stone-500">
+              {isEn
+                ? `${outfits.length} complete looks`
+                : `${outfits.length} إطلالة منسّقة`}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+            {outfits.map((outfit) => (
+              <OutfitCard key={outfit.id} outfit={outfit} />
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* Filter Bar for Brand Products */}
       <section className="space-y-6">

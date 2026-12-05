@@ -2,21 +2,42 @@ import { NextRequest, NextResponse } from "next/server";
 import type { ProductSize } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
+import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
+import { parseGenderPreferenceQuery } from "@/lib/validations";
 import {
   ALL_SIZES,
   RANKING_CONFIG,
   isManualSortMode,
   normalizeSortMode,
 } from "@/lib/ranking/ranking_config";
-import { parseAffinityPayload } from "@/lib/ranking/VisitorAffinityTracker";
+import {
+  MAX_AFFINITY_HEADER_BYTES,
+  parseAffinityPayload,
+} from "@/lib/ranking/VisitorAffinityTracker";
 import {
   formatRankedStoreCardDTO,
   queryRankedStoresFromDb,
 } from "@/lib/ranking/StoreRankingService";
 
+const MAX_CART_HEADER_BYTES = 2048;
+
 export async function GET(request: NextRequest) {
   try {
+    const ip = getClientIp(request);
+    const brandsLimit = checkRateLimit({
+      key: `brands:${ip}`,
+      limit: 120,
+      windowMs: 60 * 1000,
+    });
+    if (brandsLimit.response) return brandsLimit.response;
+
     const sp = request.nextUrl.searchParams;
+    const genderCheck = parseGenderPreferenceQuery(sp.get("gender"));
+    if (!genderCheck.ok) {
+      return NextResponse.json({ error: genderCheck.error }, { status: 400 });
+    }
+    const genderPreference = genderCheck.gender ?? "ALL";
+
     const sortMode = normalizeSortMode(sp.get("sort"));
     const searchQuery = sp.get("q")?.trim() || null;
     const styleFilter = sp.get("style")?.trim() || null;
@@ -44,27 +65,38 @@ export async function GET(request: NextRequest) {
     const includeDebug = debugRequested && currentUser?.role === "ADMIN";
 
     // Strictly parse personalization & cart synergy ONLY for Default (recommended) sort
+    // Guard against oversized/malformed custom headers (max 4KB / 2KB bounds).
     const manualBypass = isManualSortMode(sortMode);
-    const rawAffinity = !manualBypass
+    const rawAffinityHeader = !manualBypass
       ? request.headers.get("x-mersal-affinity") ?? sp.get("affinity")
       : null;
+    const rawAffinity =
+      rawAffinityHeader && rawAffinityHeader.length <= MAX_AFFINITY_HEADER_BYTES
+        ? rawAffinityHeader
+        : null;
     const visitorProfile = rawAffinity
       ? parseAffinityPayload(rawAffinity)
       : null;
 
-    const rawCartVariants = !manualBypass
+    const rawCartHeader = !manualBypass
       ? request.headers.get("x-mersal-cart") ?? ""
       : "";
-    const cartVariantIds = rawCartVariants
+    const boundedCartHeader =
+      rawCartHeader.length <= MAX_CART_HEADER_BYTES
+        ? rawCartHeader
+        : rawCartHeader.slice(0, MAX_CART_HEADER_BYTES);
+    const cartVariantIds = boundedCartHeader
       .split(",")
       .map((id) => id.trim())
-      .filter(Boolean)
+      .filter((id) => id.length > 0 && id.length <= 64)
       .slice(0, 30);
 
+    const rawSessionHeader = request.headers.get("x-mersal-session")?.trim() ?? "";
+    const cleanSessionHeader = rawSessionHeader
+      .replace(/[^a-zA-Z0-9_-]/g, "")
+      .slice(0, 128);
     const sessionId =
-      request.headers.get("x-mersal-session")?.trim() ||
-      currentUser?.id ||
-      "guest-default";
+      cleanSessionHeader || currentUser?.id || "guest-default";
 
     const ranked = await queryRankedStoresFromDb(prisma, {
       sort: sortMode,
@@ -72,6 +104,7 @@ export async function GET(request: NextRequest) {
       styleFilter,
       priceTierFilter,
       selectedSize,
+      genderPreference,
       visitorProfile,
       cartVariantIds,
       sessionId,
@@ -91,6 +124,7 @@ export async function GET(request: NextRequest) {
         pageSize: ranked.pageSize,
         totalPages: ranked.totalPages,
         sortMode: ranked.sortMode,
+        genderPreference,
         personalizationAndPostProcessingBypassed:
           ranked.personalizationAndPostProcessingBypassed,
         availableStyleTags: ranked.availableStyleTags,

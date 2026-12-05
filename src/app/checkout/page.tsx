@@ -4,12 +4,14 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  AlertTriangle,
   Banknote,
   CheckCircle2,
   Copy,
   CreditCard,
   ShieldCheck,
   Smartphone,
+  Sparkles,
   Tag,
   Truck,
   Upload,
@@ -29,8 +31,16 @@ import type { CartQuoteResult } from "@/lib/checkout-engine";
 
 export default function CheckoutPage() {
   const router = useRouter();
-  const { user, cart, removeVariantsFromCart, clearCart, showToast, switchDemoRole } =
-    useAuthCart();
+  const {
+    user,
+    demoSwitchEnabled,
+    cart,
+    removeVariantsFromCart,
+    clearCart,
+    refreshUser,
+    showToast,
+    switchDemoRole,
+  } = useAuthCart();
   const { locale, localize } = useLocale();
   const isEn = locale === "en";
 
@@ -63,6 +73,110 @@ export default function CheckoutPage() {
   const [loadingQuote, setLoadingQuote] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const [phoneVerificationPrompt, setPhoneVerificationPrompt] = useState(false);
+  const [otpRequestedPhone, setOtpRequestedPhone] = useState("");
+  const [otpCode, setOtpCode] = useState("");
+  const [otpBusy, setOtpBusy] = useState(false);
+  const [otpCooldown, setOtpCooldown] = useState(0);
+
+  useEffect(() => {
+    if (otpCooldown <= 0) return;
+    const t = setTimeout(() => setOtpCooldown((prev) => Math.max(0, prev - 1)), 1000);
+    return () => clearTimeout(t);
+  }, [otpCooldown]);
+
+  const handleRequestCheckoutOtp = async () => {
+    const targetPhone = (customerPhone || "").trim();
+    if (!targetPhone) {
+      showToast(
+        isEn
+          ? "Please enter your Egyptian mobile number first"
+          : "يرجى إدخال رقم الموبايل المصري أولاً",
+        "error"
+      );
+      return;
+    }
+    setOtpBusy(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/auth/phone/request", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          phone: targetPhone,
+          purpose: "VERIFY_PHONE",
+          locale,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        const msg =
+          data.error ||
+          (isEn ? "Could not send verification code" : "تعذر إرسال كود التحقق");
+        setError(msg);
+        showToast(msg, "error");
+        if (typeof data.retryAfterSeconds === "number") {
+          setOtpCooldown(data.retryAfterSeconds);
+        }
+        return;
+      }
+      setOtpRequestedPhone(data.phone || targetPhone);
+      setOtpCooldown(data.cooldownSeconds ?? 60);
+      showToast(
+        isEn
+          ? "6-digit verification code sent"
+          : "تم إرسال كود التحقق المكون من 6 أرقام"
+      );
+    } catch {
+      showToast(isEn ? "Connection error" : "حدث خطأ في الاتصال", "error");
+    } finally {
+      setOtpBusy(false);
+    }
+  };
+
+  const handleVerifyCheckoutOtp = async () => {
+    const targetPhone = (otpRequestedPhone || customerPhone || "").trim();
+    if (!otpCode.trim()) return;
+    setOtpBusy(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/auth/phone/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          phone: targetPhone,
+          code: otpCode.trim(),
+          purpose: "VERIFY_PHONE",
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        const msg =
+          data.error ||
+          (isEn ? "Invalid verification code" : "كود التحقق غير صحيح");
+        setError(msg);
+        showToast(msg, "error");
+        return;
+      }
+      if (data.phone) {
+        setCustomerPhoneInput(data.phone);
+      }
+      setPhoneVerificationPrompt(false);
+      setOtpCode("");
+      setOtpRequestedPhone("");
+      await refreshUser();
+      showToast(
+        isEn
+          ? "Mobile verified! You can place your COD order now."
+          : "تم تأكيد رقم الموبايل بنجاح! يمكنك تأكيد طلبك الآن."
+      );
+    } catch {
+      showToast(isEn ? "Connection error" : "حدث خطأ في الاتصال", "error");
+    } finally {
+      setOtpBusy(false);
+    }
+  };
 
   useEffect(() => {
     Promise.resolve().then(() => {
@@ -277,6 +391,9 @@ export default function CheckoutPage() {
       });
       const data = await res.json();
       if (!res.ok) {
+        if (res.status === 403 && data.code === "PHONE_VERIFICATION_REQUIRED") {
+          setPhoneVerificationPrompt(true);
+        }
         const errMsg =
           data.error ||
           (isEn ? "Could not place order" : "تعذر إتمام الطلب");
@@ -334,22 +451,54 @@ export default function CheckoutPage() {
           : "تسعير ومخزون محدث لحظياً من السيرفر — كل متجر يشحن طلبه بشكل مستقل"}
       </p>
 
+      {quote?.bundleWarnings && quote.bundleWarnings.length > 0 && (
+        <div className="mb-6 bg-amber-50 border border-amber-200 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3 text-xs sm:text-sm text-amber-900">
+          <div className="flex items-start gap-2.5">
+            <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+            <div className="space-y-1">
+              <p className="font-extrabold">
+                {isEn
+                  ? "An outfit bundle in your bag is incomplete:"
+                  : "يوجد طقم غير مكتمل في حقيبة التسوق:"}
+              </p>
+              {quote.bundleWarnings.map((w, idx) => (
+                <p key={idx} className="text-xs">
+                  • {w}
+                </p>
+              ))}
+            </div>
+          </div>
+          <Link
+            href="/cart"
+            className="px-4 py-2 rounded-full bg-white border border-amber-300 font-extrabold text-xs hover:border-[#141414]"
+          >
+            {isEn ? "Review Bag" : "مراجعة الحقيبة"}
+          </Link>
+        </div>
+      )}
+
       {!user && (
         <div className="mb-6 bg-amber-50 border border-amber-200 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
           <span className="text-sm font-bold text-amber-950">
-            {isEn
-              ? "You are browsing as a guest. Activate the demo buyer account or sign in to complete your order."
-              : "أنت تتصفح كزائر. فعّل حساب المشتري التجريبي أو سجل دخولك لإتمام الطلب."}
+            {demoSwitchEnabled
+              ? isEn
+                ? "You are browsing as a guest. Activate the demo buyer account or sign in to complete your order."
+                : "أنت تتصفح كزائر. فعّل حساب المشتري التجريبي أو سجل دخولك لإتمام الطلب."
+              : isEn
+              ? "Please sign in or create an account to complete your order."
+              : "يرجى تسجيل الدخول أو إنشاء حساب لإتمام الطلب."}
           </span>
           <div className="flex gap-2">
-            <button
-              suppressHydrationWarning
-              type="button"
-              onClick={() => switchDemoRole("CUSTOMER")}
-              className="px-4 py-2 rounded-full bg-[#141414] text-white text-xs font-bold cursor-pointer"
-            >
-              {isEn ? "Use Demo Customer" : "تفعيل المشتري التجريبي"}
-            </button>
+            {demoSwitchEnabled && (
+              <button
+                suppressHydrationWarning
+                type="button"
+                onClick={() => switchDemoRole("CUSTOMER")}
+                className="px-4 py-2 rounded-full bg-[#141414] text-white text-xs font-bold cursor-pointer"
+              >
+                {isEn ? "Use Demo Customer" : "تفعيل المشتري التجريبي"}
+              </button>
+            )}
             <Link
               href="/auth"
               className="px-4 py-2 rounded-full bg-white border border-stone-300 text-xs font-bold"
@@ -529,6 +678,90 @@ export default function CheckoutPage() {
               );
             })}
           </div>
+
+          {paymentMethod === "COD" &&
+            user &&
+            (!user.phoneVerifiedAt || phoneVerificationPrompt) && (
+              <div className="rounded-2xl bg-amber-50 border border-amber-300 p-5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-sm font-extrabold text-amber-950 flex items-center gap-1.5">
+                      <Smartphone className="w-4 h-4 text-[#A45A45]" />
+                      <span>
+                        {isEn
+                          ? "Verify Mobile Number for Cash on Delivery"
+                          : "تأكيد رقم الموبايل لإتمام الدفع عند الاستلام"}
+                      </span>
+                    </p>
+                    <p className="text-xs text-amber-900 mt-0.5">
+                      {isEn
+                        ? "Confirm your Egyptian mobile (010/011/012/015) once via 6-digit OTP without losing your cart."
+                        : "أكد رقم موبايلك المصري لمرة واحدة عبر كود OTP السداسي لإتمام طلبات الدفع عند الاستلام دون فقدان السلة."}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <button
+                    suppressHydrationWarning
+                    type="button"
+                    disabled={otpBusy || otpCooldown > 0}
+                    onClick={() => void handleRequestCheckoutOtp()}
+                    className="px-4 py-2 rounded-full bg-[#141414] text-white text-xs font-extrabold hover:bg-[#A45A45] disabled:opacity-50 cursor-pointer"
+                  >
+                    {otpCooldown > 0
+                      ? isEn
+                        ? `Resend in ${otpCooldown}s`
+                        : `إعادة الإرسال خلال ${otpCooldown} ث`
+                      : otpBusy
+                      ? isEn
+                        ? "Sending..."
+                        : "جاري الإرسال..."
+                      : isEn
+                      ? "Send OTP Code"
+                      : "إرسال كود التحقق"}
+                  </button>
+
+                  {otpRequestedPhone && (
+                    <>
+                      <input
+                        suppressHydrationWarning
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={6}
+                        dir="ltr"
+                        value={otpCode}
+                        onChange={(e) =>
+                          setOtpCode(e.target.value.replace(/\D/g, ""))
+                        }
+                        placeholder="123456"
+                        className="w-32 rounded-xl border border-amber-300 bg-white px-3 py-2 text-center text-sm font-mono font-extrabold tracking-widest"
+                      />
+                      <button
+                        suppressHydrationWarning
+                        type="button"
+                        disabled={otpBusy || otpCode.trim().length !== 6}
+                        onClick={() => void handleVerifyCheckoutOtp()}
+                        className="px-4 py-2 rounded-full bg-emerald-700 text-white text-xs font-extrabold hover:bg-emerald-800 disabled:opacity-50 cursor-pointer"
+                      >
+                        {isEn ? "Verify Mobile" : "تأكيد الرقم"}
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+            )}
+
+          {paymentMethod === "COD" && user?.phoneVerifiedAt && (
+            <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-2.5 flex items-center gap-2 text-xs font-bold text-emerald-800">
+              <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-700" />
+              <span>
+                {isEn
+                  ? "Your mobile number is verified for Cash on Delivery."
+                  : "تم التحقق من رقم موبايلك لإتمام الدفع عند الاستلام."}
+              </span>
+            </div>
+          )}
 
           {isTransferMethod && quote && (
             <div className="rounded-2xl bg-[#FAF8F5] border border-[#E6E0D6] p-5 space-y-4">
@@ -789,8 +1022,50 @@ export default function CheckoutPage() {
                             : `شحن ${formatEGP(group.shippingFee, locale)}`}
                         </span>
                       </div>
-                      <div className="space-y-1.5 text-xs text-stone-600">
-                        {group.items.map((item) => (
+                      <div className="space-y-2 text-xs text-stone-600">
+                        {group.outfitBundles.map((bundle) => (
+                          <div
+                            key={bundle.bundleGroupKey}
+                            className="rounded-xl bg-white border border-[#E6E0D6] p-2.5 space-y-1.5"
+                          >
+                            <div className="flex items-center justify-between gap-2 font-extrabold text-[#141414]">
+                              <span className="inline-flex items-center gap-1 truncate">
+                                <Sparkles className="w-3.5 h-3.5 text-[#A45A45] shrink-0" />
+                                <span className="truncate">
+                                  {bundle.quantity}×{" "}
+                                  {localize(bundle.title, bundle.titleEn)}
+                                </span>
+                              </span>
+                              <span className="shrink-0">
+                                {formatEGP(bundle.effectiveTotal, locale)}
+                              </span>
+                            </div>
+                            <div className="ps-3 border-s-2 border-[#A45A45]/40 space-y-0.5 text-[11px]">
+                              {bundle.items.map((piece) => (
+                                <div
+                                  key={`${bundle.bundleGroupKey}-${piece.variantId}`}
+                                  className="flex items-center justify-between gap-2"
+                                >
+                                  <span className="truncate">
+                                    {piece.quantity}×{" "}
+                                    {localize(
+                                      piece.productTitle,
+                                      piece.productTitleEn
+                                    )}{" "}
+                                    ({piece.colorName} · {piece.size})
+                                  </span>
+                                  <span className="font-semibold text-[#141414] shrink-0">
+                                    {formatEGP(piece.lineTotal, locale)}
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        ))}
+
+                        {group.items
+                          .filter((item) => !item.bundleGroupKey)
+                          .map((item) => (
                           <div
                             key={item.variantId}
                             className="flex items-center justify-between gap-2"
@@ -798,7 +1073,7 @@ export default function CheckoutPage() {
                             <span className="truncate">
                               {item.quantity}×{" "}
                               {localize(item.productTitle, item.productTitleEn)}{" "}
-                              ({item.size})
+                              ({item.colorName} · {item.size})
                             </span>
                             <span className="font-bold text-[#141414] shrink-0">
                               {formatEGP(item.lineTotal, locale)}
@@ -856,6 +1131,17 @@ export default function CheckoutPage() {
               </form>
 
               <div className="space-y-2 pt-3 border-t border-[#E6E0D6] text-sm">
+                {quote.bundleSavingsTotal > 0 && (
+                  <div className="flex justify-between items-center text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2 text-xs font-extrabold">
+                    <span className="inline-flex items-center gap-1">
+                      <Sparkles className="w-3.5 h-3.5" />
+                      {isEn
+                        ? "Outfit Savings (included)"
+                        : "توفير الأطقم (مشمول)"}
+                    </span>
+                    <span>- {formatEGP(quote.bundleSavingsTotal, locale)}</span>
+                  </div>
+                )}
                 <div className="flex justify-between text-stone-600">
                   <span>{isEn ? "Items Subtotal" : "قيمة المنتجات"}</span>
                   <span className="font-bold text-[#141414]">

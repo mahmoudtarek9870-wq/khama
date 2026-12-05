@@ -21,6 +21,7 @@ import {
   ChevronDown,
   ChevronUp,
   Languages,
+  Layers,
   Pencil,
   Wallet,
   X,
@@ -38,6 +39,11 @@ import type {
 } from "@prisma/client";
 import { useAuthCart } from "@/components/AuthCartProvider";
 import { useLocale } from "@/components/I18nProvider";
+import {
+  VendorOutfitsManager,
+  type VendorOutfitSourceProduct,
+} from "@/components/VendorOutfitsManager";
+import type { OutfitDTO } from "@/lib/outfits";
 import {
   COURIER_LABELS,
   COURIER_LABELS_EN,
@@ -62,6 +68,11 @@ import {
   getCutTypeLabel,
   type GarmentCutType,
 } from "@/lib/fit-finder";
+import {
+  PRODUCT_GENDERS,
+  getProductGenderLabel,
+  type ProductGender,
+} from "@/lib/gender";
 
 interface VendorOrderRow {
   id: string;
@@ -103,6 +114,7 @@ interface VendorProductRow {
   description?: string;
   descriptionEn?: string | null;
   slug: string;
+  gender?: ProductGender;
   basePrice: number;
   sizeChartJson: string;
   isActive: boolean;
@@ -179,6 +191,7 @@ interface DashboardPayload {
   returns: VendorReturnRow[];
   promoCodes: VendorPromoRow[];
   categories: { id: string; name: string; nameEn?: string | null; slug: string }[];
+  outfits: OutfitDTO[];
 }
 
 type VariantDraft = {
@@ -197,7 +210,7 @@ export default function VendorDashboardPage() {
   const [data, setData] = useState<DashboardPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<
-    "orders" | "products" | "returns" | "settings"
+    "orders" | "products" | "outfits" | "returns" | "settings"
   >("orders");
 
   const [packingOrderId, setPackingOrderId] = useState<string | null>(null);
@@ -231,6 +244,7 @@ export default function VendorDashboardPage() {
   const [showAddProductEn, setShowAddProductEn] = useState(false);
   const [newGarmentType, setNewGarmentType] = useState<GarmentType>("tee");
   const [newCutType, setNewCutType] = useState<GarmentCutType>("REGULAR");
+  const [newGender, setNewGender] = useState<ProductGender>("UNISEX");
   const [uploadedImageUrl, setUploadedImageUrl] = useState("");
   const [uploadingImage, setUploadingImage] = useState(false);
   const [variantsDraft, setVariantsDraft] = useState<VariantDraft[]>([
@@ -258,6 +272,7 @@ export default function VendorDashboardPage() {
   const [editTitleEn, setEditTitleEn] = useState("");
   const [editDescription, setEditDescription] = useState("");
   const [editDescriptionEn, setEditDescriptionEn] = useState("");
+  const [editGender, setEditGender] = useState<ProductGender>("UNISEX");
   const [showEditProductEn, setShowEditProductEn] = useState(false);
   const [savingProductEdit, setSavingProductEdit] = useState(false);
 
@@ -403,12 +418,37 @@ export default function VendorDashboardPage() {
     }
   };
 
+  const handleUpdateProductGender = async (
+    productId: string,
+    gender: ProductGender
+  ) => {
+    const res = await fetch(`/api/vendor/products/${productId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ gender }),
+    });
+    if (res.ok) {
+      showToast(
+        isEn
+          ? `Audience updated to ${getProductGenderLabel(gender, "en")}`
+          : `تم تحديث الفئة المستهدفة إلى ${getProductGenderLabel(gender, "ar")}`
+      );
+      await loadDashboard();
+    } else {
+      showToast(
+        isEn ? "Failed to update audience" : "تعذر تحديث الفئة المستهدفة",
+        "error"
+      );
+    }
+  };
+
   const openEditProductModal = (product: VendorProductRow) => {
     setEditingProduct(product);
     setEditTitle(product.title);
     setEditTitleEn(product.titleEn ?? "");
     setEditDescription(product.description ?? "");
     setEditDescriptionEn(product.descriptionEn ?? "");
+    setEditGender(product.gender ?? "UNISEX");
     setShowEditProductEn(Boolean(product.titleEn || product.descriptionEn));
   };
 
@@ -421,6 +461,7 @@ export default function VendorDashboardPage() {
         title: editTitle,
         titleEn: editTitleEn,
         descriptionEn: editDescriptionEn,
+        gender: editGender,
       };
       if (editDescription.trim().length >= 10) {
         payload.description = editDescription;
@@ -600,6 +641,7 @@ export default function VendorDashboardPage() {
         title: newTitle,
         titleEn: newTitleEn.trim() || null,
         categoryId: newCategoryId,
+        gender: newGender,
         description: newDescription,
         descriptionEn: newDescriptionEn.trim() || null,
         basePrice: Number(newPrice),
@@ -627,6 +669,7 @@ export default function VendorDashboardPage() {
     setNewTitleEn("");
     setNewDescription("");
     setNewDescriptionEn("");
+    setNewGender("UNISEX");
     setShowAddProductEn(false);
     setUploadedImageUrl("");
     await loadDashboard();
@@ -820,6 +863,13 @@ export default function VendorDashboardPage() {
               ? `Products & Stock (${data.products.length})`
               : `المنتجات والمخزون (${data.products.length})`,
             icon: Box,
+          },
+          {
+            key: "outfits" as const,
+            label: isEn
+              ? `Outfits (${data.outfits?.length ?? 0})`
+              : `الأطقم (${data.outfits?.length ?? 0})`,
+            icon: Layers,
           },
           {
             key: "returns" as const,
@@ -1096,6 +1146,26 @@ export default function VendorDashboardPage() {
                     <div className="flex flex-wrap items-center gap-2">
                       <select
                         suppressHydrationWarning
+                        value={product.gender ?? "UNISEX"}
+                        onChange={(e) =>
+                          handleUpdateProductGender(
+                            product.id,
+                            e.target.value as ProductGender
+                          )
+                        }
+                        aria-label={isEn ? "Audience" : "الفئة المستهدفة"}
+                        className="rounded-full border border-[#E6E0D6] bg-[#FAF8F5] px-3 py-1.5 text-xs font-bold"
+                      >
+                        {PRODUCT_GENDERS.map((g) => (
+                          <option key={g} value={g}>
+                            {isEn
+                              ? `Audience: ${getProductGenderLabel(g, "en")}`
+                              : `الفئة: ${getProductGenderLabel(g, "ar")}`}
+                          </option>
+                        ))}
+                      </select>
+                      <select
+                        suppressHydrationWarning
                         value={
                           extractCutTypeFromChart(product.sizeChartJson) ??
                           "REGULAR"
@@ -1208,6 +1278,16 @@ export default function VendorDashboardPage() {
             })}
           </div>
         </div>
+      )}
+
+      {activeTab === "outfits" && (
+        <VendorOutfitsManager
+          vendorName={vendorDisplayName}
+          products={data.products as VendorOutfitSourceProduct[]}
+          outfits={data.outfits ?? []}
+          onRefresh={loadDashboard}
+          showToast={showToast}
+        />
       )}
 
       {activeTab === "returns" && (
@@ -1772,7 +1852,27 @@ export default function VendorDashboardPage() {
                   </select>
                 </div>
 
-                <div className="space-y-1 sm:col-span-2">
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-stone-600 block">
+                    {isEn ? "Target Audience *" : "الفئة المستهدفة *"}
+                  </label>
+                  <select
+                    suppressHydrationWarning
+                    value={newGender}
+                    onChange={(e) =>
+                      setNewGender(e.target.value as ProductGender)
+                    }
+                    className="w-full rounded-xl border border-[#E6E0D6] bg-[#FAF8F5] px-3.5 py-2.5 text-sm font-semibold"
+                  >
+                    {PRODUCT_GENDERS.map((g) => (
+                      <option key={g} value={g}>
+                        {getProductGenderLabel(g, locale)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="space-y-1">
                   <label className="text-xs font-bold text-stone-600 block">
                     {isEn
                       ? "Garment Fit Cut — powers Smart Fit Finder accuracy"
@@ -2070,6 +2170,26 @@ export default function VendorDashboardPage() {
                   onChange={(e) => setEditTitle(e.target.value)}
                   className="w-full rounded-xl border border-[#E6E0D6] bg-[#FAF8F5] px-3.5 py-2.5 text-sm"
                 />
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-stone-600 block">
+                  {isEn ? "Target Audience" : "الفئة المستهدفة"}
+                </label>
+                <select
+                  suppressHydrationWarning
+                  value={editGender}
+                  onChange={(e) =>
+                    setEditGender(e.target.value as ProductGender)
+                  }
+                  className="w-full rounded-xl border border-[#E6E0D6] bg-[#FAF8F5] px-3.5 py-2.5 text-sm font-semibold"
+                >
+                  {PRODUCT_GENDERS.map((g) => (
+                    <option key={g} value={g}>
+                      {getProductGenderLabel(g, locale)}
+                    </option>
+                  ))}
+                </select>
               </div>
 
               <div className="space-y-1">

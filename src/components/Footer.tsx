@@ -2,23 +2,31 @@
 
 import Link from "next/link";
 import { useLocale } from "@/components/I18nProvider";
+import { SocialLinksBar } from "@/components/SocialLinksBar";
 
 export function Footer() {
   const { t, locale } = useLocale();
+  const isEn = locale === "en";
 
   return (
     <footer className="bg-[#141414] text-[#FAF8F5] mt-14 border-t border-stone-800">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 py-10 grid grid-cols-1 md:grid-cols-4 gap-8">
-        <div className="md:col-span-2 space-y-2.5">
+        <div className="md:col-span-2 space-y-3">
           <div className="flex items-baseline gap-2">
             <span className="text-2xl font-extrabold">{t("brandName")}</span>
             <span className="text-xs tracking-[0.25em] text-stone-400 font-semibold">
-              {locale === "en" ? "EGYPTIAN MARKETPLACE" : "MERSAL MARKETPLACE"}
+              {isEn ? "EGYPTIAN MARKETPLACE" : "MERSAL MARKETPLACE"}
             </span>
           </div>
           <p className="text-xs sm:text-sm text-stone-400 leading-relaxed max-w-md">
             {t("footerTagline")}
           </p>
+          <div className="pt-1 space-y-2">
+            <p className="text-[11px] font-bold text-stone-400">
+              {isEn ? "Connect & Follow MERSAL" : "تواصل وتابع مرسال"}
+            </p>
+            <SocialLinksBar variant="dark" />
+          </div>
         </div>
 
         <div className="space-y-2.5">
@@ -37,6 +45,11 @@ export function Footer() {
                 className="hover:text-white transition"
               >
                 {t("footerWomen")}
+              </Link>
+            </li>
+            <li>
+              <Link href="/outfits" className="hover:text-white transition">
+                {t("navOutfits")}
               </Link>
             </li>
             <li>

@@ -1,18 +1,21 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
   ArrowLeft,
   ArrowRight,
   BadgeCheck,
+  Layers,
   Minus,
   Plus,
   ShoppingBag,
+  Sparkles,
   Tag,
   Trash2,
   Truck,
+  X,
 } from "lucide-react";
 import { useAuthCart } from "@/components/AuthCartProvider";
 import { useLocale } from "@/components/I18nProvider";
@@ -20,9 +23,14 @@ import {
   GOVERNORATES,
   formatEGP,
   getGovernorateLabel,
+  roundMoney,
   type GovernorateKey,
 } from "@/lib/constants";
-import type { CartQuoteResult } from "@/lib/checkout-engine";
+import type {
+  CartQuoteResult,
+  QuotedLineItem,
+  QuotedOutfitBundle,
+} from "@/lib/checkout-engine";
 
 export default function CartPage() {
   const {
@@ -30,9 +38,12 @@ export default function CartPage() {
     updateCartQuantity,
     removeFromCart,
     removeVariantsFromCart,
+    updateOutfitBundleQuantity,
+    removeOutfitBundle,
+    breakOutfitBundlePiece,
     showToast,
   } = useAuthCart();
-  const { locale, localize } = useLocale();
+  const { locale, localize, t } = useLocale();
   const isEn = locale === "en";
   const ForwardArrow = isEn ? ArrowRight : ArrowLeft;
 
@@ -41,6 +52,18 @@ export default function CartPage() {
   const [appliedPromo, setAppliedPromo] = useState("");
   const [quote, setQuote] = useState<CartQuoteResult | null>(null);
   const [loading, setLoading] = useState(true);
+  const [breakModal, setBreakModal] = useState<{
+    bundle: QuotedOutfitBundle;
+    targetItem: QuotedLineItem;
+  } | null>(null);
+
+  const totalCartQtyByVariant = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const item of cart) {
+      map.set(item.variantId, (map.get(item.variantId) ?? 0) + item.quantity);
+    }
+    return map;
+  }, [cart]);
 
   useEffect(() => {
     Promise.resolve().then(() => {
@@ -188,6 +211,22 @@ export default function CartPage() {
         </div>
       )}
 
+      {quote && quote.bundleWarnings && quote.bundleWarnings.length > 0 && (
+        <div className="mb-6 rounded-2xl bg-amber-50 border border-amber-200 p-4 flex items-start gap-3 text-sm text-amber-900">
+          <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5 text-amber-600" />
+          <div className="space-y-1">
+            <p className="font-bold">
+              {isEn ? "Outfit Bundle Notice:" : "تنبيه بخصوص باقة الطقم:"}
+            </p>
+            {quote.bundleWarnings.map((warning, idx) => (
+              <p key={idx} className="text-xs">
+                • {warning}
+              </p>
+            ))}
+          </div>
+        </div>
+      )}
+
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
         <div className="lg:col-span-8 space-y-6">
           {loading && !quote ? (
@@ -318,10 +357,261 @@ export default function CartPage() {
                   )}
 
                   <div className="divide-y divide-stone-100">
-                    {group.items.map((item) => {
+                    {/* Grouped Outfit Bundles */}
+                    {group.outfitBundles.map((bundle) => {
+                      const bundleTitle = localize(
+                        bundle.title,
+                        bundle.titleEn
+                      );
+                      const canIncrementBundle = bundle.items.every(
+                        (piece) =>
+                          (totalCartQtyByVariant.get(piece.variantId) ?? 0) +
+                            1 <=
+                          piece.stockQuantity
+                      );
+
+                      return (
+                        <div
+                          key={bundle.bundleGroupKey}
+                          className="p-5 sm:p-6 bg-[#FAF8F5]/60 space-y-4"
+                        >
+                          {/* Bundle Header */}
+                          <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#E6E0D6]">
+                            <div className="flex items-center gap-3 min-w-0">
+                              <Link
+                                href={`/outfits/${bundle.outfitSlug}`}
+                                className="w-14 h-16 rounded-xl overflow-hidden bg-[#F2EEE8] border border-stone-200 shrink-0"
+                              >
+                                <img
+                                  src={bundle.imageUrl}
+                                  alt={bundleTitle}
+                                  className="w-full h-full object-cover"
+                                />
+                              </Link>
+                              <div className="min-w-0 space-y-1">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#A45A45]/10 text-[#A45A45] text-[10px] font-extrabold">
+                                    <Sparkles className="w-3 h-3" />
+                                    <span>{t("outfitBadgeLabel")}</span>
+                                  </span>
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white border border-[#E6E0D6] text-[10px] font-bold text-stone-600">
+                                    <Layers className="w-3 h-3" />
+                                    <span>
+                                      {t("outfitPiecesCount", {
+                                        count: bundle.items.length,
+                                      })}
+                                    </span>
+                                  </span>
+                                  {bundle.savingsAmount > 0 && (
+                                    <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900 text-[10px] font-extrabold">
+                                      {t("outfitSaveAmount", {
+                                        amount: formatEGP(
+                                          bundle.savingsAmount,
+                                          locale
+                                        ),
+                                      })}
+                                    </span>
+                                  )}
+                                </div>
+                                <Link
+                                  href={`/outfits/${bundle.outfitSlug}`}
+                                  className="font-extrabold text-sm sm:text-base text-[#141414] hover:text-[#A45A45] block truncate"
+                                >
+                                  {bundleTitle}
+                                </Link>
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-3 flex-wrap">
+                              <div className="flex items-center border border-[#E6E0D6] rounded-full bg-white">
+                                <button
+                                  suppressHydrationWarning
+                                  type="button"
+                                  onClick={() =>
+                                    updateOutfitBundleQuantity(
+                                      bundle.bundleGroupKey,
+                                      bundle.quantity - 1
+                                    )
+                                  }
+                                  className="p-2 hover:text-[#A45A45] cursor-pointer"
+                                  aria-label={
+                                    isEn ? "Decrease outfit sets" : "إنقاص كمية الطقم"
+                                  }
+                                >
+                                  <Minus className="w-3.5 h-3.5" />
+                                </button>
+                                <span className="px-3 text-xs font-extrabold">
+                                  {bundle.quantity}
+                                </span>
+                                <button
+                                  suppressHydrationWarning
+                                  type="button"
+                                  disabled={!canIncrementBundle}
+                                  onClick={() =>
+                                    updateOutfitBundleQuantity(
+                                      bundle.bundleGroupKey,
+                                      bundle.quantity + 1
+                                    )
+                                  }
+                                  className="p-2 hover:text-[#A45A45] disabled:opacity-30 cursor-pointer"
+                                  aria-label={
+                                    isEn ? "Increase outfit sets" : "زيادة كمية الطقم"
+                                  }
+                                >
+                                  <Plus className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+
+                              <div className="text-end">
+                                <span className="font-extrabold text-sm sm:text-base text-[#141414] block">
+                                  {formatEGP(bundle.effectiveTotal, locale)}
+                                </span>
+                                {bundle.savingsAmount > 0 && (
+                                  <span className="text-[11px] text-stone-400 line-through">
+                                    {formatEGP(bundle.individualTotal, locale)}
+                                  </span>
+                                )}
+                              </div>
+
+                              <button
+                                suppressHydrationWarning
+                                type="button"
+                                onClick={() =>
+                                  removeOutfitBundle(bundle.bundleGroupKey)
+                                }
+                                title={isEn ? "Remove entire outfit" : "حذف الطقم بالكامل"}
+                                className="p-2 rounded-full text-stone-400 hover:text-red-600 hover:bg-red-50 transition cursor-pointer"
+                                aria-label={
+                                  isEn ? "Remove entire outfit" : "حذف الطقم بالكامل"
+                                }
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            </div>
+                          </div>
+
+                          {/* Included Bundle Pieces */}
+                          <div className="space-y-2.5 ps-3 sm:ps-4 border-s-2 border-[#A45A45]/45">
+                            {bundle.items.map((piece) => {
+                              const pieceTitle = localize(
+                                piece.productTitle,
+                                piece.productTitleEn
+                              );
+                              const discounted =
+                                piece.unitPrice < piece.originalUnitPrice;
+
+                              return (
+                                <div
+                                  key={`${bundle.bundleGroupKey}-${piece.variantId}`}
+                                  className="rounded-2xl bg-white border border-[#E6E0D6] p-3 flex items-center gap-3"
+                                >
+                                  <Link
+                                    href={`/product/${piece.productSlug}`}
+                                    className="w-14 h-16 rounded-lg overflow-hidden bg-[#F2EEE8] border border-stone-200 shrink-0"
+                                  >
+                                    <img
+                                      src={piece.imageUrl}
+                                      alt={pieceTitle}
+                                      className="w-full h-full object-cover"
+                                    />
+                                  </Link>
+
+                                  <div className="flex-1 min-w-0 space-y-0.5">
+                                    <Link
+                                      href={`/product/${piece.productSlug}`}
+                                      className="font-bold text-xs sm:text-sm text-[#141414] hover:text-[#A45A45] line-clamp-1"
+                                    >
+                                      {pieceTitle}
+                                    </Link>
+                                    <div className="flex flex-wrap items-center gap-2 text-[11px] text-stone-500">
+                                      <span className="inline-flex items-center gap-1">
+                                        <span
+                                          className="w-2.5 h-2.5 rounded-full border border-stone-300"
+                                          style={{
+                                            backgroundColor: piece.colorHex,
+                                          }}
+                                        />
+                                        {piece.colorName}
+                                      </span>
+                                      <span className="font-bold text-[#141414]">
+                                        ·{" "}
+                                        {isEn
+                                          ? `Size ${piece.size}`
+                                          : `مقاس ${piece.size}`}
+                                      </span>
+                                      <span>· ×{piece.quantity}</span>
+                                      {!piece.inStock && (
+                                        <span className="text-red-600 font-bold">
+                                          {isEn
+                                            ? `(Available: ${piece.stockQuantity})`
+                                            : `(المتاح: ${piece.stockQuantity})`}
+                                        </span>
+                                      )}
+                                    </div>
+                                    <div className="flex items-baseline gap-2 text-xs pt-0.5">
+                                      <span className="font-extrabold text-[#141414]">
+                                        {formatEGP(piece.unitPrice, locale)}
+                                      </span>
+                                      {discounted && (
+                                        <span className="text-[11px] text-stone-400 line-through">
+                                          {formatEGP(
+                                            piece.originalUnitPrice,
+                                            locale
+                                          )}
+                                        </span>
+                                      )}
+                                    </div>
+                                  </div>
+
+                                  <div className="flex items-center gap-2.5 shrink-0">
+                                    <span className="font-extrabold text-xs sm:text-sm text-[#141414]">
+                                      {formatEGP(piece.lineTotal, locale)}
+                                    </span>
+                                    <button
+                                      suppressHydrationWarning
+                                      type="button"
+                                      onClick={() =>
+                                        setBreakModal({
+                                          bundle,
+                                          targetItem: piece,
+                                        })
+                                      }
+                                      title={
+                                        isEn
+                                          ? "Remove piece (breaks outfit bundle)"
+                                          : "حذف القطعة (يفك خصم الطقم)"
+                                      }
+                                      className="p-1.5 rounded-full text-stone-400 hover:text-amber-700 hover:bg-amber-50 transition cursor-pointer"
+                                      aria-label={
+                                        isEn
+                                          ? "Remove piece from outfit"
+                                          : "حذف القطعة من الطقم"
+                                      }
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      );
+                    })}
+
+                    {/* Standalone Items */}
+                    {group.items
+                      .filter((item) => !item.bundleGroupKey)
+                      .map((item) => {
                       const productTitle = localize(
                         item.productTitle,
                         item.productTitleEn
+                      );
+                      const maxStandaloneQty = Math.max(
+                        item.quantity,
+                        item.stockQuantity -
+                          ((totalCartQtyByVariant.get(item.variantId) ?? 0) -
+                            item.quantity)
                       );
                       return (
                         <div
@@ -347,8 +637,15 @@ export default function CartPage() {
                               {productTitle}
                             </Link>
                             <div className="flex flex-wrap items-center gap-2 text-xs text-stone-500">
+                              <span className="inline-flex items-center gap-1">
+                                <span
+                                  className="w-2.5 h-2.5 rounded-full border border-stone-300"
+                                  style={{ backgroundColor: item.colorHex }}
+                                />
+                                {item.colorName}
+                              </span>
                               <span className="font-bold text-[#141414]">
-                                {isEn ? `Size ${item.size}` : `مقاس ${item.size}`}
+                                · {isEn ? `Size ${item.size}` : `مقاس ${item.size}`}
                               </span>
                               {!item.inStock && (
                                 <span className="text-red-600 font-bold">
@@ -387,7 +684,7 @@ export default function CartPage() {
                               <button
                                 suppressHydrationWarning
                                 type="button"
-                                disabled={item.quantity >= item.stockQuantity}
+                                disabled={item.quantity >= maxStandaloneQty}
                                 onClick={() =>
                                   updateCartQuantity(
                                     item.variantId,
@@ -511,6 +808,17 @@ export default function CartPage() {
             </form>
 
             <div className="space-y-2.5 pt-4 border-t border-[#E6E0D6] text-sm">
+              {quote.bundleSavingsTotal > 0 && (
+                <div className="flex items-center justify-between text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2 text-xs font-extrabold">
+                  <span className="inline-flex items-center gap-1.5">
+                    <Sparkles className="w-3.5 h-3.5" />
+                    {isEn
+                      ? "Outfit Bundle Savings (included)"
+                      : "توفير باقات الأطقم (مشمول)"}
+                  </span>
+                  <span>- {formatEGP(quote.bundleSavingsTotal, locale)}</span>
+                </div>
+              )}
               <div className="flex items-center justify-between text-stone-600">
                 <span>{isEn ? "Items Subtotal" : "المجموع الفرعي للمنتجات"}</span>
                 <span className="font-bold text-[#141414]">
@@ -559,6 +867,163 @@ export default function CartPage() {
           </aside>
         )}
       </div>
+
+      {/* Break-Bundle Warning Modal with Live Price Comparison */}
+      {breakModal && (() => {
+        const { bundle, targetItem } = breakModal;
+        const totalPieces = bundle.items.length;
+        const remainingPieces = bundle.items.filter(
+          (i) => i.variantId !== targetItem.variantId
+        );
+        const remainingStandaloneTotal = roundMoney(
+          remainingPieces.reduce(
+            (sum, i) => sum + i.originalUnitPrice * i.quantity,
+            0
+          )
+        );
+        const targetTitle = localize(
+          targetItem.productTitle,
+          targetItem.productTitleEn
+        );
+        const bundleTitle = localize(bundle.title, bundle.titleEn);
+
+        return (
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4"
+          >
+            <div className="bg-white rounded-3xl border border-[#E6E0D6] max-w-lg w-full p-6 space-y-5 shadow-2xl">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-start gap-3">
+                  <div className="w-10 h-10 rounded-full bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+                    <AlertTriangle className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h3 className="text-base sm:text-lg font-extrabold text-[#141414]">
+                      {isEn
+                        ? "Removing this piece breaks the outfit discount"
+                        : "تنبيه: حذف هذه القطعة يُلغي خصم الطقم"}
+                    </h3>
+                    <p className="text-xs text-stone-500 mt-0.5">
+                      {isEn
+                        ? `Piece "${targetTitle}" is part of "${bundleTitle}". Compare prices before confirming:`
+                        : `القطعة "${targetTitle}" جزء من طقم "${bundleTitle}". قارن التكلفة قبل المتابعة:`}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  suppressHydrationWarning
+                  type="button"
+                  onClick={() => setBreakModal(null)}
+                  className="p-1.5 rounded-full hover:bg-stone-100 text-stone-500 cursor-pointer"
+                  aria-label={isEn ? "Close dialog" : "إغلاق التنبيه"}
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* Live Comparison Cards */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {/* Keep Full Outfit */}
+                <div className="rounded-2xl border-2 border-emerald-600 bg-emerald-50/70 p-4 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-extrabold text-emerald-950">
+                      {isEn
+                        ? `Keep Full Outfit (${totalPieces} pieces)`
+                        : `الطقم كامل (${totalPieces} قطع)`}
+                    </span>
+                    <Sparkles className="w-4 h-4 text-emerald-700 shrink-0" />
+                  </div>
+                  <div className="text-xl font-extrabold text-emerald-950">
+                    {formatEGP(bundle.effectiveTotal, locale)}
+                  </div>
+                  {bundle.savingsAmount > 0 && (
+                    <div className="space-y-0.5 text-[11px]">
+                      <span className="text-stone-500 line-through block">
+                        {formatEGP(bundle.individualTotal, locale)}
+                      </span>
+                      <span className="inline-block px-2 py-0.5 rounded-full bg-emerald-700 text-white font-extrabold">
+                        {isEn
+                          ? `You save ${formatEGP(bundle.savingsAmount, locale)}`
+                          : `توفر ${formatEGP(bundle.savingsAmount, locale)}`}
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                {/* Buy Remaining N-1 Pieces Individually */}
+                <div className="rounded-2xl border border-[#E6E0D6] bg-[#FAF8F5] p-4 space-y-2">
+                  <span className="text-xs font-extrabold text-[#141414] block">
+                    {isEn
+                      ? `Remaining (${remainingPieces.length} pieces) Individually`
+                      : `باقي القطع (${remainingPieces.length}) منفردة بدون خصم`}
+                  </span>
+                  <div className="text-xl font-extrabold text-[#A45A45]">
+                    {formatEGP(remainingStandaloneTotal, locale)}
+                  </div>
+                  <div className="space-y-1 pt-1 border-t border-stone-200/70">
+                    {remainingPieces.map((rem) => (
+                      <div
+                        key={rem.variantId}
+                        className="flex items-center justify-between gap-2 text-[11px] text-stone-600"
+                      >
+                        <span className="truncate">
+                          {rem.quantity}×{" "}
+                          {localize(rem.productTitle, rem.productTitleEn)}
+                        </span>
+                        <span className="font-bold text-[#141414] shrink-0">
+                          {formatEGP(
+                            roundMoney(rem.originalUnitPrice * rem.quantity),
+                            locale
+                          )}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {remainingStandaloneTotal >= bundle.effectiveTotal && (
+                <p className="text-xs font-bold text-amber-900 bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-2.5">
+                  {isEn
+                    ? `Notice: Buying only ${remainingPieces.length} pieces individually costs ${formatEGP(remainingStandaloneTotal, locale)} — keeping all ${totalPieces} pieces in the outfit costs ${formatEGP(bundle.effectiveTotal, locale)}!`
+                    : `ملاحظة: شراء ${remainingPieces.length} قطع منفردة تكلفته ${formatEGP(remainingStandaloneTotal, locale)} بدون الخصم، بينما الطقم الكامل (${totalPieces} قطع) بـ ${formatEGP(bundle.effectiveTotal, locale)}!`}
+                </p>
+              )}
+
+              <div className="flex flex-col sm:flex-row gap-2.5 pt-1">
+                <button
+                  suppressHydrationWarning
+                  type="button"
+                  onClick={() => setBreakModal(null)}
+                  className="flex-1 py-3 px-4 rounded-full bg-[#141414] text-white text-xs sm:text-sm font-extrabold hover:bg-emerald-800 transition cursor-pointer"
+                >
+                  {isEn
+                    ? "Keep Full Outfit & Discount"
+                    : "الاحتفاظ بالطقم كامل والخصم"}
+                </button>
+                <button
+                  suppressHydrationWarning
+                  type="button"
+                  onClick={() => {
+                    breakOutfitBundlePiece(
+                      bundle.bundleGroupKey,
+                      targetItem.variantId
+                    );
+                    setBreakModal(null);
+                  }}
+                  className="flex-1 py-3 px-4 rounded-full border border-red-300 text-red-700 bg-red-50 hover:bg-red-100 text-xs sm:text-sm font-extrabold transition cursor-pointer"
+                >
+                  {isEn
+                    ? "Continue Removing & Buy Individually"
+                    : "متابعة الحذف والشراء فردياً"}
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }

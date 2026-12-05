@@ -132,19 +132,31 @@ enum StoreMetricType {
 }
 
 model User {
-  id           String   @id @default(cuid())
-  name         String
-  email        String   @unique
-  phone        String
-  passwordHash String
-  role         UserRole @default(CUSTOMER)
-  createdAt    DateTime @default(now())
+  id                       String    @id @default(cuid())
+  name                     String
+  email                    String    @unique
+  phone                    String
+  passwordHash             String
+  role                     UserRole  @default(CUSTOMER)
+  tokenVersion             Int       @default(0)
+  isActive                 Boolean   @default(true)
+  shoppingPreference       String    @default("ALL")
+  googleId                 String?   @unique
+  phoneVerifiedAt          DateTime?
+  mustSetPassword          Boolean   @default(false)
+  twoFactorEnabled         Boolean   @default(false)
+  twoFactorSecretEnc       String?
+  twoFactorBackupCodesJson String?
+  createdAt                DateTime  @default(now())
 
   vendor         Vendor?
   orders         Order[]
   reviews        Review[]
   returnRequests ReturnRequest[]
   wishlistItems  WishlistItem[]
+  authTokens     AuthToken[]
+
+  @@index([isActive])
 }
 
 model Vendor {
@@ -182,6 +194,7 @@ model Vendor {
   primaryStyleTag             String       @default("basic")
   styleTagsJson               String       @default("[\"basic\"]")
   availableSizesJson          String       @default("{}")
+  genderMixJson               String?
   impressions30d              Int          @default(0)
   addToCart30d                Int          @default(0)
   ctr30d                      Float        @default(0)
@@ -197,6 +210,7 @@ model Vendor {
   ledgerEntries VendorLedgerEntry[]
   payouts       VendorPayout[]
   metricEvents  StoreMetricEvent[]
+  outfits       Outfit[]
 
   @@index([userId])
   @@index([status])
@@ -230,6 +244,7 @@ model Product {
   descriptionEn String?
   basePrice     Float
   sizeChartJson String
+  gender        String   @default("UNISEX")
   isActive      Boolean  @default(true)
   createdAt     DateTime @default(now())
 
@@ -239,9 +254,11 @@ model Product {
   images        ProductImage[]
   reviews       Review[]
   wishlistItems WishlistItem[]
+  outfitItems   OutfitItem[]
 
   @@index([vendorId])
   @@index([categoryId])
+  @@index([gender])
   @@index([isActive, createdAt])
 }
 
@@ -349,18 +366,61 @@ model VendorOrder {
 }
 
 model OrderItem {
-  id            String @id @default(cuid())
-  vendorOrderId String
-  variantId     String
-  quantity      Int
-  unitPrice     Float
+  id                String  @id @default(cuid())
+  vendorOrderId     String
+  variantId         String
+  quantity          Int
+  unitPrice         Float
+  outfitId          String?
+  outfitGroupKey    String?
+  originalUnitPrice Float?
 
   vendorOrder    VendorOrder     @relation(fields: [vendorOrderId], references: [id], onDelete: Cascade)
   variant        ProductVariant  @relation(fields: [variantId], references: [id], onDelete: Restrict)
+  outfit         Outfit?         @relation(fields: [outfitId], references: [id], onDelete: SetNull)
   returnRequests ReturnRequest[]
 
   @@index([vendorOrderId])
   @@index([variantId])
+  @@index([outfitId])
+}
+
+model Outfit {
+  id            String   @id @default(cuid())
+  vendorId      String
+  slug          String   @unique
+  title         String
+  titleEn       String?
+  description   String?
+  descriptionEn String?
+  imageUrl      String
+  bundlePrice   Float
+  gender        String   @default("UNISEX")
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  vendor     Vendor       @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  items      OutfitItem[]
+  orderItems OrderItem[]
+
+  @@index([vendorId])
+  @@index([gender])
+  @@index([isActive, createdAt])
+}
+
+model OutfitItem {
+  id        String @id @default(cuid())
+  outfitId  String
+  productId String
+  sortOrder Int    @default(0)
+
+  outfit  Outfit  @relation(fields: [outfitId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([outfitId, productId])
+  @@index([outfitId])
+  @@index([productId])
 }
 
 model Review {
@@ -408,6 +468,8 @@ model PromoCode {
   discountType  DiscountType
   discountValue Float
   minOrderValue Float        @default(0)
+  maxUses       Int?
+  usedCount     Int          @default(0)
   isActive      Boolean      @default(true)
 
   vendor Vendor? @relation(fields: [vendorId], references: [id], onDelete: Cascade)
@@ -481,4 +543,50 @@ model StoreMetricEvent {
   vendor Vendor @relation(fields: [vendorId], references: [id], onDelete: Cascade)
 
   @@index([vendorId, eventType, createdAt])
+}
+
+model AuditLog {
+  id           String   @id @default(cuid())
+  actorId      String?
+  actorRole    String?
+  action       String
+  targetType   String
+  targetId     String?
+  ipAddress    String?
+  userAgent    String?
+  metadataJson String?
+  createdAt    DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([action])
+}
+
+model AuthToken {
+  id        String    @id @default(cuid())
+  userId    String
+  purpose   String
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, purpose])
+  @@index([expiresAt])
+}
+
+model PhoneOtp {
+  id        String    @id @default(cuid())
+  phone     String
+  userId    String?
+  purpose   String
+  codeHash  String
+  attempts  Int       @default(0)
+  expiresAt DateTime
+  usedAt    DateTime?
+  ipAddress String?
+  createdAt DateTime  @default(now())
+
+  @@index([phone, purpose, createdAt])
 }

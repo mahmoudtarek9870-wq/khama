@@ -1,0 +1,1389 @@
+import assert from "node:assert/strict";
+import crypto from "node:crypto";
+import fsSync from "node:fs";
+import fs from "node:fs/promises";
+import path from "node:path";
+import { ProductSize } from "@prisma/client";
+import {
+  hashOpaqueToken,
+  hashPassword,
+  hashPhoneOtpCode,
+} from "../src/lib/auth";
+import { prisma } from "../src/lib/prisma";
+import { generateTotpCode } from "../src/lib/totp";
+
+function readEnvSetting(key: string): string {
+  if (process.env[key]) return process.env[key] as string;
+  try {
+    const raw = fsSync.readFileSync(".env", "utf8");
+    const match = raw.match(new RegExp(`^${key}=(.*)$`, "m"));
+    return match?.[1]?.trim().replace(/^["']|["']$/g, "") ?? "";
+  } catch {
+    return "";
+  }
+}
+
+for (const envKey of [
+  "SESSION_SECRET",
+  "TELEGRAM_WEBHOOK_SECRET",
+  "TOTP_ENCRYPTION_KEY",
+]) {
+  const val = readEnvSetting(envKey);
+  if (val && !process.env[envKey]) {
+    process.env[envKey] = val;
+  }
+}
+
+const BASE = process.env.TEST_BASE_URL || "http://127.0.0.1:3000";
+
+class CookieJar {
+  private cookies = new Map<string, string>();
+  capture(res: Response) {
+    const headers = res.headers.getSetCookie?.() ?? [];
+    for (const h of headers) {
+      const part = h.split(";")[0];
+      if (!part) continue;
+      const eq = part.indexOf("=");
+      if (eq > 0) {
+        this.cookies.set(part.slice(0, eq), part.slice(eq + 1));
+      }
+    }
+  }
+  header() {
+    return Array.from(this.cookies.entries())
+      .map(([k, v]) => `${k}=${v}`)
+      .join("; ");
+  }
+}
+
+async function api(jar: CookieJar | null, urlPath: string, init: RequestInit = {}) {
+  const headers = new Headers(init.headers);
+  if (jar) {
+    const c = jar.header();
+    if (c) headers.set("cookie", c);
+  }
+  const res = await fetch(`${BASE}${urlPath}`, { ...init, headers });
+  jar?.capture(res);
+  const text = await res.text();
+  let json: Record<string, unknown> | null = null;
+  try {
+    json = JSON.parse(text) as Record<string, unknown>;
+  } catch {
+    json = { raw: text };
+  }
+  return { status: res.status, headers: res.headers, text, json };
+}
+
+async function loginAs(email: string, password = "khama123"): Promise<CookieJar> {
+  const jar = new CookieJar();
+  const res = await api(jar, "/api/auth/login", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email, password }),
+  });
+  assert.equal(res.status, 200, `Login failed for ${email}: ${res.text}`);
+  return jar;
+}
+
+async function run() {
+  const testStartedAt = new Date();
+  const createdProductIds: string[] = [];
+  const createdOrderIds: string[] = [];
+  const createdPromoIds: string[] = [];
+  const createdUserIds: string[] = [];
+  const createdUploadPaths: string[] = [];
+
+  try {
+    console.log("1️⃣ Verifying unauthenticated access returns 401...");
+    for (const [method, endpoint] of [
+      ["GET", "/api/vendor/dashboard"],
+      ["POST", "/api/vendor/outfits"],
+      ["GET", "/api/admin/orders"],
+      ["POST", "/api/admin/finance/settle"],
+      ["POST", "/api/checkout"],
+      ["POST", "/api/upload"],
+      ["PATCH", "/api/returns/nonexistent"],
+      ["POST", "/api/products"],
+    ] as const) {
+      const r = await api(null, endpoint, { method });
+      assert.equal(
+        r.status,
+        401,
+        `Expected 401 on unauthenticated ${method} ${endpoint}, got ${r.status}`
+      );
+    }
+
+    console.log("2️⃣ Verifying role escalation & demo-switch lock return 403 / 409...");
+    const blockedDemo = await api(null, "/api/auth/demo-switch", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ role: "ADMIN" }),
+    });
+    assert.equal(blockedDemo.status, 403, "demo-switch must return 403 in production");
+
+    const buyerJar = await loginAs("customer@khama.eg");
+    for (const [method, endpoint] of [
+      ["GET", "/api/vendor/dashboard"],
+      ["POST", "/api/products"],
+      ["GET", "/api/admin/orders"],
+      ["POST", "/api/admin/promos"],
+      ["PATCH", "/api/returns/nonexistent"],
+    ] as const) {
+      const r = await api(buyerJar, endpoint, { method });
+      assert.equal(
+        r.status,
+        403,
+        `Expected 403 for CUSTOMER calling ${method} ${endpoint}, got ${r.status}`
+      );
+    }
+
+    // Customer cannot upload general product/outfit asset (must require purpose=receipt)
+    const pngBytes = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+      "base64"
+    );
+    const buyerAssetFd = new FormData();
+    buyerAssetFd.append(
+      "file",
+      new Blob([pngBytes], { type: "image/png" }),
+      "asset.png"
+    );
+    const buyerAssetRes = await api(buyerJar, "/api/upload", {
+      method: "POST",
+      body: buyerAssetFd,
+    });
+    assert.equal(buyerAssetRes.status, 403);
+
+    const cairoJar = await loginAs("cairo-street@khama.eg");
+    for (const [method, endpoint] of [
+      ["GET", "/api/admin/orders"],
+      ["POST", "/api/admin/finance/settle"],
+    ] as const) {
+      const r = await api(cairoJar, endpoint, { method });
+      assert.equal(
+        r.status,
+        403,
+        `Expected 403 for VENDOR calling ${method} ${endpoint}, got ${r.status}`
+      );
+    }
+
+    // Unauthenticated vendor application cannot hijack existing customer email
+    const hijackApply = await api(null, "/api/vendors/apply", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        storeName: "Fake Store Takeover",
+        bio: "Attempting to hijack customer@khama.eg role cleanly",
+        socialHandle: "@hijack",
+        phone: "01012345678",
+        returnPolicy: "14 days return policy test",
+        email: "customer@khama.eg",
+      }),
+    });
+    assert.equal(hijackApply.status, 409);
+
+    console.log("3️⃣ Verifying cross-vendor & cross-customer IDOR protection...");
+    const nileProduct = await prisma.product.findFirstOrThrow({
+      where: { vendor: { slug: "nile-basics" }, isActive: true },
+      select: { id: true, slug: true },
+    });
+    const nileOutfit = await prisma.outfit.findFirstOrThrow({
+      where: { vendor: { slug: "nile-basics" }, isActive: true },
+      select: { id: true },
+    });
+
+    const patchOtherProduct = await api(
+      cairoJar,
+      `/api/vendor/products/${nileProduct.id}`,
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title: "Tampered Title" }),
+      }
+    );
+    assert.equal(patchOtherProduct.status, 403);
+
+    const patchOtherOutfit = await api(
+      cairoJar,
+      `/api/vendor/outfits/${nileOutfit.id}`,
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title: "Tampered Outfit" }),
+      }
+    );
+    assert.equal(patchOtherOutfit.status, 403);
+
+    const deleteOtherOutfit = await api(
+      cairoJar,
+      `/api/vendor/outfits/${nileOutfit.id}`,
+      { method: "DELETE" }
+    );
+    assert.equal(deleteOtherOutfit.status, 403);
+
+    // Customer A cannot access Customer B's order items for return requests
+    const youssefUser = await prisma.user.findUniqueOrThrow({
+      where: { email: "youssef@khama.eg" },
+      select: { id: true },
+    });
+    const youssefOrderItem = await prisma.orderItem.findFirst({
+      where: { vendorOrder: { order: { customerId: youssefUser.id } } },
+      select: { id: true, vendorOrderId: true },
+    });
+    if (youssefOrderItem) {
+      const idorReturn = await api(buyerJar, "/api/returns", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          vendorOrderId: youssefOrderItem.vendorOrderId,
+          orderItemId: youssefOrderItem.id,
+          type: "REFUND",
+          reason: "Trying IDOR access to Youssef order item",
+        }),
+      });
+      assert.equal(idorReturn.status, 403);
+    }
+
+    console.log("4️⃣ Verifying ?debug_rank=1 access control & public secret redaction...");
+    type BrandsDebugPayload = {
+      debug_meta?: { sort_mode?: string };
+      brands: Array<{ rank_debug?: unknown }>;
+    };
+    const guestDebug = await api(null, "/api/brands?debug_rank=1");
+    assert.equal(guestDebug.status, 200);
+    const guestBody = guestDebug.json as BrandsDebugPayload;
+    assert.equal(guestBody.debug_meta, undefined);
+    assert.equal(guestBody.brands[0]?.rank_debug, undefined);
+
+    const buyerDebug = await api(buyerJar, "/api/brands?debug_rank=1");
+    assert.equal((buyerDebug.json as BrandsDebugPayload).debug_meta, undefined);
+
+    const vendorDebug = await api(cairoJar, "/api/brands?debug_rank=1");
+    assert.equal((vendorDebug.json as BrandsDebugPayload).debug_meta, undefined);
+
+    const adminJar = await loginAs("admin@khama.eg");
+    const adminDebug = await api(adminJar, "/api/brands?debug_rank=1");
+    assert.equal(adminDebug.status, 200);
+    const adminBody = adminDebug.json as BrandsDebugPayload;
+    assert.ok(adminBody.debug_meta?.sort_mode);
+    assert.ok(adminBody.brands[0]?.rank_debug);
+
+    const pubProd = await api(null, `/api/products/${nileProduct.slug}`);
+    assert.equal(pubProd.status, 200);
+    const vObj = (pubProd.json as { product: { vendor: Record<string, unknown> } })
+      .product.vendor;
+    assert.equal("telegramLinkToken" in vObj, false);
+    assert.equal("telegramChatId" in vObj, false);
+    assert.equal("commissionRate" in vObj, false);
+
+    console.log("5️⃣ Verifying /api/upload rejects .svg & fake magic-byte PNG...");
+    const svgFd = new FormData();
+    svgFd.append(
+      "file",
+      new Blob(['<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'], {
+        type: "image/svg+xml",
+      }),
+      "xss.svg"
+    );
+    const svgUp = await api(cairoJar, "/api/upload", { method: "POST", body: svgFd });
+    assert.equal(svgUp.status, 400);
+
+    const fakePngFd = new FormData();
+    fakePngFd.append(
+      "file",
+      new Blob(["<html><script>alert(1)</script></html>"], {
+        type: "image/png",
+      }),
+      "fake.png"
+    );
+    const fakePngUp = await api(cairoJar, "/api/upload", {
+      method: "POST",
+      body: fakePngFd,
+    });
+    assert.equal(fakePngUp.status, 400);
+
+    const goodPngFd = new FormData();
+    goodPngFd.append(
+      "file",
+      new Blob([pngBytes], { type: "image/png" }),
+      "real.png"
+    );
+    const goodPngUp = await api(cairoJar, "/api/upload", {
+      method: "POST",
+      body: goodPngFd,
+    });
+    assert.equal(goodPngUp.status, 201);
+    const uploadedUrl = (goodPngUp.json as { url: string }).url;
+    createdUploadPaths.push(path.join(process.cwd(), "public", uploadedUrl));
+
+    console.log("6️⃣ Verifying /api/brand-svg XSS escaping & sandbox CSP...");
+    const svgPayload = encodeURIComponent('"><script>alert(1)</script>\'');
+    const brandSvgRes = await api(
+      null,
+      `/api/brand-svg?kind=logo&name=${svgPayload}&subtitle=${svgPayload}`
+    );
+    assert.equal(brandSvgRes.status, 200);
+    assert.equal(brandSvgRes.headers.get("x-content-type-options"), "nosniff");
+    assert.ok(brandSvgRes.headers.get("content-security-policy")?.includes("sandbox"));
+    assert.equal(brandSvgRes.text.toLowerCase().includes("<script"), false);
+
+    console.log("7️⃣ Verifying /api/checkout validation, bad JSON 400, & live concurrent stock race...");
+    const badJsonRes = await api(buyerJar, "/api/checkout", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{bad-json",
+    });
+    assert.equal(badJsonRes.status, 400);
+
+    for (const q of [-1, 0, 1.5]) {
+      const badQtyRes = await api(buyerJar, "/api/checkout", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          items: [{ variantId: "v1", quantity: q }],
+          customerName: "سارة المنصور",
+          customerPhone: "01012345678",
+          shippingAddress: "14 شارع البرازيل",
+          governorate: "Cairo",
+          paymentMethod: "COD",
+        }),
+      });
+      assert.equal(badQtyRes.status, 400);
+    }
+
+    // Live HTTP concurrent race on 1 stock item
+    const cairoVendor = await prisma.vendor.findUniqueOrThrow({
+      where: { slug: "cairo-street" },
+      select: { id: true },
+    });
+    const cat = await prisma.category.findFirstOrThrow({ select: { id: true } });
+    const raceSuffix = crypto.randomUUID().slice(0, 6);
+    const raceProd = await prisma.product.create({
+      data: {
+        vendorId: cairoVendor.id,
+        categoryId: cat.id,
+        title: `منتج السباق الحي ${raceSuffix}`,
+        slug: `live-race-${raceSuffix}`,
+        description: "اختبار التزامن الحي على HTTP /api/checkout",
+        basePrice: 600,
+        sizeChartJson: "{}",
+        isActive: true,
+        variants: {
+          create: [
+            {
+              size: ProductSize.L,
+              colorName: "أسود",
+              colorHex: "#141414",
+              sku: `LIVERACE-${raceSuffix}`,
+              stockQuantity: 1,
+            },
+          ],
+        },
+      },
+      include: { variants: true },
+    });
+    createdProductIds.push(raceProd.id);
+    const raceVariantId = raceProd.variants[0]!.id;
+
+    const racePayload = JSON.stringify({
+      items: [{ variantId: raceVariantId, quantity: 1 }],
+      customerName: "سارة المنصور",
+      customerPhone: "01012345678",
+      shippingAddress: "14 شارع البرازيل، الزمالك",
+      governorate: "Cairo",
+      paymentMethod: "COD",
+      paymentScope: "NONE",
+    });
+
+    const [rA, rB] = await Promise.all([
+      api(buyerJar, "/api/checkout", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: racePayload,
+      }),
+      api(buyerJar, "/api/checkout", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: racePayload,
+      }),
+    ]);
+
+    for (const r of [rA, rB]) {
+      const ord = (r.json as { order?: { id?: string } } | null)?.order;
+      if (r.status === 201 && ord?.id) {
+        createdOrderIds.push(ord.id);
+      }
+    }
+
+    const statuses = [rA.status, rB.status].sort((a, b) => a - b);
+    assert.deepEqual(statuses, [201, 409]);
+
+    const afterRaceVariant = await prisma.productVariant.findUniqueOrThrow({
+      where: { id: raceVariantId },
+      select: { stockQuantity: true },
+    });
+    assert.equal(afterRaceVariant.stockQuantity, 0);
+
+    console.log("8️⃣ Verifying oversized/malformed x-mersal-affinity header stays 200...");
+    const giantRes = await api(null, "/api/brands", {
+      headers: {
+        "x-mersal-affinity": JSON.stringify({ garbage: "x".repeat(9000) }),
+        "x-mersal-cart": ",,,invalid-id,,,",
+        "x-mersal-session": "../bad;drop-table$$$",
+      },
+    });
+    assert.equal(giantRes.status, 200);
+    assert.ok(Array.isArray((giantRes.json as { brands?: unknown[] })?.brands));
+
+    console.log("9️⃣ Verifying login rate limiter returns 429 with Retry-After...");
+    const probeIp = "198.51.100.77";
+    let got429 = false;
+    for (let i = 1; i <= 11; i++) {
+      const attempt = await api(null, "/api/auth/login", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-forwarded-for": `${probeIp}, 10.0.0.1`,
+        },
+        body: JSON.stringify({
+          email: "ratelimit-probe@khama.eg",
+          password: "wrongpassword",
+        }),
+      });
+      if (i <= 10) {
+        assert.equal(attempt.status, 401);
+      } else {
+        assert.equal(attempt.status, 429);
+        assert.ok(Number(attempt.headers.get("retry-after")) >= 1);
+        got429 = true;
+      }
+    }
+    assert.equal(got429, true);
+
+    console.log("🔟 Verifying HTTP security headers & CSP on pages...");
+    const homeRes = await api(null, "/");
+    assert.equal(homeRes.status, 200);
+    assert.equal(homeRes.headers.get("x-content-type-options"), "nosniff");
+    assert.equal(homeRes.headers.get("x-frame-options"), "DENY");
+    assert.equal(
+      homeRes.headers.get("referrer-policy"),
+      "strict-origin-when-cross-origin"
+    );
+    assert.ok(homeRes.headers.get("permissions-policy")?.includes("camera=()"));
+    const csp = homeRes.headers.get("content-security-policy") ?? "";
+    assert.equal(homeRes.headers.get("x-powered-by"), null);
+    assert.ok(csp.includes("default-src 'self'"));
+    assert.ok(csp.includes("img-src 'self' data: blob:"));
+    assert.equal(csp.includes("img-src 'self' data: blob: https:"), false);
+    assert.ok(csp.includes("object-src 'none'"));
+    assert.ok(csp.includes("frame-ancestors 'none'"));
+
+    console.log("1️⃣1️⃣ Verifying strict CSRF same-origin enforcement (403 on spoofed Origin/Referer)...");
+    const evilOriginOrder = await api(buyerJar, "/api/checkout", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        origin: "https://evil.example",
+      },
+      body: JSON.stringify({ items: [] }),
+    });
+    assert.equal(evilOriginOrder.status, 403);
+
+    const nullOriginWish = await api(buyerJar, "/api/wishlist", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        origin: "null",
+      },
+      body: JSON.stringify({ productId: nileProduct.id }),
+    });
+    assert.equal(nullOriginWish.status, 403);
+
+    const evilRefAdmin = await api(adminJar, "/api/admin/promos", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        referer: "https://evil.example/csrf-attack",
+      },
+      body: JSON.stringify({
+        code: "CSRFNOPE",
+        discountType: "FIXED",
+        discountValue: 10,
+      }),
+    });
+    assert.equal(evilRefAdmin.status, 403);
+
+    console.log("1️⃣2️⃣ Verifying strong password policy, change-password & logout-all tokenVersion revocation...");
+    const suffix = crypto.randomUUID().slice(0, 6);
+    const secEmail = `sec-user-${suffix}@khama.eg`;
+    const secPhone = `0109${String(crypto.randomInt(1000000, 9999999))}`;
+
+    const weakPwdReg = await api(null, "/api/auth/register", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: "Security Test User",
+        email: secEmail,
+        phone: secPhone,
+        password: "short",
+      }),
+    });
+    assert.equal(weakPwdReg.status, 400);
+
+    const jarA = new CookieJar();
+    const regOk = await api(jarA, "/api/auth/register", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: "Security Test User",
+        email: secEmail,
+        phone: secPhone,
+        password: "InitPass123",
+      }),
+    });
+    assert.equal(regOk.status, 201);
+    const secUserId = (regOk.json as { user: { id: string } }).user.id;
+    createdUserIds.push(secUserId);
+
+    const jarB = await loginAs(secEmail, "InitPass123");
+
+    // Both cookies valid before change-password
+    assert.equal((await api(jarB, "/api/orders")).status, 200);
+
+    const chgRes = await api(jarA, "/api/auth/change-password", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        currentPassword: "InitPass123",
+        newPassword: "RotatedPass456",
+      }),
+    });
+    assert.equal(chgRes.status, 200);
+
+    // jarA received rotated session cookie -> still authenticated
+    assert.equal((await api(jarA, "/api/orders")).status, 200);
+    // jarB holds stale tokenVersion -> revoked 401
+    assert.equal((await api(jarB, "/api/orders")).status, 401);
+
+    // logout-all revokes even current device jarA
+    const logoutAllRes = await api(jarA, "/api/auth/logout-all", {
+      method: "POST",
+    });
+    assert.equal(logoutAllRes.status, 200);
+    assert.equal((await api(jarA, "/api/orders")).status, 401);
+
+    console.log("1️⃣3️⃣ Verifying deactivated user enforcement (isActive=false) & identical login errors...");
+    const activeJar = await loginAs(secEmail, "RotatedPass456");
+    assert.equal((await api(activeJar, "/api/orders")).status, 200);
+
+    await prisma.user.update({
+      where: { id: secUserId },
+      data: { isActive: false },
+    });
+    assert.equal((await api(activeJar, "/api/orders")).status, 401);
+
+    const badEmailRes = await api(null, "/api/auth/login", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-forwarded-for": "198.51.100.81",
+      },
+      body: JSON.stringify({ email: `missing-${suffix}@khama.eg`, password: "WrongPassword1" }),
+    });
+    const inactiveLoginRes = await api(null, "/api/auth/login", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-forwarded-for": "198.51.100.82",
+      },
+      body: JSON.stringify({ email: secEmail, password: "RotatedPass456" }),
+    });
+    assert.equal(badEmailRes.status, 401);
+    assert.equal(inactiveLoginRes.status, 401);
+    assert.equal(
+      (badEmailRes.json as { error: string }).error,
+      (inactiveLoginRes.json as { error: string }).error
+    );
+
+    // Re-activate test user for promo & COD cap checks
+    await prisma.user.update({
+      where: { id: secUserId },
+      data: { isActive: true },
+    });
+    const secCheckoutJar = await loginAs(secEmail, "RotatedPass456");
+
+    console.log("1️⃣4️⃣ Verifying atomic maxUses promo code concurrency (2 checkouts, maxUses=1)...");
+    const promoCodeStr = `SEC1${suffix.toUpperCase()}`;
+    const createPromoRes = await api(adminJar, "/api/admin/promos", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        code: promoCodeStr,
+        discountType: "FIXED",
+        discountValue: 50,
+        minOrderValue: 100,
+        maxUses: 1,
+      }),
+    });
+    assert.equal(createPromoRes.status, 201);
+    const promoId = (createPromoRes.json as { promo: { id: string } }).promo.id;
+    createdPromoIds.push(promoId);
+
+    const pSec = await prisma.product.create({
+      data: {
+        vendorId: cairoVendor.id,
+        categoryId: cat.id,
+        title: `منتج اختبار أمني ${suffix}`,
+        slug: `sec-http-${suffix}`,
+        description: "منتج اختبار لتزامن كود الخصم وحد الطلبات",
+        basePrice: 500,
+        sizeChartJson: "{}",
+        isActive: true,
+        variants: {
+          create: [
+            {
+              size: ProductSize.M,
+              colorName: "أسود",
+              colorHex: "#141414",
+              sku: `SECH-${suffix}`,
+              stockQuantity: 25,
+            },
+          ],
+        },
+      },
+      include: { variants: true },
+    });
+    createdProductIds.push(pSec.id);
+    const pSecVariantId = pSec.variants[0]!.id;
+
+    const checkoutWithPromo = (jar: CookieJar, name: string, phone: string) =>
+      api(jar, "/api/checkout", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          customerName: name,
+          customerPhone: phone,
+          shippingAddress: "القاهرة - المعادي",
+          governorate: "Cairo",
+          paymentMethod: "COD",
+          paymentScope: "NONE",
+          promoCode: promoCodeStr,
+          items: [{ variantId: pSecVariantId, quantity: 1 }],
+        }),
+      });
+
+    // Verify unverified phone gets 403 PHONE_VERIFICATION_REQUIRED on COD, then verify secPhone cleanly
+    const unverifiedCodAttempt = await checkoutWithPromo(
+      secCheckoutJar,
+      "Sec User One",
+      secPhone
+    );
+    assert.equal(unverifiedCodAttempt.status, 403);
+    assert.equal(
+      (unverifiedCodAttempt.json as { code?: string }).code,
+      "PHONE_VERIFICATION_REQUIRED"
+    );
+
+    const reqOtpRes = await api(secCheckoutJar, "/api/auth/phone/request", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ phone: secPhone, purpose: "VERIFY_PHONE" }),
+    });
+    assert.equal(reqOtpRes.status, 200);
+
+    // Immediate second request hits 60s cooldown 429
+    const cooldownRes = await api(secCheckoutJar, "/api/auth/phone/request", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ phone: secPhone, purpose: "VERIFY_PHONE" }),
+    });
+    assert.equal(cooldownRes.status, 429);
+
+    const secOtpRec = await prisma.phoneOtp.findFirstOrThrow({
+      where: { phone: secPhone, purpose: "VERIFY_PHONE", usedAt: null },
+      orderBy: { createdAt: "desc" },
+    });
+    await prisma.phoneOtp.update({
+      where: { id: secOtpRec.id },
+      data: { codeHash: hashPhoneOtpCode(secPhone, "654321") },
+    });
+    const verifySecOtpRes = await api(secCheckoutJar, "/api/auth/phone/verify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        phone: secPhone,
+        code: "654321",
+        purpose: "VERIFY_PHONE",
+      }),
+    });
+    assert.equal(verifySecOtpRes.status, 200);
+
+    const [promoRun1, promoRun2] = await Promise.all([
+      checkoutWithPromo(secCheckoutJar, "Sec User One", secPhone),
+      checkoutWithPromo(buyerJar, "Sara Buyer", "01012345678"),
+    ]);
+    for (const r of [promoRun1, promoRun2]) {
+      const ordId = (r.json as { order?: { id?: string } } | null)?.order?.id;
+      if (r.status === 201 && ordId) createdOrderIds.push(ordId);
+    }
+    const promoStatuses = [promoRun1.status, promoRun2.status].sort((a, b) => a - b);
+    assert.deepEqual(
+      promoStatuses,
+      [201, 409],
+      `Expected [201, 409] on concurrent maxUses=1 promo, got ${JSON.stringify(promoStatuses)}`
+    );
+    const promoAfter = await prisma.promoCode.findUniqueOrThrow({
+      where: { id: promoId },
+      select: { usedCount: true },
+    });
+    assert.equal(promoAfter.usedCount, 1);
+
+    console.log("1️⃣5️⃣ Verifying anti-COD open-order cap (MAX_OPEN_COD_ORDERS=3 -> 4th returns 429)...");
+    const codUserEmail = `cod-cap-${suffix}@khama.eg`;
+    const codPhone = `0119${String(crypto.randomInt(1000000, 9999999))}`;
+    const codJar = new CookieJar();
+    const codReg = await api(codJar, "/api/auth/register", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: "COD Cap Probe",
+        email: codUserEmail,
+        phone: codPhone,
+        password: "CodUserPass123",
+      }),
+    });
+    assert.equal(codReg.status, 201);
+    const codUserId = (codReg.json as { user: { id: string } }).user.id;
+    createdUserIds.push(codUserId);
+    await prisma.user.update({
+      where: { id: codUserId },
+      data: { phoneVerifiedAt: new Date() },
+    });
+
+    const placePlainCod = (jar: CookieJar, phone: string) =>
+      api(jar, "/api/checkout", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          customerName: "COD Cap Probe",
+          customerPhone: phone,
+          shippingAddress: "الجيزة - الدقي",
+          governorate: "Giza",
+          paymentMethod: "COD",
+          paymentScope: "NONE",
+          items: [{ variantId: pSecVariantId, quantity: 1 }],
+        }),
+      });
+
+    for (let i = 1; i <= 3; i++) {
+      const codOk = await placePlainCod(codJar, codPhone);
+      assert.equal(codOk.status, 201, `Expected COD #${i} to succeed, got ${codOk.status}: ${codOk.text}`);
+      createdOrderIds.push((codOk.json as { order: { id: string } }).order.id);
+    }
+    const codBlocked = await placePlainCod(codJar, codPhone);
+    assert.equal(codBlocked.status, 429, "4th open COD order must be rejected with 429");
+
+    // Second user account using normalized +20 version of same phone is also blocked
+    const altPhoneCod = await placePlainCod(secCheckoutJar, `+20 ${codPhone.slice(1)}`);
+    assert.equal(altPhoneCod.status, 429, "Normalized phone tail across accounts must trigger COD cap 429");
+
+    console.log("1️⃣6️⃣ Verifying upload raster sanitization strips trailing polyglot & serves /uploads headers...");
+    const polyPng = Buffer.concat([
+      pngBytes,
+      Buffer.from("<script>alert('http-polyglot')</script>"),
+    ]);
+    const polyFd = new FormData();
+    polyFd.append("file", new Blob([polyPng], { type: "image/png" }), "poly.png");
+    const polyUpRes = await api(cairoJar, "/api/upload", {
+      method: "POST",
+      body: polyFd,
+    });
+    assert.equal(polyUpRes.status, 201);
+    const polyUrl = (polyUpRes.json as { url: string }).url;
+    const polyDiskPath = path.join(process.cwd(), "public", polyUrl);
+    createdUploadPaths.push(polyDiskPath);
+    const writtenDiskBytes = await fs.readFile(polyDiskPath);
+    assert.equal(writtenDiskBytes.includes(Buffer.from("<script")), false);
+    assert.equal(writtenDiskBytes.equals(pngBytes), true);
+
+    const staticUploadRes = await api(null, polyUrl);
+    assert.equal(staticUploadRes.status, 200);
+    assert.equal(staticUploadRes.headers.get("x-content-type-options"), "nosniff");
+    assert.ok(staticUploadRes.headers.get("content-security-policy")?.includes("sandbox"));
+
+    console.log("1️⃣7️⃣ Verifying webhook secret enforcement & admin-only AuditLog endpoint...");
+    const unauthWebhook = await api(null, "/api/telegram/webhook", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message: { chat: { id: 1 }, text: "/start" } }),
+    });
+    assert.equal(unauthWebhook.status, 401);
+
+    const webhookSecret = readEnvSetting("TELEGRAM_WEBHOOK_SECRET");
+    assert.ok(webhookSecret.length >= 16, "TELEGRAM_WEBHOOK_SECRET must be set in .env");
+    const validWebhook = await api(null, "/api/telegram/webhook", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-telegram-bot-api-secret-token": webhookSecret,
+      },
+      body: JSON.stringify({}),
+    });
+    assert.equal(validWebhook.status, 200);
+
+    // Failed admin login recorded cleanly in AuditLog
+    const failedAdminRes = await api(null, "/api/auth/login", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-forwarded-for": "198.51.100.89",
+      },
+      body: JSON.stringify({ email: "admin@khama.eg", password: "WrongAdminPassword1" }),
+    });
+    assert.equal(failedAdminRes.status, 401);
+
+    assert.equal((await api(buyerJar, "/api/admin/audit-logs")).status, 403);
+    assert.equal((await api(cairoJar, "/api/admin/audit-logs")).status, 403);
+    const adminAuditRes = await api(adminJar, "/api/admin/audit-logs?limit=25");
+    assert.equal(adminAuditRes.status, 200);
+    const auditActions = (
+      adminAuditRes.json as { logs: Array<{ action: string }> }
+    ).logs.map((l) => l.action);
+    assert.ok(auditActions.includes("ADMIN_PROMO_CREATE"));
+    assert.ok(auditActions.includes("AUTH_ADMIN_LOGIN_FAILED"));
+
+    console.log("1️⃣8️⃣ Verifying forgot-password anti-enumeration & one-time reset-password revocation...");
+    const fpEmail = `fp-user-${suffix}@khama.eg`;
+    const fpPhone = `0107${String(crypto.randomInt(1000000, 9999999))}`;
+    const fpJar = new CookieJar();
+    const fpReg = await api(fpJar, "/api/auth/register", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: "Forgot Reset Tester",
+        email: fpEmail,
+        phone: fpPhone,
+        password: "OldResetPass123",
+      }),
+    });
+    assert.equal(fpReg.status, 201);
+    const fpUserId = (fpReg.json as { user: { id: string } }).user.id;
+    createdUserIds.push(fpUserId);
+
+    const fpUnknownRes = await api(null, "/api/auth/forgot-password", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: `nonexistent-${suffix}@khama.eg` }),
+    });
+    const fpKnownRes = await api(null, "/api/auth/forgot-password", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: fpEmail }),
+    });
+    assert.equal(fpUnknownRes.status, 200);
+    assert.equal(fpKnownRes.status, 200);
+    assert.equal(
+      (fpUnknownRes.json as { message: string }).message,
+      (fpKnownRes.json as { message: string }).message
+    );
+
+    const generatedFpToken = await prisma.authToken.findFirst({
+      where: { userId: fpUserId, purpose: "PASSWORD_RESET", usedAt: null },
+    });
+    assert.ok(generatedFpToken, "PASSWORD_RESET AuthToken hash must be stored");
+
+    // Insert known raw token hash to exercise real HTTP /api/auth/reset-password consumption
+    const rawResetToken = `reset-${crypto.randomBytes(24).toString("base64url")}`;
+    await prisma.authToken.create({
+      data: {
+        userId: fpUserId,
+        purpose: "PASSWORD_RESET",
+        tokenHash: hashOpaqueToken(rawResetToken),
+        expiresAt: new Date(Date.now() + 30 * 60 * 1000),
+      },
+    });
+
+    const resetWeakRes = await api(null, "/api/auth/reset-password", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token: rawResetToken, newPassword: "weak" }),
+    });
+    assert.equal(resetWeakRes.status, 400);
+
+    const resetOkRes = await api(null, "/api/auth/reset-password", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        token: rawResetToken,
+        newPassword: "NewResetPass999",
+      }),
+    });
+    assert.equal(resetOkRes.status, 200);
+
+    // Pre-existing session cookie revoked via tokenVersion increment
+    assert.equal((await api(fpJar, "/api/orders")).status, 401);
+
+    // Replay reset token fails cleanly
+    const replayResetRes = await api(null, "/api/auth/reset-password", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        token: rawResetToken,
+        newPassword: "AnotherPass999",
+      }),
+    });
+    assert.equal(replayResetRes.status, 400);
+
+    await loginAs(fpEmail, "NewResetPass999");
+
+    console.log("1️⃣9️⃣ Verifying vendor approval activation workflow & resend-activation RBAC...");
+    const vendorEmail = `vendor-act-${suffix}@khama.eg`;
+    const applyRes = await api(null, "/api/vendors/apply", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        storeName: `Brand Act ${suffix}`,
+        ownerName: "Owner Test",
+        email: vendorEmail,
+        phone: `0106${String(crypto.randomInt(1000000, 9999999))}`,
+        socialHandle: `@act_${suffix}`,
+        bio: "Testing full vendor approval activation token workflow safely",
+        returnPolicy: "14 days exchange with tags",
+      }),
+    });
+    assert.equal(applyRes.status, 201);
+    const createdVendorId = (applyRes.json as { vendor: { id: string } }).vendor.id;
+    const vendorUser = await prisma.user.findUniqueOrThrow({
+      where: { email: vendorEmail },
+      select: { id: true, mustSetPassword: true },
+    });
+    createdUserIds.push(vendorUser.id);
+    assert.equal(vendorUser.mustSetPassword, true);
+
+    // Before approval / password setup, vendor cannot authenticate
+    const unactivatedLogin = await api(null, "/api/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: vendorEmail, password: "AnyPassword123" }),
+    });
+    assert.equal(unactivatedLogin.status, 401);
+
+    // Non-admin blocked from resend-activation
+    const buyerResend = await api(
+      buyerJar,
+      `/api/admin/vendors/${createdVendorId}/resend-activation`,
+      { method: "POST" }
+    );
+    assert.equal(buyerResend.status, 403);
+
+    // Admin approves pending store -> issues VENDOR_ACTIVATION token
+    const approveRes = await api(adminJar, `/api/admin/vendors/${createdVendorId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ status: "APPROVED" }),
+    });
+    assert.equal(approveRes.status, 200);
+
+    const firstActivationTok = await prisma.authToken.findFirst({
+      where: { userId: vendorUser.id, purpose: "VENDOR_ACTIVATION", usedAt: null },
+    });
+    assert.ok(firstActivationTok, "Admin approval must generate VENDOR_ACTIVATION token");
+
+    // Admin resends activation -> invalidates previous token and creates a fresh one
+    const resendOk = await api(
+      adminJar,
+      `/api/admin/vendors/${createdVendorId}/resend-activation`,
+      { method: "POST" }
+    );
+    assert.equal(resendOk.status, 200);
+    const oldAfterResend = await prisma.authToken.findUniqueOrThrow({
+      where: { id: firstActivationTok.id },
+      select: { usedAt: true },
+    });
+    assert.ok(oldAfterResend.usedAt !== null);
+
+    // Complete vendor activation with controlled token hash
+    const rawActivationToken = `act-${crypto.randomBytes(24).toString("base64url")}`;
+    await prisma.authToken.create({
+      data: {
+        userId: vendorUser.id,
+        purpose: "VENDOR_ACTIVATION",
+        tokenHash: hashOpaqueToken(rawActivationToken),
+        expiresAt: new Date(Date.now() + 72 * 60 * 60 * 1000),
+      },
+    });
+    const actComplete = await api(null, "/api/auth/reset-password", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        token: rawActivationToken,
+        newPassword: "VendorActivePass88",
+      }),
+    });
+    assert.equal(actComplete.status, 200);
+    await loginAs(vendorEmail, "VendorActivePass88");
+
+    // Subsequent resend rejected once password is already set
+    const resendAfterActive = await api(
+      adminJar,
+      `/api/admin/vendors/${createdVendorId}/resend-activation`,
+      { method: "POST" }
+    );
+    assert.equal(resendAfterActive.status, 400);
+
+    console.log("2️⃣0️⃣ Verifying Admin TOTP 2FA setup, challenge isolation, backup-code burn, and disable...");
+    const secAdminEmail = `sec-admin-${suffix}@khama.eg`;
+    const secAdmin = await prisma.user.create({
+      data: {
+        name: "Ephemeral Sec Admin",
+        email: secAdminEmail,
+        phone: `0105${String(crypto.randomInt(1000000, 9999999))}`,
+        passwordHash: hashPassword("AdminTwoFa123"),
+        role: "ADMIN",
+        phoneVerifiedAt: new Date(),
+      },
+    });
+    createdUserIds.push(secAdmin.id);
+
+    const secAdminJar = await loginAs(secAdminEmail, "AdminTwoFa123");
+    const staleAdminJar = await loginAs(secAdminEmail, "AdminTwoFa123");
+
+    const badSetup = await api(secAdminJar, "/api/admin/2fa/setup", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ currentPassword: "WrongPassword1" }),
+    });
+    assert.equal(badSetup.status, 401);
+
+    const setupOk = await api(secAdminJar, "/api/admin/2fa/setup", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ currentPassword: "AdminTwoFa123" }),
+    });
+    assert.equal(setupOk.status, 200);
+    const setupJson = setupOk.json as {
+      qrSvgDataUrl: string;
+      manualKey: string;
+    };
+    assert.ok(setupJson.qrSvgDataUrl.startsWith("data:image/svg+xml;base64,"));
+    assert.ok(setupJson.manualKey.length >= 32);
+
+    const storedAfterSetup = await prisma.user.findUniqueOrThrow({
+      where: { id: secAdmin.id },
+      select: { twoFactorEnabled: true, twoFactorSecretEnc: true },
+    });
+    assert.equal(storedAfterSetup.twoFactorEnabled, false);
+    assert.ok(storedAfterSetup.twoFactorSecretEnc?.startsWith("v1:"));
+    assert.equal(
+      storedAfterSetup.twoFactorSecretEnc?.includes(setupJson.manualKey),
+      false
+    );
+
+    const badEnable = await api(secAdminJar, "/api/admin/2fa/enable", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code: "000000" }),
+    });
+    assert.equal(badEnable.status, 400);
+
+    const enableOk = await api(secAdminJar, "/api/admin/2fa/enable", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code: generateTotpCode(setupJson.manualKey) }),
+    });
+    assert.equal(enableOk.status, 200);
+    const backupCodes = (enableOk.json as { backupCodes: string[] }).backupCodes;
+    assert.equal(backupCodes.length, 8);
+
+    // Enabling 2FA rotated tokenVersion -> stale session revoked 401, active jar remains authenticated
+    assert.equal((await api(staleAdminJar, "/api/admin/audit-logs")).status, 401);
+    assert.equal((await api(secAdminJar, "/api/admin/audit-logs")).status, 200);
+
+    // Full login now stops at 2FA challenge without granting session access
+    const challengeJar = new CookieJar();
+    const login2faRes = await api(challengeJar, "/api/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: secAdminEmail, password: "AdminTwoFa123" }),
+    });
+    assert.equal(login2faRes.status, 200);
+    assert.equal(
+      (login2faRes.json as { requiresTwoFactor?: boolean }).requiresTwoFactor,
+      true
+    );
+    assert.equal((await api(challengeJar, "/api/admin/audit-logs")).status, 401);
+
+    const bad2faVerify = await api(challengeJar, "/api/auth/2fa/verify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code: "000000" }),
+    });
+    assert.equal(bad2faVerify.status, 401);
+
+    const ok2faVerify = await api(challengeJar, "/api/auth/2fa/verify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code: generateTotpCode(setupJson.manualKey) }),
+    });
+    assert.equal(ok2faVerify.status, 200);
+    assert.equal((await api(challengeJar, "/api/admin/audit-logs")).status, 200);
+
+    // Single-use backup code login & burn
+    const backupJar = new CookieJar();
+    const loginBackupChallenge = await api(backupJar, "/api/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: secAdminEmail, password: "AdminTwoFa123" }),
+    });
+    assert.equal(loginBackupChallenge.status, 200);
+    const backupOk = await api(backupJar, "/api/auth/2fa/verify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code: backupCodes[0]! }),
+    });
+    assert.equal(backupOk.status, 200);
+    assert.equal((backupOk.json as { usedBackupCode?: boolean }).usedBackupCode, true);
+
+    const replayBackupJar = new CookieJar();
+    await api(replayBackupJar, "/api/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: secAdminEmail, password: "AdminTwoFa123" }),
+    });
+    const backupReplayRes = await api(replayBackupJar, "/api/auth/2fa/verify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code: backupCodes[0]! }),
+    });
+    assert.equal(backupReplayRes.status, 401);
+
+    // Disable 2FA cleanly
+    const disableRes = await api(challengeJar, "/api/admin/2fa/disable", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        currentPassword: "AdminTwoFa123",
+        code: generateTotpCode(setupJson.manualKey),
+      }),
+    });
+    assert.equal(disableRes.status, 200);
+    const afterDisable = await prisma.user.findUniqueOrThrow({
+      where: { id: secAdmin.id },
+      select: { twoFactorEnabled: true, twoFactorSecretEnc: true },
+    });
+    assert.equal(afterDisable.twoFactorEnabled, false);
+    assert.equal(afterDisable.twoFactorSecretEnc, null);
+
+    console.log("2️⃣1️⃣ Verifying Egyptian Phone OTP brute-force lockout, 5/15m cap, login, and ADMIN refusal...");
+    const otpLoginPhone = `0128${String(crypto.randomInt(1000000, 9999999))}`;
+    const badPhoneRes = await api(null, "/api/auth/phone/request", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ phone: "01999999999", purpose: "LOGIN" }),
+    });
+    assert.equal(badPhoneRes.status, 400);
+
+    const otpReq1 = await api(null, "/api/auth/phone/request", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        phone: `+20 ${otpLoginPhone.slice(1)}`,
+        purpose: "LOGIN",
+      }),
+    });
+    assert.equal(otpReq1.status, 200);
+    assert.equal((otpReq1.json as { phone?: string }).phone, otpLoginPhone);
+
+    // 5 wrong attempts lock out the OTP code cleanly
+    const createdOtpRow = await prisma.phoneOtp.findFirstOrThrow({
+      where: { phone: otpLoginPhone, purpose: "LOGIN", usedAt: null },
+      orderBy: { createdAt: "desc" },
+    });
+    await prisma.phoneOtp.update({
+      where: { id: createdOtpRow.id },
+      data: { codeHash: hashPhoneOtpCode(otpLoginPhone, "112233") },
+    });
+    for (let a = 1; a <= 5; a++) {
+      const badTry = await api(null, "/api/auth/phone/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          phone: otpLoginPhone,
+          code: "000000",
+          purpose: "LOGIN",
+        }),
+      });
+      assert.equal(badTry.status, 401);
+    }
+    const afterLockout = await api(null, "/api/auth/phone/verify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        phone: otpLoginPhone,
+        code: "112233",
+        purpose: "LOGIN",
+      }),
+    });
+    assert.equal(afterLockout.status, 400, "Locked OTP must reject even the real code");
+
+    // Verify real OTP login works cleanly with normalized Egyptian number
+    await prisma.phoneOtp.create({
+      data: {
+        phone: otpLoginPhone,
+        purpose: "LOGIN",
+        codeHash: hashPhoneOtpCode(otpLoginPhone, "998877"),
+        expiresAt: new Date(Date.now() + 5 * 60 * 1000),
+        createdAt: new Date(Date.now() - 2 * 60 * 1000),
+      },
+    });
+    const otpLoginJar = new CookieJar();
+    const otpLoginOk = await api(otpLoginJar, "/api/auth/phone/verify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        phone: otpLoginPhone,
+        code: "998877",
+        purpose: "LOGIN",
+        name: "Phone Login Customer",
+      }),
+    });
+    assert.equal(otpLoginOk.status, 200);
+    const otpCreatedUserId = (otpLoginOk.json as { user: { id: string } }).user.id;
+    createdUserIds.push(otpCreatedUserId);
+    assert.equal((await api(otpLoginJar, "/api/orders")).status, 200);
+
+    // Admin phone number cannot sign in via Phone OTP
+    const adminOtpBlock = await api(null, "/api/auth/phone/request", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ phone: "01000000001", purpose: "LOGIN" }),
+    });
+    assert.equal(adminOtpBlock.status, 403);
+
+    // 5 OTPs per 15m rolling quota enforced
+    await prisma.phoneOtp.createMany({
+      data: Array.from({ length: 4 }, (_, idx) => ({
+        phone: otpLoginPhone,
+        purpose: "LOGIN",
+        codeHash: `dummy-cap-${idx}`,
+        expiresAt: new Date(Date.now() + 5 * 60 * 1000),
+        createdAt: new Date(Date.now() - (idx + 2) * 70 * 1000),
+      })),
+    });
+    const quotaHit = await api(null, "/api/auth/phone/request", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ phone: otpLoginPhone, purpose: "LOGIN" }),
+    });
+    assert.equal(quotaHit.status, 429);
+
+    console.log("2️⃣2️⃣ Verifying Google OAuth fail-safe / invalid state / open-redirect protections...");
+    const mePublic = await api(null, "/api/auth/me");
+    assert.equal(mePublic.status, 200);
+    assert.equal(typeof (mePublic.json as { googleOAuthEnabled?: boolean }).googleOAuthEnabled, "boolean");
+
+    const googleInitRes = await fetch(`${BASE}/api/auth/google?returnTo=https://evil.example`, {
+      redirect: "manual",
+    });
+    assert.equal([302, 503].includes(googleInitRes.status), true);
+
+    const googleCbBadState = await fetch(
+      `${BASE}/api/auth/google/callback?code=bad&state=spoofed`,
+      { redirect: "manual" }
+    );
+    assert.equal(googleCbBadState.status, 302);
+    const cbLoc = googleCbBadState.headers.get("location") ?? "";
+    assert.ok(cbLoc.includes("/auth?oauth_error="), `Expected safe /auth redirect, got ${cbLoc}`);
+
+    console.log("2️⃣3️⃣ Verifying PATCH /api/auth/preferences auth, CSRF, Zod validation & persistence...");
+    const prefUnauth = await api(null, "/api/auth/preferences", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ shoppingPreference: "MEN" }),
+    });
+    assert.equal(prefUnauth.status, 401);
+
+    const prefJar = await loginAs("customer@khama.eg");
+    const prefCrossOrigin = await api(prefJar, "/api/auth/preferences", {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        Origin: "https://evil.example",
+      },
+      body: JSON.stringify({ shoppingPreference: "MEN" }),
+    });
+    assert.equal(prefCrossOrigin.status, 403);
+
+    const prefInvalid = await api(prefJar, "/api/auth/preferences", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ shoppingPreference: "KIDS" }),
+    });
+    assert.equal(prefInvalid.status, 400);
+
+    const prefSetMen = await api(prefJar, "/api/auth/preferences", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ shoppingPreference: "MEN" }),
+    });
+    assert.equal(prefSetMen.status, 200);
+    assert.equal(
+      (prefSetMen.json as { shoppingPreference?: string }).shoppingPreference,
+      "MEN"
+    );
+
+    const meAfterPref = await api(prefJar, "/api/auth/me");
+    assert.equal(meAfterPref.status, 200);
+    assert.equal(
+      (meAfterPref.json as { user?: { shoppingPreference?: string } }).user
+        ?.shoppingPreference,
+      "MEN"
+    );
+
+    // Restore default ALL preference so seeded customer remains neutral
+    const prefRestoreAll = await api(prefJar, "/api/auth/preferences", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ shoppingPreference: "ALL" }),
+    });
+    assert.equal(prefRestoreAll.status, 200);
+
+    console.log("✅ ALL 23 SECURITY HTTP REGRESSION ASSERTIONS PASSED!");
+  } finally {
+    await prisma.phoneOtp.deleteMany({
+      where: { createdAt: { gte: testStartedAt } },
+    });
+    for (const filePath of createdUploadPaths) {
+      await fs.unlink(filePath).catch(() => {});
+    }
+    if (createdOrderIds.length > 0) {
+      await prisma.order.deleteMany({
+        where: { id: { in: createdOrderIds } },
+      });
+    }
+    if (createdPromoIds.length > 0) {
+      await prisma.promoCode.deleteMany({
+        where: { id: { in: createdPromoIds } },
+      });
+    }
+    if (createdProductIds.length > 0) {
+      await prisma.product.deleteMany({
+        where: { id: { in: createdProductIds } },
+      });
+    }
+    if (createdUserIds.length > 0) {
+      await prisma.user.deleteMany({
+        where: { id: { in: createdUserIds } },
+      });
+    }
+    await prisma.auditLog.deleteMany({
+      where: { createdAt: { gte: testStartedAt } },
+    });
+    await prisma.$disconnect();
+  }
+}
+
+run().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

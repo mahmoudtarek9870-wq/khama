@@ -138,6 +138,9 @@ export interface RankingConfig {
       styleMatchMaxBoost: number;
       cartSynergyGovernorateBoost: number;
       cartSynergyCourierBoost: number;
+      genderMatchBoost: number;
+      genderZeroInventoryPenalty: number;
+      implicitGenderAffinityMaxBoost: number;
       jitterAmplitude: number;
     };
     exploreSlots: {
@@ -239,6 +242,9 @@ export const RANKING_CONFIG: RankingConfig = {
       styleMatchMaxBoost: 0.14,
       cartSynergyGovernorateBoost: 0.06,
       cartSynergyCourierBoost: 0.04,
+      genderMatchBoost: 0.22,
+      genderZeroInventoryPenalty: -0.25,
+      implicitGenderAffinityMaxBoost: 0.08,
       jitterAmplitude: 0.05,
     },
     exploreSlots: {

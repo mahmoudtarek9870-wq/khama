@@ -7,6 +7,11 @@ import type {
 import type { SizeAvailabilityEntry } from "./OfflineRankingService";
 import { round2 } from "./OfflineRankingService";
 import {
+  parseGenderMixJson,
+  type GenderPreference,
+  type VendorGenderMix,
+} from "@/lib/gender";
+import {
   OnlineRerankerService,
   type CartSynergyContext,
   type OnlineRerankOutput,
@@ -53,6 +58,7 @@ export interface BrandDirectoryItemDTO {
   priceTier: StorePriceTier;
   primaryStyleTag: string;
   styleTags: string[];
+  genderMix: VendorGenderMix;
   slotType: RankSlotType;
   isSponsored: boolean;
   createdAt: string;
@@ -89,6 +95,7 @@ export function formatRankedStoreCardDTO(
     priceTier: item.store.priceTier,
     primaryStyleTag: item.store.primaryStyleTag,
     styleTags: item.store.styleTags,
+    genderMix: item.store.genderMix ?? { MEN: 0, WOMEN: 0, UNISEX: 0 },
     slotType: item.slotType,
     isSponsored: Boolean(item.store.isSponsored),
     createdAt: item.store.createdAt.toISOString(),
@@ -152,6 +159,7 @@ export interface QueryRankedStoresParams {
   styleFilter?: string | null;
   priceTierFilter?: StorePriceTier | string | null;
   selectedSize?: ProductSize | null;
+  genderPreference?: GenderPreference | null;
   visitorProfile?: VisitorAffinityProfile | null;
   cartVariantIds?: string[];
   cartContext?: CartSynergyContext | null;
@@ -292,6 +300,7 @@ export async function queryRankedStoresFromDb(
       v.availableSizesJson,
       {}
     ),
+    genderMix: parseGenderMixJson(v.genderMixJson),
     impressions30d: v.impressions30d,
     addToCart30d: v.addToCart30d,
     ctr30d: v.ctr30d,
@@ -312,6 +321,7 @@ export async function queryRankedStoresFromDb(
     styleFilter: params.styleFilter,
     priceTierFilter: params.priceTierFilter,
     selectedSize: params.selectedSize,
+    genderPreference: params.genderPreference ?? "ALL",
     visitorProfile: params.visitorProfile,
     cartContext,
     sessionId: params.sessionId,

@@ -25,7 +25,8 @@ export function ProductCard({ product }: { product: ProductCardDTO }) {
     );
     VisitorAffinityTracker.recordProductClick(
       tags,
-      inferPriceTierFromPrice(product.basePrice)
+      inferPriceTierFromPrice(product.basePrice),
+      product.gender
     );
   };
 

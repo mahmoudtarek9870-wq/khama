@@ -1,36 +1,49 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getCurrentUser } from "@/lib/auth";
+import { requireAuthenticatedUser } from "@/lib/auth";
+import { assertSameOrigin, parseJsonBody } from "@/lib/http";
+import { checkRateLimit } from "@/lib/rate-limit";
 import { createReviewSchema } from "@/lib/validations";
 
 export async function POST(
   request: NextRequest,
   context: { params: Promise<{ slug: string }> }
 ) {
+  const csrfError = assertSameOrigin(request);
+  if (csrfError) return csrfError;
+
   try {
-    const user = await getCurrentUser();
-    if (!user) {
-      return NextResponse.json(
-        { error: "يرجى تسجيل الدخول لإضافة تقييم" },
-        { status: 401 }
-      );
-    }
+    const auth = await requireAuthenticatedUser(
+      "يرجى تسجيل الدخول لإضافة تقييم"
+    );
+    if (!auth.user) return auth.errorResponse;
+    const user = auth.user;
+
+    const reviewLimit = checkRateLimit({
+      key: `review:${user.id}`,
+      limit: 15,
+      windowMs: 15 * 60 * 1000,
+      message: "تم تجاوز الحد المسموح لإرسال التقييمات مؤقتاً",
+    });
+    if (reviewLimit.response) return reviewLimit.response;
 
     const { slug } = await context.params;
     const product = await prisma.product.findUnique({
       where: { slug },
-      select: { id: true },
+      select: { id: true, isActive: true },
     });
 
-    if (!product) {
+    if (!product || !product.isActive) {
       return NextResponse.json(
         { error: "المنتج غير موجود" },
         { status: 404 }
       );
     }
 
-    const body = await request.json();
-    const parsed = createReviewSchema.safeParse(body);
+    const json = await parseJsonBody(request);
+    if (json.errorResponse) return json.errorResponse;
+
+    const parsed = createReviewSchema.safeParse(json.body);
     if (!parsed.success) {
       return NextResponse.json(
         { error: parsed.error.issues[0]?.message ?? "بيانات التقييم غير صالحة" },

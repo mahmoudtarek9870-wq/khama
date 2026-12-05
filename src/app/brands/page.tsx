@@ -2,6 +2,7 @@ import React, { Suspense } from "react";
 import { connection } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
+import { resolveServerGenderPreference } from "@/lib/gender-server";
 import {
   RANKING_CONFIG,
   normalizeSortMode,
@@ -47,7 +48,10 @@ async function StoresGridLoader({
   const page =
     Number.isFinite(rawPage) && rawPage >= 1 ? Math.floor(rawPage) : 1;
 
-  const currentUser = await getCurrentUser();
+  const [{ gender }, currentUser] = await Promise.all([
+    resolveServerGenderPreference(sp),
+    getCurrentUser(),
+  ]);
   const isAdmin = currentUser?.role === "ADMIN";
   const includeDebug = debugRank && isAdmin;
 
@@ -55,6 +59,7 @@ async function StoresGridLoader({
     sort,
     styleFilter: style === "all" ? null : style,
     priceTierFilter: priceTier === "all" ? null : priceTier,
+    genderPreference: gender,
     sessionId: currentUser?.id ?? "guest-default",
     page,
     pageSize: RANKING_CONFIG.onlineReranking.pageSize,

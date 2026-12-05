@@ -1,4 +1,6 @@
+import { z } from "zod";
 import type { ProductSize } from "@prisma/client";
+import { normalizeProductGender, type ProductGender } from "@/lib/gender";
 import {
   ALL_SIZES,
   RANKING_CONFIG,
@@ -6,10 +8,36 @@ import {
   type StorePriceTier,
 } from "./ranking_config";
 
+export const MAX_AFFINITY_HEADER_BYTES = 4096;
+
+const affinityPayloadSchema = z.object({
+  preferred_size: z.string().max(10).nullable().optional(),
+  style_weights: z
+    .record(z.string().max(40), z.number().finite().min(0).max(10_000))
+    .refine((obj) => Object.keys(obj).length <= 50)
+    .optional(),
+  price_tier_counts: z
+    .object({
+      budget: z.number().finite().min(0).max(10_000).optional(),
+      mid: z.number().finite().min(0).max(10_000).optional(),
+      premium: z.number().finite().min(0).max(10_000).optional(),
+    })
+    .optional(),
+  gender_weights: z
+    .object({
+      MEN: z.number().finite().min(0).max(10_000).optional(),
+      WOMEN: z.number().finite().min(0).max(10_000).optional(),
+      UNISEX: z.number().finite().min(0).max(10_000).optional(),
+    })
+    .optional(),
+  updated_at: z.number().finite().min(0).max(9e15).optional(),
+});
+
 export interface VisitorAffinityProfile {
   preferred_size: ProductSize | null;
   style_weights: Record<string, number>;
   price_tier_counts: Record<StorePriceTier, number>;
+  gender_weights?: Record<ProductGender, number>;
   updated_at: number;
 }
 
@@ -25,6 +53,11 @@ export function createEmptyAffinityProfile(
       budget: 0,
       mid: 0,
       premium: 0,
+    },
+    gender_weights: {
+      MEN: 0,
+      WOMEN: 0,
+      UNISEX: 0,
     },
     updated_at: nowMs,
   };
@@ -72,6 +105,12 @@ export function decayAndPruneAffinityProfile(
     ? (profile.preferred_size as ProductSize)
     : null;
 
+  const rawGenderWeights = profile.gender_weights ?? {
+    MEN: 0,
+    WOMEN: 0,
+    UNISEX: 0,
+  };
+
   return {
     preferred_size: validSize,
     style_weights: Object.fromEntries(prunedStyles),
@@ -79,6 +118,11 @@ export function decayAndPruneAffinityProfile(
       budget: decayTier(rawTiers.budget),
       mid: decayTier(rawTiers.mid),
       premium: decayTier(rawTiers.premium),
+    },
+    gender_weights: {
+      MEN: decayTier(rawGenderWeights.MEN),
+      WOMEN: decayTier(rawGenderWeights.WOMEN),
+      UNISEX: decayTier(rawGenderWeights.UNISEX),
     },
     updated_at: nowMs,
   };
@@ -88,28 +132,31 @@ export function parseAffinityPayload(
   raw: string | null | undefined,
   nowMs: number = Date.now()
 ): VisitorAffinityProfile {
-  if (!raw || raw.trim().length === 0) {
+  if (!raw || raw.trim().length === 0 || raw.length > MAX_AFFINITY_HEADER_BYTES) {
     return createEmptyAffinityProfile(nowMs);
   }
   try {
-    const parsed = JSON.parse(raw) as Partial<VisitorAffinityProfile>;
+    const json = JSON.parse(raw) as unknown;
+    const validated = affinityPayloadSchema.safeParse(json);
+    if (!validated.success) {
+      return createEmptyAffinityProfile(nowMs);
+    }
+    const parsed = validated.data;
     return decayAndPruneAffinityProfile(
       {
         preferred_size: (parsed.preferred_size as ProductSize) ?? null,
-        style_weights:
-          parsed.style_weights && typeof parsed.style_weights === "object"
-            ? parsed.style_weights
-            : {},
-        price_tier_counts:
-          parsed.price_tier_counts && typeof parsed.price_tier_counts === "object"
-            ? {
-                budget: Number(parsed.price_tier_counts.budget ?? 0),
-                mid: Number(parsed.price_tier_counts.mid ?? 0),
-                premium: Number(parsed.price_tier_counts.premium ?? 0),
-              }
-            : { budget: 0, mid: 0, premium: 0 },
-        updated_at:
-          typeof parsed.updated_at === "number" ? parsed.updated_at : nowMs,
+        style_weights: parsed.style_weights ?? {},
+        price_tier_counts: {
+          budget: parsed.price_tier_counts?.budget ?? 0,
+          mid: parsed.price_tier_counts?.mid ?? 0,
+          premium: parsed.price_tier_counts?.premium ?? 0,
+        },
+        gender_weights: {
+          MEN: parsed.gender_weights?.MEN ?? 0,
+          WOMEN: parsed.gender_weights?.WOMEN ?? 0,
+          UNISEX: parsed.gender_weights?.UNISEX ?? 0,
+        },
+        updated_at: parsed.updated_at ?? nowMs,
       },
       nowMs
     );
@@ -174,20 +221,24 @@ export const VisitorAffinityTracker = {
 
   recordProductClick(
     styleTags: string[],
-    priceTier?: StorePriceTier
+    priceTier?: StorePriceTier,
+    gender?: ProductGender
   ): VisitorAffinityProfile {
     return VisitorAffinityTracker.recordInteraction({
       styleTags,
       styleWeightDelta: 2,
       priceTier,
       priceTierWeightDelta: 1,
+      gender,
+      genderWeightDelta: 1.5,
     });
   },
 
   recordAddToCart(
     styleTags: string[],
     priceTier?: StorePriceTier,
-    size?: ProductSize
+    size?: ProductSize,
+    gender?: ProductGender
   ): VisitorAffinityProfile {
     const current = readBrowserProfile();
     const nextStyles = { ...current.style_weights };
@@ -199,10 +250,20 @@ export const VisitorAffinityTracker = {
     if (priceTier) {
       nextTiers[priceTier] = (nextTiers[priceTier] ?? 0) + 2;
     }
+    const nextGenders: Record<ProductGender, number> = {
+      MEN: current.gender_weights?.MEN ?? 0,
+      WOMEN: current.gender_weights?.WOMEN ?? 0,
+      UNISEX: current.gender_weights?.UNISEX ?? 0,
+    };
+    if (gender) {
+      const normG = normalizeProductGender(gender);
+      nextGenders[normG] = (nextGenders[normG] ?? 0) + 3;
+    }
     const updated = decayAndPruneAffinityProfile({
       preferred_size: size && ALL_SIZES.includes(size) ? size : current.preferred_size,
       style_weights: nextStyles,
       price_tier_counts: nextTiers,
+      gender_weights: nextGenders,
       updated_at: Date.now(),
     });
     writeBrowserProfile(updated);
@@ -214,6 +275,8 @@ export const VisitorAffinityTracker = {
     styleWeightDelta: number;
     priceTier?: StorePriceTier;
     priceTierWeightDelta?: number;
+    gender?: ProductGender;
+    genderWeightDelta?: number;
   }): VisitorAffinityProfile {
     const current = readBrowserProfile();
     const nextStyles = { ...current.style_weights };
@@ -226,10 +289,21 @@ export const VisitorAffinityTracker = {
       nextTiers[params.priceTier] =
         (nextTiers[params.priceTier] ?? 0) + (params.priceTierWeightDelta ?? 1);
     }
+    const nextGenders: Record<ProductGender, number> = {
+      MEN: current.gender_weights?.MEN ?? 0,
+      WOMEN: current.gender_weights?.WOMEN ?? 0,
+      UNISEX: current.gender_weights?.UNISEX ?? 0,
+    };
+    if (params.gender && (params.genderWeightDelta ?? 1) > 0) {
+      const normG = normalizeProductGender(params.gender);
+      nextGenders[normG] =
+        (nextGenders[normG] ?? 0) + (params.genderWeightDelta ?? 1);
+    }
     const updated = decayAndPruneAffinityProfile({
       ...current,
       style_weights: nextStyles,
       price_tier_counts: nextTiers,
+      gender_weights: nextGenders,
       updated_at: Date.now(),
     });
     writeBrowserProfile(updated);

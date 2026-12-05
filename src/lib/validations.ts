@@ -1,5 +1,68 @@
 import { z } from "zod";
 
+export function isSafeAssetUrl(raw: string): boolean {
+  const val = raw.trim();
+  if (!val || val.length > 500) return false;
+  if (/[\u0000-\u001F\u007F]/.test(val)) return false;
+
+  if (val.startsWith("/")) {
+    return (
+      !val.startsWith("//") &&
+      !val.includes("..") &&
+      !val.includes("\\")
+    );
+  }
+
+  try {
+    const parsed = new URL(val);
+    return parsed.protocol === "https:" || parsed.protocol === "http:";
+  } catch {
+    return false;
+  }
+}
+
+const safeAssetUrl = z
+  .string()
+  .trim()
+  .min(1)
+  .max(500)
+  .refine(isSafeAssetUrl, "رابط الصورة أو الإيصال غير صالح");
+
+const optionalSafeAssetUrl = z
+  .string()
+  .trim()
+  .max(500)
+  .optional()
+  .nullable()
+  .refine(
+    (v) => !v || v.length === 0 || isSafeAssetUrl(v),
+    "رابط الصورة أو الإيصال غير صالح"
+  );
+
+export const strongPasswordSchema = z
+  .string()
+  .min(8, "كلمة المرور يجب أن تكون 8 أحرف على الأقل")
+  .max(128, "كلمة المرور طويلة جداً")
+  .refine(
+    (v) => /[a-zA-Z]/.test(v) && /\d/.test(v),
+    "كلمة المرور يجب أن تحتوي على حرف إنجليزي واحد ورقم واحد على الأقل"
+  );
+
+export const productGenderSchema = z.enum(["MEN", "WOMEN", "UNISEX"]);
+export const genderPreferenceSchema = z.enum(["ALL", "MEN", "WOMEN"]);
+
+export function parseGenderPreferenceQuery(raw: string | null | undefined):
+  | { ok: true; gender?: "ALL" | "MEN" | "WOMEN" }
+  | { ok: false; error: string } {
+  const trimmed = raw?.trim();
+  if (!trimmed) return { ok: true };
+  const parsed = genderPreferenceSchema.safeParse(trimmed.toUpperCase());
+  if (!parsed.success) {
+    return { ok: false, error: "قيمة تصنيف الفئة غير صالحة" };
+  }
+  return { ok: true, gender: parsed.data };
+}
+
 export const loginSchema = z.object({
   email: z.string().trim().email("البريد الإلكتروني غير صحيح"),
   password: z.string().min(4, "كلمة المرور مطلوبة"),
@@ -9,7 +72,63 @@ export const registerSchema = z.object({
   name: z.string().trim().min(2, "الاسم يجب أن يكون حرفين على الأقل"),
   email: z.string().trim().email("البريد الإلكتروني غير صحيح"),
   phone: z.string().trim().min(8, "رقم الهاتف غير صحيح"),
-  password: z.string().min(6, "كلمة المرور يجب أن تكون 6 أحرف على الأقل"),
+  password: strongPasswordSchema,
+  shoppingPreference: genderPreferenceSchema.optional().default("ALL"),
+});
+
+export const userPreferencesUpdateSchema = z.object({
+  shoppingPreference: genderPreferenceSchema,
+});
+
+export const changePasswordSchema = z.object({
+  currentPassword: z.string().min(1, "كلمة المرور الحالية مطلوبة"),
+  newPassword: strongPasswordSchema,
+});
+
+export const forgotPasswordSchema = z.object({
+  email: z.string().trim().email("البريد الإلكتروني غير صحيح"),
+  locale: z.enum(["ar", "en"]).optional(),
+});
+
+export const resetPasswordSchema = z.object({
+  token: z.string().trim().min(20, "رمز التفعيل غير صالح").max(200),
+  newPassword: strongPasswordSchema,
+});
+
+export const twoFactorVerifySchema = z.object({
+  code: z.string().trim().min(6, "كود التحقق غير صالح").max(32),
+});
+
+export const adminTwoFactorSetupSchema = z.object({
+  currentPassword: z.string().min(1, "كلمة المرور الحالية مطلوبة"),
+});
+
+export const adminTwoFactorEnableSchema = z.object({
+  code: z
+    .string()
+    .trim()
+    .regex(/^\d{6}$/, "كود المصادقة يجب أن يتكون من 6 أرقام"),
+});
+
+export const adminTwoFactorDisableSchema = z.object({
+  currentPassword: z.string().min(1, "كلمة المرور الحالية مطلوبة"),
+  code: z.string().trim().min(6, "كود المصادقة غير صالح").max(32),
+});
+
+export const phoneOtpRequestSchema = z.object({
+  phone: z.string().trim().min(8, "رقم الموبايل المصري غير صحيح").max(25),
+  purpose: z.enum(["LOGIN", "VERIFY_PHONE"]).default("LOGIN"),
+  locale: z.enum(["ar", "en"]).optional(),
+});
+
+export const phoneOtpVerifySchema = z.object({
+  phone: z.string().trim().min(8, "رقم الموبايل المصري غير صحيح").max(25),
+  code: z
+    .string()
+    .trim()
+    .regex(/^\d{6}$/, "كود التحقق يجب أن يتكون من 6 أرقام"),
+  purpose: z.enum(["LOGIN", "VERIFY_PHONE"]).default("LOGIN"),
+  name: z.string().trim().min(2).max(100).optional(),
 });
 
 export const demoSwitchSchema = z.object({
@@ -23,13 +142,16 @@ export const cartQuoteSchema = z.object({
       z.object({
         variantId: z.string().min(1),
         quantity: z.number().int().min(1).max(50),
+        outfitId: z.string().min(1).optional().nullable(),
+        bundleGroupKey: z.string().trim().min(1).max(120).optional().nullable(),
       })
     )
+    .max(50, "الحد الأقصى لعناصر السلة هو 50 صنفاً")
     .default([]),
   governorate: z
     .enum(["Cairo", "Giza", "Alexandria", "Delta", "UpperEgypt"])
     .default("Cairo"),
-  promoCode: z.string().trim().optional(),
+  promoCode: z.string().trim().max(32).optional(),
   locale: z.enum(["ar", "en"]).optional(),
 });
 
@@ -43,25 +165,28 @@ export const checkoutSchema = z.object({
           .int()
           .min(1, "الكمية يجب أن تكون 1 على الأقل")
           .max(50),
+        outfitId: z.string().min(1).optional().nullable(),
+        bundleGroupKey: z.string().trim().min(1).max(120).optional().nullable(),
       })
     )
-    .min(1, "السلة فارغة — أضف منتجاً واحداً على الأقل"),
-  customerName: z.string().trim().min(2, "الاسم الكامل مطلوب"),
-  customerPhone: z.string().trim().min(8, "رقم الهاتف المصري مطلوب"),
-  shippingAddress: z.string().trim().min(5, "عنوان التوصيل التفصيلي مطلوب"),
+    .min(1, "السلة فارغة — أضف منتجاً واحداً على الأقل")
+    .max(50, "الحد الأقصى لعناصر الطلب هو 50 صنفاً"),
+  customerName: z.string().trim().min(2, "الاسم الكامل مطلوب").max(120),
+  customerPhone: z.string().trim().min(8, "رقم الهاتف المصري مطلوب").max(32),
+  shippingAddress: z.string().trim().min(5, "عنوان التوصيل التفصيلي مطلوب").max(300),
   governorate: z.enum(["Cairo", "Giza", "Alexandria", "Delta", "UpperEgypt"]),
   paymentMethod: z.enum(["COD", "INSTAPAY", "VODAFONE_CASH", "ONLINE"]),
   paymentScope: z.enum(["NONE", "SHIPPING_DEPOSIT", "FULL"]).default("NONE"),
-  paymentReceiptUrl: z.string().trim().optional().nullable(),
+  paymentReceiptUrl: optionalSafeAssetUrl,
   senderReference: z.string().trim().max(120).optional().nullable(),
-  promoCode: z.string().trim().optional(),
+  promoCode: z.string().trim().max(32).optional(),
 });
 
 export const createReviewSchema = z.object({
   rating: z.number().int().min(1).max(5),
   fitFeedback: z.enum(["RUNS_SMALL", "TRUE_TO_SIZE", "RUNS_LARGE"]),
   comment: z.string().trim().min(3, "اكتب تعليقاً لا يقل عن 3 أحرف").max(600),
-  imageUrl: z.string().trim().optional().nullable(),
+  imageUrl: optionalSafeAssetUrl,
 });
 
 export const createReturnSchema = z.object({
@@ -125,7 +250,7 @@ export const adminVendorSettlementSchema = z.object({
   entryIds: z.array(z.string().min(1)).optional(),
   payoutMethod: z.enum(["INSTAPAY", "BANK_TRANSFER", "VODAFONE_CASH", "CASH"]),
   referenceNumber: z.string().trim().max(120).optional(),
-  receiptUrl: z.string().trim().max(500).optional().nullable(),
+  receiptUrl: optionalSafeAssetUrl,
   notes: z.string().trim().max(400).optional(),
 });
 
@@ -141,30 +266,32 @@ const optionalEnText = (maxLen = 2000) =>
     });
 
 export const vendorProductCreateSchema = z.object({
-  title: z.string().trim().min(3, "اسم المنتج مطلوب"),
+  title: z.string().trim().min(3, "اسم المنتج مطلوب").max(160),
   titleEn: optionalEnText(160),
   categoryId: z.string().min(1, "القسم مطلوب"),
-  description: z.string().trim().min(10, "وصف المنتج مطلوب"),
+  gender: productGenderSchema.optional().default("UNISEX"),
+  description: z.string().trim().min(10, "وصف المنتج مطلوب").max(2000),
   descriptionEn: optionalEnText(2000),
-  basePrice: z.number().positive("السعر يجب أن يكون أكبر من صفر"),
+  basePrice: z.number().positive("السعر يجب أن يكون أكبر من صفر").max(500000),
   cutType: z.enum(["SLIM", "REGULAR", "OVERSIZED"]).optional(),
-  sizeChartJson: z.string().min(2).optional(),
-  imageUrls: z.array(z.string().trim().min(1)).optional(),
+  sizeChartJson: z.string().min(2).max(4000).optional(),
+  imageUrls: z.array(safeAssetUrl).max(10).optional(),
   variants: z
     .array(
       z.object({
         size: z.enum(["XS", "S", "M", "L", "XL", "XXL"]),
-        colorName: z.string().trim().min(1, "اسم اللون مطلوب"),
+        colorName: z.string().trim().min(1, "اسم اللون مطلوب").max(60),
         colorHex: z
           .string()
           .regex(/^#[0-9a-fA-F]{6}$/, "كود اللون غير صحيح"),
-        sku: z.string().trim().min(2, "كود SKU مطلوب"),
-        stockQuantity: z.number().int().min(0),
-        priceOverride: z.number().positive().optional().nullable(),
-        imageUrl: z.string().trim().optional().nullable(),
+        sku: z.string().trim().min(2, "كود SKU مطلوب").max(64),
+        stockQuantity: z.number().int().min(0).max(100000),
+        priceOverride: z.number().positive().max(500000).optional().nullable(),
+        imageUrl: optionalSafeAssetUrl,
       })
     )
-    .min(1, "يجب إضافة مقاس/لون واحد على الأقل"),
+    .min(1, "يجب إضافة مقاس/لون واحد على الأقل")
+    .max(50),
 });
 
 export const vendorVariantUpdateSchema = z.object({
@@ -183,18 +310,24 @@ export const vendorSettingsSchema = z.object({
   telegramNotificationsEnabled: z.boolean().optional(),
 });
 
-export const createPromoSchema = z.object({
-  code: z
-    .string()
-    .trim()
-    .min(3, "الكود يجب أن يكون 3 أحرف على الأقل")
-    .max(24)
-    .transform((v) => v.toUpperCase().replace(/\s+/g, "")),
-  discountType: z.enum(["PERCENT", "FIXED"]),
-  discountValue: z.number().positive("قيمة الخصم يجب أن تكون موجبة"),
-  minOrderValue: z.number().min(0).default(0),
-  vendorId: z.string().optional().nullable(),
-});
+export const createPromoSchema = z
+  .object({
+    code: z
+      .string()
+      .trim()
+      .min(3, "الكود يجب أن يكون 3 أحرف على الأقل")
+      .max(24)
+      .transform((v) => v.toUpperCase().replace(/\s+/g, "")),
+    discountType: z.enum(["PERCENT", "FIXED"]),
+    discountValue: z.number().positive("قيمة الخصم يجب أن تكون موجبة"),
+    minOrderValue: z.number().min(0).default(0),
+    maxUses: z.number().int().min(1).max(100000).optional().nullable(),
+    vendorId: z.string().optional().nullable(),
+  })
+  .refine(
+    (d) => d.discountType !== "PERCENT" || d.discountValue <= 100,
+    { message: "نسبة الخصم لا يمكن أن تتجاوز 100%" }
+  );
 
 export const adminVendorUpdateSchema = z.object({
   status: z.enum(["PENDING", "APPROVED", "SUSPENDED"]).optional(),
@@ -212,4 +345,50 @@ export const adminCategoryCreateSchema = z.object({
     .min(2)
     .transform((s) => s.toLowerCase().replace(/\s+/g, "-")),
   parentId: z.string().optional().nullable(),
+});
+
+export const vendorOutfitCreateSchema = z.object({
+  title: z.string().trim().min(3, "اسم الطقم مطلوب (3 أحرف على الأقل)").max(160),
+  titleEn: optionalEnText(160),
+  description: optionalEnText(2000),
+  descriptionEn: optionalEnText(2000),
+  gender: productGenderSchema.optional(),
+  imageUrl: safeAssetUrl,
+  bundlePrice: z.number().positive("سعر الطقم يجب أن يكون أكبر من صفر").max(500000),
+  productIds: z
+    .array(z.string().min(1))
+    .min(2, "يجب اختيار قطعتين على الأقل للطقم")
+    .max(6, "الحد الأقصى للقطع في الطقم هو 6 قطع")
+    .refine((ids) => new Set(ids).size === ids.length, {
+      message: "لا يمكن تكرار نفس القطعة داخل الطقم",
+    }),
+  isActive: z.boolean().optional(),
+});
+
+export const vendorOutfitUpdateSchema = z.object({
+  title: z
+    .string()
+    .trim()
+    .min(3, "اسم الطقم مطلوب (3 أحرف على الأقل)")
+    .max(160)
+    .optional(),
+  titleEn: optionalEnText(160),
+  description: optionalEnText(2000),
+  descriptionEn: optionalEnText(2000),
+  gender: productGenderSchema.optional(),
+  imageUrl: safeAssetUrl.optional(),
+  bundlePrice: z
+    .number()
+    .positive("سعر الطقم يجب أن يكون أكبر من صفر")
+    .max(500000)
+    .optional(),
+  productIds: z
+    .array(z.string().min(1))
+    .min(2, "يجب اختيار قطعتين على الأقل للطقم")
+    .max(6, "الحد الأقصى للقطع في الطقم هو 6 قطع")
+    .refine((ids) => new Set(ids).size === ids.length, {
+      message: "لا يمكن تكرار نفس القطعة داخل الطقم",
+    })
+    .optional(),
+  isActive: z.boolean().optional(),
 });

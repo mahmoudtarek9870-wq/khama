@@ -1,24 +1,28 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getCurrentUser } from "@/lib/auth";
+import { requireRole } from "@/lib/auth";
+import { assertSameOrigin, parseJsonBody } from "@/lib/http";
 import { updateReturnStatusSchema } from "@/lib/validations";
 
 export async function PATCH(
   request: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
+  const csrfError = assertSameOrigin(request);
+  if (csrfError) return csrfError;
+
   try {
-    const user = await getCurrentUser();
-    if (!user || (user.role !== "VENDOR" && user.role !== "ADMIN")) {
-      return NextResponse.json(
-        { error: "غير مصرح لك بإدارة طلبات الاستبدال والاسترجاع" },
-        { status: 403 }
-      );
-    }
+    const auth = await requireRole(
+      ["VENDOR", "ADMIN"],
+      "غير مصرح لك بإدارة طلبات الاستبدال والاسترجاع"
+    );
+    if (!auth.user) return auth.errorResponse;
+    const user = auth.user;
 
     const { id } = await context.params;
-    const body = await request.json();
-    const parsed = updateReturnStatusSchema.safeParse(body);
+    const json = await parseJsonBody(request);
+    if (json.errorResponse) return json.errorResponse;
+    const parsed = updateReturnStatusSchema.safeParse(json.body);
     if (!parsed.success) {
       return NextResponse.json(
         { error: "حالة الطلب غير صالحة" },

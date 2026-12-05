@@ -1,14 +1,35 @@
 import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { hashPassword } from "@/lib/auth";
+import { getCurrentUser, hashPassword } from "@/lib/auth";
 import { buildBrandAssetUrl } from "@/lib/garment-svg";
 import { getDefaultCommissionRate } from "@/lib/constants";
+import { assertSameOrigin } from "@/lib/http";
+import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import { vendorApplySchema } from "@/lib/validations";
 
 export async function POST(request: NextRequest) {
+  const csrfError = assertSameOrigin(request);
+  if (csrfError) return csrfError;
+
   try {
-    const body = await request.json();
+    const applyLimit = checkRateLimit({
+      key: `vendor-apply:${getClientIp(request)}`,
+      limit: 10,
+      windowMs: 15 * 60 * 1000,
+      message: "تم تجاوز الحد المسموح لتقديم طلبات المتاجر مؤقتاً",
+    });
+    if (applyLimit.response) return applyLimit.response;
+
+    let body: unknown;
+    try {
+      body = await request.json();
+    } catch {
+      return NextResponse.json(
+        { error: "صيغة البيانات غير صالحة" },
+        { status: 400 }
+      );
+    }
     const parsed = vendorApplySchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
@@ -17,6 +38,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const currentUser = await getCurrentUser();
     const data = parsed.data;
     const rawSlug = data.storeName
       .toLowerCase()
@@ -31,6 +53,16 @@ export async function POST(request: NextRequest) {
 
     const existingUser = await prisma.user.findUnique({ where: { email } });
     if (existingUser) {
+      if (!currentUser || currentUser.id !== existingUser.id) {
+        return NextResponse.json(
+          {
+            error:
+              "هذا البريد الإلكتروني مسجل بالفعل — يرجى تسجيل الدخول به أولاً أو استخدام بريد آخر",
+          },
+          { status: 409 }
+        );
+      }
+
       const existingVendor = await prisma.vendor.findUnique({
         where: { userId: existingUser.id },
       });
@@ -50,12 +82,17 @@ export async function POST(request: NextRequest) {
             name: data.ownerName || data.storeName,
             email,
             phone: data.phone,
-            passwordHash: hashPassword("khama123"),
+            passwordHash: hashPassword(crypto.randomBytes(24).toString("hex")),
             role: "VENDOR",
+            mustSetPassword: true,
           },
         }));
 
-      if (existingUser && existingUser.role === "CUSTOMER") {
+      if (
+        existingUser &&
+        currentUser?.id === existingUser.id &&
+        existingUser.role === "CUSTOMER"
+      ) {
         await tx.user.update({
           where: { id: existingUser.id },
           data: { role: "VENDOR" },

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -48,15 +48,16 @@ interface NavStore {
 }
 
 export function Navbar() {
-  const { user, cartCount, wishlistIds, switchDemoRole } = useAuthCart();
+  const { user, demoSwitchEnabled, cartCount, wishlistIds, switchDemoRole } = useAuthCart();
   const { locale, setLocale, t, localize } = useLocale();
   const router = useRouter();
   const pathname = usePathname();
 
+  const headerRef = useRef<HTMLElement | null>(null);
   const [searchTerm, setSearchTerm] = useState("");
   const [menuOpen, setMenuOpen] = useState(false);
-  const [categoriesOpen, setCategoriesOpen] = useState(true);
-  const [storesOpen, setStoresOpen] = useState(true);
+  const [categoriesOpen, setCategoriesOpen] = useState(false);
+  const [storesOpen, setStoresOpen] = useState(false);
   const [vendorDropdownOpen, setVendorDropdownOpen] = useState(false);
 
   const [categories, setCategories] = useState<NavCategory[]>([]);
@@ -96,7 +97,7 @@ export function Navbar() {
     e.preventDefault();
     const trimmed = searchTerm.trim();
     router.push(trimmed ? `/shop?q=${encodeURIComponent(trimmed)}` : "/shop");
-    setMenuOpen(false);
+    closeMenu();
   };
 
   const handleSwitchCustomer = async () => {
@@ -129,15 +130,59 @@ export function Navbar() {
     }
   };
 
-  const closeMenu = () => setMenuOpen(false);
+  const closeMenu = () => {
+    setMenuOpen(false);
+    setCategoriesOpen(false);
+    setStoresOpen(false);
+  };
+
+  const toggleMenu = () => {
+    if (menuOpen) {
+      closeMenu();
+    } else {
+      setCategoriesOpen(false);
+      setStoresOpen(false);
+      setMenuOpen(true);
+    }
+  };
+
+  useEffect(() => {
+    if (!menuOpen && !vendorDropdownOpen) return;
+
+    const handlePointerDown = (e: PointerEvent) => {
+      if (
+        headerRef.current &&
+        e.target instanceof Node &&
+        !headerRef.current.contains(e.target)
+      ) {
+        closeMenu();
+        setVendorDropdownOpen(false);
+      }
+    };
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        closeMenu();
+        setVendorDropdownOpen(false);
+      }
+    };
+
+    document.addEventListener("pointerdown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [menuOpen, vendorDropdownOpen]);
 
   const activeVendorDisplay = user?.vendor
     ? localize(user.vendor.storeName, user.vendor.storeNameEn)
     : user?.name ?? "";
 
   return (
-    <header className="sticky top-0 z-40">
-      {/* Top Demo Role Switcher Bar */}
+    <header ref={headerRef} className="sticky top-0 z-40">
+      {/* Top Demo Role Switcher Bar (hidden cleanly in production) */}
+      {demoSwitchEnabled && (
       <div className="bg-[#141414] text-[#FAF8F5] border-b border-stone-800">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
           <div className="flex items-center gap-2 text-stone-300">
@@ -237,6 +282,7 @@ export function Navbar() {
           </div>
         </div>
       </div>
+      )}
 
       {/* Main Navigation Bar */}
       <div className="bg-[#FAF8F5]/95 backdrop-blur-md border-b border-[#E6E0D6]">
@@ -246,7 +292,8 @@ export function Navbar() {
             <button
               suppressHydrationWarning
               type="button"
-              onClick={() => setMenuOpen((o) => !o)}
+              onClick={toggleMenu}
+              aria-expanded={menuOpen}
               className="p-2 rounded-lg hover:bg-stone-200/70 transition cursor-pointer"
               aria-label={menuOpen ? t("closeMenuAria") : t("openMenuAria")}
             >
@@ -270,26 +317,32 @@ export function Navbar() {
               </span>
             </Link>
 
-            {(user?.role === "VENDOR" || user?.role === "ADMIN") && (
-              <nav className="hidden md:flex items-center gap-3 text-sm font-bold text-stone-700 ms-2">
-                {user?.role === "VENDOR" && (
-                  <Link
-                    href="/vendor"
-                    className="px-3 py-1 rounded-full bg-[#A45A45]/10 text-[#A45A45] hover:bg-[#A45A45]/20 text-xs transition"
-                  >
-                    {t("vendorDashboard")}
-                  </Link>
-                )}
-                {user?.role === "ADMIN" && (
-                  <Link
-                    href="/admin"
-                    className="px-3 py-1 rounded-full bg-emerald-900/10 text-emerald-900 hover:bg-emerald-900/20 text-xs transition"
-                  >
-                    {t("adminDashboard")}
-                  </Link>
-                )}
-              </nav>
-            )}
+            <nav className="hidden md:flex items-center gap-2 text-sm font-bold text-stone-700 ms-2">
+              <Link
+                href="/outfits"
+                onClick={closeMenu}
+                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white border border-[#E6E0D6] hover:border-[#A45A45] text-[#141414] hover:text-[#A45A45] text-xs font-extrabold transition"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-[#A45A45]" />
+                <span>{t("navOutfits")}</span>
+              </Link>
+              {user?.role === "VENDOR" && (
+                <Link
+                  href="/vendor"
+                  className="px-3 py-1 rounded-full bg-[#A45A45]/10 text-[#A45A45] hover:bg-[#A45A45]/20 text-xs transition"
+                >
+                  {t("vendorDashboard")}
+                </Link>
+              )}
+              {user?.role === "ADMIN" && (
+                <Link
+                  href="/admin"
+                  className="px-3 py-1 rounded-full bg-emerald-900/10 text-emerald-900 hover:bg-emerald-900/20 text-xs transition"
+                >
+                  {t("adminDashboard")}
+                </Link>
+              )}
+            </nav>
           </div>
 
           {/* Search, Language Toggle, Theme Toggle & Action Icons */}
@@ -415,12 +468,28 @@ export function Navbar() {
                 </button>
               </form>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
+                {/* Featured: Shop the Look / Outfits */}
+                <Link
+                  href="/outfits"
+                  onClick={closeMenu}
+                  className="rounded-2xl bg-[#A45A45]/10 border border-[#A45A45]/30 p-4 hover:border-[#A45A45] transition flex flex-col justify-between gap-2"
+                >
+                  <div className="flex items-center gap-2 text-sm font-extrabold text-[#141414]">
+                    <Sparkles className="w-4 h-4 text-[#A45A45]" />
+                    <span>{t("navOutfits")}</span>
+                  </div>
+                  <p className="text-xs text-stone-600">
+                    {t("drawerOutfitsDesc")}
+                  </p>
+                </Link>
+
                 {/* 1. Categories */}
                 <div className="rounded-2xl bg-[#FAF8F5] border border-[#E6E0D6] p-4 space-y-2.5">
                   <button
                     suppressHydrationWarning
                     type="button"
+                    aria-expanded={categoriesOpen}
                     onClick={() => setCategoriesOpen((v) => !v)}
                     className="w-full flex items-center justify-between text-sm font-extrabold text-[#141414] cursor-pointer"
                   >
@@ -471,6 +540,7 @@ export function Navbar() {
                   <button
                     suppressHydrationWarning
                     type="button"
+                    aria-expanded={storesOpen}
                     onClick={() => setStoresOpen((v) => !v)}
                     className="w-full flex items-center justify-between text-sm font-extrabold text-[#141414] cursor-pointer"
                   >

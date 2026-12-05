@@ -1,21 +1,25 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getCurrentUser } from "@/lib/auth";
+import { requireAdminSession } from "@/lib/auth";
+import { assertSameOrigin, parseJsonBody } from "@/lib/http";
 import { adminVerifyPaymentSchema } from "@/lib/validations";
+import { recordAuditLog } from "@/lib/audit";
 
 export async function PATCH(
   request: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
+  const csrfError = assertSameOrigin(request);
+  if (csrfError) return csrfError;
+
   try {
-    const user = await getCurrentUser();
-    if (!user || user.role !== "ADMIN") {
-      return NextResponse.json({ error: "غير مصرح" }, { status: 403 });
-    }
+    const auth = await requireAdminSession();
+    if (!auth.user) return auth.errorResponse;
 
     const { id } = await context.params;
-    const body = await request.json();
-    const parsed = adminVerifyPaymentSchema.safeParse(body);
+    const json = await parseJsonBody(request);
+    if (json.errorResponse) return json.errorResponse;
+    const parsed = adminVerifyPaymentSchema.safeParse(json.body);
     if (!parsed.success) {
       return NextResponse.json(
         { error: parsed.error.issues[0]?.message ?? "بيانات التحقق غير صالحة" },
@@ -55,6 +59,15 @@ export async function PATCH(
           paymentStatus: "FAILED",
         },
       });
+      await recordAuditLog({
+        actorId: auth.user.id,
+        actorRole: auth.user.role,
+        action: "ADMIN_PAYMENT_VERIFY",
+        targetType: "Order",
+        targetId: updated.id,
+        request,
+        metadata: { decision: "REJECT", orderNumber: updated.orderNumber },
+      });
       return NextResponse.json({ order: updated });
     }
 
@@ -65,6 +78,16 @@ export async function PATCH(
         paymentRejectionReason: null,
         paymentStatus: order.paymentScope === "FULL" ? "PAID" : "PENDING",
       },
+    });
+
+    await recordAuditLog({
+      actorId: auth.user.id,
+      actorRole: auth.user.role,
+      action: "ADMIN_PAYMENT_VERIFY",
+      targetType: "Order",
+      targetId: updated.id,
+      request,
+      metadata: { decision: "APPROVE", orderNumber: updated.orderNumber },
     });
 
     return NextResponse.json({ order: updated });

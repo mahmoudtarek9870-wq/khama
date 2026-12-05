@@ -6,6 +6,7 @@ import {
   ProductDetailClient,
   type ProductDetailData,
 } from "@/components/ProductDetailClient";
+import { normalizeProductGender } from "@/lib/gender";
 
 async function ProductLoader({
   params,
@@ -83,6 +84,7 @@ async function ProductLoader({
     title: product.title,
     titleEn: product.titleEn,
     slug: product.slug,
+    gender: normalizeProductGender(product.gender),
     description: product.description,
     descriptionEn: product.descriptionEn,
     basePrice: product.basePrice,

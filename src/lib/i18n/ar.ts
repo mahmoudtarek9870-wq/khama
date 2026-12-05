@@ -124,4 +124,18 @@ export const AR_DICTIONARY: TranslationDictionary = {
   sort_newest: "الأحدث انضماماً",
   sort_lowest_price: "الأقل سعراً",
   sort_most_stock: "الأكثر توفراً",
+
+  navOutfits: "الأطقم والإطلالات",
+  drawerOutfitsDesc:
+    "إطلالات كاملة منسقة من متاجرنا المصرية بخصم باقة فوري وإضافة للسلة بضغطة واحدة.",
+  shopTheLookHeading: "تسوّق الإطلالة كاملة",
+  shopTheLookSub:
+    "أطقم منسّقة جاهزة بخصم خاص عند شراء جميع القطع معاً",
+  viewAllOutfits: "عرض كل الأطقم",
+  outfitBadgeLabel: "طقم إطلالة",
+  outfitPiecesCount: "{count} قطع",
+  outfitSaveAmount: "توفير {amount}",
+  outfitSavePct: "وفر {pct}%",
+  outfitUnavailableBadge: "غير متاح حالياً",
+  outfitStoreLooksHeading: "إطلالات متجر {store}",
 };

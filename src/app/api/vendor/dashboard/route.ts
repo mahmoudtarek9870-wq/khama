@@ -1,21 +1,17 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getCurrentUser } from "@/lib/auth";
+import { requireVendorSession } from "@/lib/auth";
 import { roundMoney } from "@/lib/constants";
+import { formatOutfitDTO, OUTFIT_QUERY_INCLUDE } from "@/lib/outfits";
 import { TelegramService } from "@/lib/telegram";
 
 export async function GET() {
   try {
-    const user = await getCurrentUser();
-    if (!user || user.role !== "VENDOR" || !user.vendor) {
-      return NextResponse.json(
-        { error: "يرجى تسجيل الدخول بحساب تاجر أو التبديل من الشريط العلوي" },
-        { status: 403 }
-      );
-    }
+    const auth = await requireVendorSession();
+    if (!auth.user) return auth.errorResponse;
 
     const vendor = await prisma.vendor.findUnique({
-      where: { id: user.vendor.id },
+      where: { id: auth.vendor.id },
     });
 
     if (!vendor) {
@@ -26,7 +22,7 @@ export async function GET() {
       vendor.telegramLinkToken ??
       (await TelegramService.ensureVendorLinkToken(vendor.id));
 
-    const [vendorOrders, products, returns, promoCodes, categories] =
+    const [vendorOrders, products, returns, promoCodes, categories, outfits] =
       await Promise.all([
         prisma.vendorOrder.findMany({
           where: {
@@ -116,6 +112,11 @@ export async function GET() {
         prisma.category.findMany({
           orderBy: { name: "asc" },
         }),
+        prisma.outfit.findMany({
+          where: { vendorId: vendor.id },
+          orderBy: { createdAt: "desc" },
+          include: OUTFIT_QUERY_INCLUDE,
+        }),
       ]);
 
     const nonCancelledOrders = vendorOrders.filter(
@@ -147,6 +148,7 @@ export async function GET() {
       returns,
       promoCodes,
       categories,
+      outfits: outfits.map(formatOutfitDTO),
     });
   } catch {
     return NextResponse.json(

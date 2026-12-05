@@ -13,6 +13,13 @@ import {
 import type { ProductSize } from "@prisma/client";
 import type { ProductCardDTO } from "@/lib/catalog";
 import { PRODUCT_SIZES } from "@/lib/constants";
+import {
+  GENDER_PREFERENCES,
+  getGenderPreferenceLabel,
+  normalizeGenderPreference,
+  type GenderPreference,
+} from "@/lib/gender";
+import { useAuthCart } from "@/components/AuthCartProvider";
 import { ProductCard } from "@/components/ProductCard";
 import { useLocale } from "@/components/I18nProvider";
 import { VisitorAffinityTracker } from "@/lib/ranking/VisitorAffinityTracker";
@@ -24,21 +31,16 @@ interface CategoryOption {
   slug: string;
 }
 
-interface BrandOption {
-  id: string;
-  storeName: string;
-  storeNameEn?: string | null;
-  slug: string;
-}
-
 interface ShopCatalogClientProps {
   initialProducts: ProductCardDTO[];
   categories: CategoryOption[];
-  brands: BrandOption[];
+  initialGender?: GenderPreference;
+  hasExplicitUrlGender?: boolean;
 }
 
 interface FilterState {
   q: string;
+  gender: GenderPreference;
   categories: string[];
   brands: string[];
   sizes: string[];
@@ -49,9 +51,17 @@ interface FilterState {
 
 const SHOP_PAGE_SIZE = 6;
 
-function parseFiltersFromParams(sp: URLSearchParams): FilterState {
+function parseFiltersFromParams(
+  sp: URLSearchParams,
+  defaultGender: GenderPreference
+): FilterState {
+  const rawGender = sp.get("gender");
+  const gender = rawGender
+    ? normalizeGenderPreference(rawGender, defaultGender)
+    : defaultGender;
   return {
     q: sp.get("q") || "",
+    gender,
     categories: sp.get("category")?.split(",").filter(Boolean) || [],
     brands: sp.get("brand")?.split(",").filter(Boolean) || [],
     sizes: sp.get("size")?.split(",").filter(Boolean) || [],
@@ -64,6 +74,7 @@ function parseFiltersFromParams(sp: URLSearchParams): FilterState {
 function buildCanonicalQs(f: FilterState): string {
   const params = new URLSearchParams();
   if (f.q.trim()) params.set("q", f.q.trim());
+  if (f.gender && f.gender !== "ALL") params.set("gender", f.gender);
   if (f.categories.length) params.set("category", f.categories.join(","));
   if (f.brands.length) params.set("brand", f.brands.join(","));
   if (f.sizes.length) params.set("size", f.sizes.join(","));
@@ -76,10 +87,12 @@ function buildCanonicalQs(f: FilterState): string {
 export function ShopCatalogClient({
   initialProducts,
   categories,
-  brands,
+  initialGender = "ALL",
+  hasExplicitUrlGender = false,
 }: ShopCatalogClientProps) {
   const searchParams = useSearchParams();
   const urlSearchString = searchParams.toString();
+  const { authLoading, genderPreference, setGenderPreference } = useAuthCart();
   const { locale, localize } = useLocale();
   const isEn = locale === "en";
   const PrevIcon = isEn ? ChevronLeft : ChevronRight;
@@ -90,14 +103,28 @@ export function ShopCatalogClient({
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const [page, setPage] = useState(1);
 
+  useEffect(() => {
+    if (!mobileFiltersOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setMobileFiltersOpen(false);
+      }
+    };
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [mobileFiltersOpen]);
+
   const initialFilters = useMemo(
-    () => parseFiltersFromParams(new URLSearchParams(urlSearchString)),
+    () => parseFiltersFromParams(new URLSearchParams(urlSearchString), initialGender),
     // Run only once on mount; external changes are handled below via urlSearchString
     // eslint-disable-next-line react-hooks/exhaustive-deps
     []
   );
 
   const [q, setQ] = useState(initialFilters.q);
+  const [selectedGender, setSelectedGender] = useState<GenderPreference>(
+    initialFilters.gender
+  );
   const [selectedCats, setSelectedCats] = useState<string[]>(
     initialFilters.categories
   );
@@ -118,9 +145,24 @@ export function ShopCatalogClient({
 
   const lastSyncedQsRef = useRef<string>(initialQs);
   const lastFetchedQsRef = useRef<string>(initialQs);
+  const userToggledGenderRef = useRef(false);
 
   useEffect(() => {
-    const parsed = parseFiltersFromParams(new URLSearchParams(urlSearchString));
+    if (authLoading || hasExplicitUrlGender || userToggledGenderRef.current) {
+      return;
+    }
+    if (genderPreference !== selectedGender) {
+      Promise.resolve().then(() => {
+        setSelectedGender(genderPreference);
+      });
+    }
+  }, [authLoading, hasExplicitUrlGender, genderPreference, selectedGender]);
+
+  useEffect(() => {
+    const parsed = parseFiltersFromParams(
+      new URLSearchParams(urlSearchString),
+      selectedGender
+    );
     const incomingQs = buildCanonicalQs(parsed);
     if (incomingQs === lastSyncedQsRef.current) {
       return;
@@ -129,6 +171,7 @@ export function ShopCatalogClient({
     lastSyncedQsRef.current = incomingQs;
     Promise.resolve().then(() => {
       setQ(parsed.q);
+      setSelectedGender(parsed.gender);
       setSelectedCats(parsed.categories);
       setSelectedBrands(parsed.brands);
       setSelectedSizes(parsed.sizes);
@@ -137,12 +180,13 @@ export function ShopCatalogClient({
       setSort(parsed.sort);
       setPage(1);
     });
-  }, [urlSearchString]);
+  }, [urlSearchString, selectedGender]);
 
   const currentQs = useMemo(
     () =>
       buildCanonicalQs({
         q,
+        gender: selectedGender,
         categories: selectedCats,
         brands: selectedBrands,
         sizes: selectedSizes,
@@ -150,7 +194,16 @@ export function ShopCatalogClient({
         maxPrice,
         sort,
       }),
-    [q, selectedCats, selectedBrands, selectedSizes, minPrice, maxPrice, sort]
+    [
+      q,
+      selectedGender,
+      selectedCats,
+      selectedBrands,
+      selectedSizes,
+      minPrice,
+      maxPrice,
+      sort,
+    ]
   );
 
   useEffect(() => {
@@ -170,11 +223,16 @@ export function ShopCatalogClient({
 
       setLoading(true);
       try {
+        const serializedAffinity =
+          VisitorAffinityTracker.getSerializedHeaderValue();
         const res = await fetch(
           `/api/products${currentQs ? `?${currentQs}` : ""}`,
           {
             signal: controller.signal,
             cache: "no-store",
+            headers: serializedAffinity
+              ? { "x-mersal-affinity": serializedAffinity }
+              : undefined,
           }
         );
         if (res.ok) {
@@ -195,6 +253,13 @@ export function ShopCatalogClient({
     };
   }, [currentQs]);
 
+  const handleSelectGender = (nextGender: GenderPreference) => {
+    userToggledGenderRef.current = true;
+    setSelectedGender(nextGender);
+    setPage(1);
+    void setGenderPreference(nextGender);
+  };
+
   const toggleItem = (
     list: string[],
     setter: React.Dispatch<React.SetStateAction<string[]>>,
@@ -206,7 +271,9 @@ export function ShopCatalogClient({
   };
 
   const clearAllFilters = () => {
+    userToggledGenderRef.current = true;
     setQ("");
+    setSelectedGender("ALL");
     setSelectedCats([]);
     setSelectedBrands([]);
     setSelectedSizes([]);
@@ -214,9 +281,11 @@ export function ShopCatalogClient({
     setMaxPrice("");
     setSort("newest");
     setPage(1);
+    void setGenderPreference("ALL");
   };
 
   const activeFiltersCount =
+    (selectedGender !== "ALL" ? 1 : 0) +
     selectedCats.length +
     selectedBrands.length +
     selectedSizes.length +
@@ -296,34 +365,6 @@ export function ShopCatalogClient({
         </div>
       </div>
 
-      {/* Store Filter */}
-      <div className="space-y-2.5 pt-4 border-t border-[#E6E0D6]">
-        <h4 className="text-xs font-extrabold text-stone-500">
-          {isEn ? `Stores (${brands.length})` : `المتاجر (${brands.length})`}
-        </h4>
-        <div className="space-y-2 max-h-60 overflow-y-auto pe-1">
-          {brands.map((brand) => (
-            <label
-              key={brand.id}
-              className="flex items-center gap-2.5 text-sm cursor-pointer select-none"
-            >
-              <input
-                suppressHydrationWarning
-                type="checkbox"
-                checked={selectedBrands.includes(brand.slug)}
-                onChange={() =>
-                  toggleItem(selectedBrands, setSelectedBrands, brand.slug)
-                }
-                className="w-4 h-4 accent-[#141414] rounded cursor-pointer"
-              />
-              <span className="font-medium text-stone-800">
-                {localize(brand.storeName, brand.storeNameEn)}
-              </span>
-            </label>
-          ))}
-        </div>
-      </div>
-
       {/* Size Filter */}
       <div className="space-y-2.5 pt-4 border-t border-[#E6E0D6]">
         <h4 className="text-xs font-extrabold text-stone-500">
@@ -387,6 +428,35 @@ export function ShopCatalogClient({
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8">
+      {/* Gender Personalization Segmented Switcher */}
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+        <div
+          role="group"
+          aria-label={isEn ? "Gender preference" : "تصفية حسب الفئة"}
+          className="inline-flex items-center gap-1 rounded-full bg-[#FAF8F5] border border-[#E6E0D6] p-1"
+        >
+          {GENDER_PREFERENCES.map((pref) => {
+            const active = selectedGender === pref;
+            return (
+              <button
+                key={pref}
+                suppressHydrationWarning
+                type="button"
+                aria-pressed={active}
+                onClick={() => handleSelectGender(pref)}
+                className={`px-4 py-1.5 rounded-full text-xs font-bold transition cursor-pointer ${
+                  active
+                    ? "bg-[#141414] text-white shadow-sm"
+                    : "text-stone-600 hover:text-[#141414]"
+                }`}
+              >
+                {getGenderPreferenceLabel(pref, locale)}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
       {/* Header & Search + Sort Bar */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-6 border-b border-[#E6E0D6]">
         <div>
@@ -463,8 +533,17 @@ export function ShopCatalogClient({
 
         {/* Mobile Drawer */}
         {mobileFiltersOpen && (
-          <div className="fixed inset-0 z-50 lg:hidden bg-black/50 flex justify-end">
-            <div className="bg-[#FAF8F5] w-full max-w-xs h-full overflow-y-auto p-5 space-y-4">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={isEn ? "Filter Products" : "تصفية المنتجات"}
+            onClick={() => setMobileFiltersOpen(false)}
+            className="fixed inset-0 z-50 lg:hidden bg-black/50 flex justify-end cursor-pointer"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="bg-[#FAF8F5] w-full max-w-xs h-full overflow-y-auto p-5 space-y-4 cursor-default"
+            >
               <div className="flex items-center justify-between">
                 <span className="font-extrabold text-base">
                   {isEn ? "Filter Products" : "تصفية المنتجات"}
@@ -473,7 +552,8 @@ export function ShopCatalogClient({
                   suppressHydrationWarning
                   type="button"
                   onClick={() => setMobileFiltersOpen(false)}
-                  className="p-2 rounded-lg bg-white border border-stone-200"
+                  aria-label={isEn ? "Close filters" : "إغلاق الفلاتر"}
+                  className="p-2 rounded-lg bg-white border border-stone-200 cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -483,7 +563,7 @@ export function ShopCatalogClient({
                 suppressHydrationWarning
                 type="button"
                 onClick={() => setMobileFiltersOpen(false)}
-                className="w-full py-3 rounded-full bg-[#141414] text-white font-bold text-sm"
+                className="w-full py-3 rounded-full bg-[#141414] text-white font-bold text-sm cursor-pointer"
               >
                 {isEn
                   ? `Show Results (${products.length})`

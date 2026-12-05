@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getCurrentUser } from "@/lib/auth";
+import { requireAdminSession } from "@/lib/auth";
+import { assertSameOrigin, parseJsonBody, SafeDomainError } from "@/lib/http";
 import { adminSubOrderUpdateSchema } from "@/lib/validations";
+import { recordAuditLog } from "@/lib/audit";
 import {
   postDeliveryLedgerEntry,
   restoreSubOrderStock,
@@ -13,15 +15,17 @@ export async function PATCH(
   request: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
+  const csrfError = assertSameOrigin(request);
+  if (csrfError) return csrfError;
+
   try {
-    const user = await getCurrentUser();
-    if (!user || user.role !== "ADMIN") {
-      return NextResponse.json({ error: "غير مصرح" }, { status: 403 });
-    }
+    const auth = await requireAdminSession();
+    if (!auth.user) return auth.errorResponse;
 
     const { id } = await context.params;
-    const body = await request.json();
-    const parsed = adminSubOrderUpdateSchema.safeParse(body);
+    const json = await parseJsonBody(request);
+    if (json.errorResponse) return json.errorResponse;
+    const parsed = adminSubOrderUpdateSchema.safeParse(json.body);
     if (!parsed.success) {
       return NextResponse.json(
         { error: parsed.error.issues[0]?.message ?? "بيانات الشحنة غير صالحة" },
@@ -37,15 +41,16 @@ export async function PATCH(
         include: { order: true, vendor: true },
       });
       if (!existing) {
-        throw new Error("الشحنة غير موجودة");
+        throw new SafeDomainError("الشحنة غير موجودة", 404);
       }
 
       if (
         existing.status === "PENDING_CONFIRMATION" &&
         input.status !== "CANCELLED"
       ) {
-        throw new Error(
-          "لا يمكن شحن أو معالجة طلب بانتظار التأكيد — قم بتأكيد الطلب الأم أولاً"
+        throw new SafeDomainError(
+          "لا يمكن شحن أو معالجة طلب بانتظار التأكيد — قم بتأكيد الطلب الأم أولاً",
+          400
         );
       }
 
@@ -60,10 +65,13 @@ export async function PATCH(
 
       if (input.status === "SHIPPED") {
         if (!nextCourier) {
-          throw new Error("يرجى تحديد شركة الشحن قبل تحويل الحالة إلى تم الشحن");
+          throw new SafeDomainError(
+            "يرجى تحديد شركة الشحن قبل تحويل الحالة إلى تم الشحن",
+            400
+          );
         }
         if (!nextTracking) {
-          throw new Error("يرجى إدخال رقم بوليصة الشحن (AWB)");
+          throw new SafeDomainError("يرجى إدخال رقم بوليصة الشحن (AWB)", 400);
         }
       }
 
@@ -146,10 +154,27 @@ export async function PATCH(
       return { vendorOrder: updated, ledgerEntry };
     });
 
+    await recordAuditLog({
+      actorId: auth.user.id,
+      actorRole: auth.user.role,
+      action: "ADMIN_SUBORDER_UPDATE",
+      targetType: "VendorOrder",
+      targetId: result.vendorOrder.id,
+      request,
+      metadata: {
+        status: result.vendorOrder.status,
+        trackingNumber: result.vendorOrder.trackingNumber,
+      },
+    });
+
     return NextResponse.json(result);
   } catch (err) {
-    const msg =
-      err instanceof Error ? err.message : "تعذر تحديث حالة الشحنة";
-    return NextResponse.json({ error: msg }, { status: 400 });
+    if (err instanceof SafeDomainError) {
+      return NextResponse.json({ error: err.message }, { status: err.status });
+    }
+    return NextResponse.json(
+      { error: "تعذر تحديث حالة الشحنة" },
+      { status: 500 }
+    );
   }
 }

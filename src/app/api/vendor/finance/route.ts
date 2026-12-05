@@ -1,16 +1,14 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getCurrentUser } from "@/lib/auth";
+import { requireVendorSession } from "@/lib/auth";
 import { roundMoney } from "@/lib/constants";
 
 export async function GET() {
   try {
-    const user = await getCurrentUser();
-    if (!user || user.role !== "VENDOR" || !user.vendor) {
-      return NextResponse.json({ error: "غير مصرح" }, { status: 403 });
-    }
+    const auth = await requireVendorSession();
+    if (!auth.user) return auth.errorResponse;
 
-    const vendor = user.vendor;
+    const vendor = auth.vendor;
 
     const [ledgerEntries, payouts] = await Promise.all([
       prisma.vendorLedgerEntry.findMany({

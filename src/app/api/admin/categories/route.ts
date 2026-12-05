@@ -1,17 +1,21 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getCurrentUser } from "@/lib/auth";
+import { requireAdminSession } from "@/lib/auth";
+import { assertSameOrigin, parseJsonBody } from "@/lib/http";
 import { adminCategoryCreateSchema } from "@/lib/validations";
+import { recordAuditLog } from "@/lib/audit";
 
 export async function POST(request: NextRequest) {
-  try {
-    const user = await getCurrentUser();
-    if (!user || user.role !== "ADMIN") {
-      return NextResponse.json({ error: "غير مصرح" }, { status: 403 });
-    }
+  const csrfError = assertSameOrigin(request);
+  if (csrfError) return csrfError;
 
-    const body = await request.json();
-    const parsed = adminCategoryCreateSchema.safeParse(body);
+  try {
+    const auth = await requireAdminSession();
+    if (!auth.user) return auth.errorResponse;
+
+    const json = await parseJsonBody(request);
+    if (json.errorResponse) return json.errorResponse;
+    const parsed = adminCategoryCreateSchema.safeParse(json.body);
     if (!parsed.success) {
       return NextResponse.json(
         { error: parsed.error.issues[0]?.message ?? "بيانات القسم غير صالحة" },
@@ -41,6 +45,16 @@ export async function POST(request: NextRequest) {
       },
     });
 
+    await recordAuditLog({
+      actorId: auth.user.id,
+      actorRole: auth.user.role,
+      action: "ADMIN_CATEGORY_CREATE",
+      targetType: "Category",
+      targetId: category.id,
+      request,
+      metadata: { name: category.name, slug: category.slug },
+    });
+
     return NextResponse.json({ category }, { status: 201 });
   } catch {
     return NextResponse.json(
@@ -51,11 +65,12 @@ export async function POST(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
+  const csrfError = assertSameOrigin(request);
+  if (csrfError) return csrfError;
+
   try {
-    const user = await getCurrentUser();
-    if (!user || user.role !== "ADMIN") {
-      return NextResponse.json({ error: "غير مصرح" }, { status: 403 });
-    }
+    const auth = await requireAdminSession();
+    if (!auth.user) return auth.errorResponse;
 
     const { searchParams } = new URL(request.url);
     const id = searchParams.get("id");
@@ -74,6 +89,14 @@ export async function DELETE(request: NextRequest) {
     }
 
     await prisma.category.delete({ where: { id } });
+    await recordAuditLog({
+      actorId: auth.user.id,
+      actorRole: auth.user.role,
+      action: "ADMIN_CATEGORY_DELETE",
+      targetType: "Category",
+      targetId: id,
+      request,
+    });
     return NextResponse.json({ ok: true });
   } catch {
     return NextResponse.json(

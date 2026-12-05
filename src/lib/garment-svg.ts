@@ -28,7 +28,7 @@ export function buildGarmentImageUrl(params: {
 }
 
 export function buildBrandAssetUrl(params: {
-  kind: "logo" | "cover";
+  kind: "logo" | "cover" | "lookbook";
   name: string;
   subtitle?: string;
   bg?: string;
@@ -66,11 +66,27 @@ function isLightColor(hex: string): boolean {
 
 function escapeXml(str: string): string {
   return str
+    .replace(/[\u0000-\u001F\u007F]/g, "")
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
 }
+
+const ALLOWED_GARMENT_TYPES = new Set<string>([
+  "hoodie",
+  "tee",
+  "cargo",
+  "crewneck",
+  "abaya",
+  "dress",
+  "shirt",
+  "jeans",
+  "jacket",
+  "blazer",
+  "sweatpants",
+]);
 
 export function renderGarmentSvg(options: {
   type: string;
@@ -79,6 +95,9 @@ export function renderGarmentSvg(options: {
   badge?: string;
   view?: string;
 }): string {
+  const safeType = ALLOWED_GARMENT_TYPES.has(options.type)
+    ? options.type
+    : "shirt";
   const rawColor = /^#[0-9a-fA-F]{6}$/.test(options.color)
     ? options.color
     : "#18181B";
@@ -94,7 +113,7 @@ export function renderGarmentSvg(options: {
 
   let garmentPath = "";
 
-  switch (options.type) {
+  switch (safeType) {
     case "hoodie":
       garmentPath = `
         <g transform="translate(0, 12)">
@@ -301,18 +320,26 @@ export function renderBrandSvg(options: {
   bg?: string;
   fg?: string;
 }): string {
+  const safeKind =
+    options.kind === "logo" ||
+    options.kind === "lookbook" ||
+    options.kind === "cover"
+      ? options.kind
+      : "logo";
   const bg = /^#[0-9a-fA-F]{6}$/.test(options.bg || "")
     ? (options.bg as string)
     : "#141414";
   const fg = /^#[0-9a-fA-F]{6}$/.test(options.fg || "")
     ? (options.fg as string)
     : "#FAF8F5";
-  const name = escapeXml((options.name || "KHAMA").slice(0, 28));
-  const subtitle = escapeXml((options.subtitle || "EGYPTIAN LABEL").slice(0, 40));
+  const rawName = (options.name || "KHAMA").slice(0, 60);
+  const rawSub = (options.subtitle || "EGYPTIAN LABEL").slice(0, 80);
+  const name = escapeXml(rawName.slice(0, 28));
+  const subtitle = escapeXml(rawSub.slice(0, 40));
 
-  if (options.kind === "logo") {
+  if (safeKind === "logo") {
     const initials = escapeXml(
-      options.name
+      rawName
         .split(/\s+/)
         .map((w) => w[0])
         .join("")
@@ -324,6 +351,39 @@ export function renderBrandSvg(options: {
       <rect x="14" y="14" width="172" height="172" rx="26" fill="none" stroke="${fg}" stroke-opacity="0.2" stroke-width="2"/>
       <text x="100" y="102" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="44" font-weight="800" fill="${fg}">${initials}</text>
       <text x="100" y="146" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="14" font-weight="600" letter-spacing="1.5" fill="${fg}" fill-opacity="0.82">${name}</text>
+    </svg>`;
+  }
+
+  if (safeKind === "lookbook") {
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 620" width="480" height="620">
+      <defs>
+        <linearGradient id="lbBg" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="#F5F0E8"/>
+          <stop offset="100%" stop-color="#E7DFD3"/>
+        </linearGradient>
+        <linearGradient id="coatGrad" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="${adjustHex(bg, 18)}"/>
+          <stop offset="100%" stop-color="${bg}"/>
+        </linearGradient>
+      </defs>
+      <rect width="480" height="620" fill="url(#lbBg)"/>
+      <circle cx="240" cy="240" r="195" fill="#FFFFFF" fill-opacity="0.55"/>
+      <!-- Editorial Stylized Silhouette: Head + Layered Top + Trouser/Skirt -->
+      <circle cx="240" cy="112" r="24" fill="#D5C2B2"/>
+      <path d="M222 142 C222 134 258 134 258 142 L262 158 L218 158 Z" fill="#D5C2B2"/>
+      <!-- Inner Tee / Shirt Layer -->
+      <path d="M204 156 L276 156 L284 295 L196 295 Z" fill="#FAF8F5" stroke="#D6CEC2" stroke-width="2"/>
+      <!-- Outer Jacket / Hoodie / Kimono Layer -->
+      <path d="M168 170 L208 152 L226 176 L226 322 L156 318 L142 260 Z" fill="url(#coatGrad)"/>
+      <path d="M312 170 L272 152 L254 176 L254 322 L324 318 L338 260 Z" fill="url(#coatGrad)"/>
+      <!-- Trousers / Skirt Silhouette -->
+      <path d="M192 316 L288 316 L302 522 L252 522 L240 398 L228 522 L178 522 Z" fill="${adjustHex(bg, 30)}" stroke="#141414" stroke-opacity="0.16" stroke-width="2"/>
+      <!-- Editorial Badges -->
+      <rect x="24" y="24" width="132" height="28" rx="14" fill="#141414"/>
+      <text x="90" y="42" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="11" font-weight="800" letter-spacing="1.4" fill="#FAF8F5">SHOP THE LOOK</text>
+      <line x1="28" y1="554" x2="452" y2="554" stroke="#141414" stroke-opacity="0.14"/>
+      <text x="28" y="582" font-family="system-ui, -apple-system, sans-serif" font-size="15" font-weight="800" letter-spacing="1.5" fill="#141414">${name}</text>
+      <text x="452" y="582" text-anchor="end" font-family="system-ui, -apple-system, sans-serif" font-size="11" font-weight="700" fill="#A45A45">${subtitle}</text>
     </svg>`;
   }
 

@@ -1,11 +1,42 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { setSessionCookie } from "@/lib/auth";
+import { isDemoSwitchEnabled, setSessionCookie } from "@/lib/auth";
+import { assertSameOrigin } from "@/lib/http";
 import { demoSwitchSchema } from "@/lib/validations";
 
+const DEMO_VENDOR_SELECT = {
+  id: true,
+  storeName: true,
+  storeNameEn: true,
+  slug: true,
+  status: true,
+  isVerified: true,
+  commissionRate: true,
+  freeShippingThreshold: true,
+} as const;
+
 export async function POST(request: NextRequest) {
+  const csrfError = assertSameOrigin(request);
+  if (csrfError) return csrfError;
+
   try {
-    const body = await request.json();
+    if (!isDemoSwitchEnabled()) {
+      return NextResponse.json(
+        { error: "مبدّل الحسابات التجريبية معطّل في بيئة الإنتاج" },
+        { status: 403 }
+      );
+    }
+
+    let body: unknown;
+    try {
+      body = await request.json();
+    } catch {
+      return NextResponse.json(
+        { error: "صيغة الطلب غير صالحة" },
+        { status: 400 }
+      );
+    }
+
     const parsed = demoSwitchSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
@@ -15,50 +46,66 @@ export async function POST(request: NextRequest) {
     }
 
     const { role, vendorSlug } = parsed.data;
+    const userSelect = {
+      id: true,
+      name: true,
+      email: true,
+      phone: true,
+      role: true,
+      shoppingPreference: true,
+      isActive: true,
+      tokenVersion: true,
+      vendor: { select: DEMO_VENDOR_SELECT },
+    } as const;
+
     let user = null;
 
     if (role === "CUSTOMER") {
       user =
         (await prisma.user.findUnique({
           where: { email: "customer@khama.eg" },
-          include: { vendor: true },
+          select: userSelect,
         })) ??
         (await prisma.user.findFirst({
           where: { role: "CUSTOMER" },
-          include: { vendor: true },
+          select: userSelect,
         }));
     } else if (role === "ADMIN") {
       user =
         (await prisma.user.findUnique({
           where: { email: "admin@khama.eg" },
-          include: { vendor: true },
+          select: userSelect,
         })) ??
         (await prisma.user.findFirst({
           where: { role: "ADMIN" },
-          include: { vendor: true },
+          select: userSelect,
         }));
     } else if (role === "VENDOR") {
       const targetSlug = vendorSlug || "cairo-street";
       const vendor =
         (await prisma.vendor.findUnique({
           where: { slug: targetSlug },
-          include: { user: { include: { vendor: true } } },
+          select: {
+            user: { select: userSelect },
+          },
         })) ??
         (await prisma.vendor.findFirst({
           where: { status: "APPROVED" },
-          include: { user: { include: { vendor: true } } },
+          select: {
+            user: { select: userSelect },
+          },
         }));
       user = vendor?.user ?? null;
     }
 
-    if (!user) {
+    if (!user || !user.isActive) {
       return NextResponse.json(
         { error: "لم يتم العثور على الحساب التجريبي المطلوب" },
         { status: 404 }
       );
     }
 
-    await setSessionCookie(user.id);
+    await setSessionCookie(user.id, user.tokenVersion);
 
     return NextResponse.json({
       user: {
@@ -67,17 +114,7 @@ export async function POST(request: NextRequest) {
         email: user.email,
         phone: user.phone,
         role: user.role,
-        vendor: user.vendor
-          ? {
-              id: user.vendor.id,
-              storeName: user.vendor.storeName,
-              slug: user.vendor.slug,
-              status: user.vendor.status,
-              isVerified: user.vendor.isVerified,
-              commissionRate: user.vendor.commissionRate,
-              freeShippingThreshold: user.vendor.freeShippingThreshold,
-            }
-          : null,
+        vendor: user.vendor,
       },
     });
   } catch {

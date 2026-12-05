@@ -7,7 +7,10 @@ import {
   Check,
   DollarSign,
   FolderTree,
+  History,
+  Mail,
   Percent,
+  RefreshCw,
   ShieldCheck,
   ShoppingBag,
   Store,
@@ -17,6 +20,7 @@ import {
 } from "lucide-react";
 import type { DiscountType, VendorStatus } from "@prisma/client";
 import { AdminOrdersPanel } from "@/components/AdminOrdersPanel";
+import { AdminTwoFactorPanel } from "@/components/AdminTwoFactorPanel";
 import { useAuthCart } from "@/components/AuthCartProvider";
 import { useLocale } from "@/components/I18nProvider";
 import {
@@ -40,7 +44,7 @@ interface AdminVendorRow {
   status: VendorStatus;
   isVerified: boolean;
   logoUrl: string;
-  user: { name: string; email: string; phone: string };
+  user: { name: string; email: string; phone: string; mustSetPassword?: boolean };
   _count: { products: number; vendorOrders: number };
 }
 
@@ -65,8 +69,23 @@ interface AdminPromoRow {
   discountType: DiscountType;
   discountValue: number;
   minOrderValue: number;
+  maxUses?: number | null;
+  usedCount?: number;
   isActive: boolean;
   vendor: { id: string; storeName: string; storeNameEn?: string | null } | null;
+}
+
+interface AuditLogRow {
+  id: string;
+  actorId: string | null;
+  actorRole: string | null;
+  action: string;
+  targetType: string;
+  targetId: string | null;
+  ipAddress: string | null;
+  userAgent: string | null;
+  metadataJson: string | null;
+  createdAt: string;
 }
 
 interface AdminCategoryRow {
@@ -98,9 +117,16 @@ export default function AdminDashboardPage() {
 
   const [data, setData] = useState<AdminDashboardPayload | null>(null);
   const [loading, setLoading] = useState(true);
+  const [requires2faSetup, setRequires2faSetup] = useState(false);
   const [activeTab, setActiveTab] = useState<
-    "orders" | "brands" | "payouts" | "platform"
+    "orders" | "brands" | "payouts" | "platform" | "audit"
   >("orders");
+
+  const [auditLogs, setAuditLogs] = useState<AuditLogRow[]>([]);
+  const [auditTotal, setAuditTotal] = useState(0);
+  const [auditPage, setAuditPage] = useState(1);
+  const [auditActionFilter, setAuditActionFilter] = useState("");
+  const [auditLoading, setAuditLoading] = useState(false);
 
   const [commissionDrafts, setCommissionDrafts] = useState<
     Record<string, number>
@@ -113,6 +139,7 @@ export default function AdminDashboardPage() {
   const [promoType, setPromoType] = useState<DiscountType>("PERCENT");
   const [promoValue, setPromoValue] = useState("10");
   const [promoMin, setPromoMin] = useState("500");
+  const [promoMaxUses, setPromoMaxUses] = useState("");
   const [promoVendorId, setPromoVendorId] = useState("");
 
   const [catName, setCatName] = useState("");
@@ -131,6 +158,7 @@ export default function AdminDashboardPage() {
       const res = await fetch("/api/admin/dashboard", { cache: "no-store" });
       if (res.ok) {
         const json = (await res.json()) as AdminDashboardPayload;
+        setRequires2faSetup(false);
         setData(json);
         const cd: Record<string, number> = {};
         const td: Record<string, { chatId: string; enabled: boolean }> = {};
@@ -143,11 +171,47 @@ export default function AdminDashboardPage() {
         }
         setCommissionDrafts(cd);
         setTelegramDrafts(td);
+      } else if (res.status === 403) {
+        const errJson = (await res.json().catch(() => ({}))) as {
+          code?: string;
+        };
+        if (errJson.code === "ADMIN_2FA_SETUP_REQUIRED") {
+          setRequires2faSetup(true);
+        }
       }
     } finally {
       setLoading(false);
     }
   }, [user]);
+
+  const loadAuditLogs = useCallback(
+    async (pageNum = auditPage, actionFilter = auditActionFilter) => {
+      await Promise.resolve();
+      if (!user || user.role !== "ADMIN") return;
+      setAuditLoading(true);
+      try {
+        const params = new URLSearchParams({
+          page: String(pageNum),
+          limit: "25",
+        });
+        if (actionFilter) params.set("action", actionFilter);
+        const res = await fetch(`/api/admin/audit-logs?${params.toString()}`, {
+          cache: "no-store",
+        });
+        if (res.ok) {
+          const json = (await res.json()) as {
+            logs: AuditLogRow[];
+            total: number;
+          };
+          setAuditLogs(json.logs ?? []);
+          setAuditTotal(json.total ?? 0);
+        }
+      } finally {
+        setAuditLoading(false);
+      }
+    },
+    [user, auditPage, auditActionFilter]
+  );
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -155,6 +219,37 @@ export default function AdminDashboardPage() {
     }, 0);
     return () => clearTimeout(timer);
   }, [loadDashboard]);
+
+  useEffect(() => {
+    if (activeTab !== "audit") return;
+    const timer = setTimeout(() => {
+      void loadAuditLogs(auditPage, auditActionFilter);
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [activeTab, auditPage, auditActionFilter, loadAuditLogs]);
+
+  const handleResendActivation = async (vendorId: string) => {
+    const res = await fetch(`/api/admin/vendors/${vendorId}/resend-activation`, {
+      method: "POST",
+    });
+    const json = await res.json();
+    if (!res.ok) {
+      showToast(
+        json.error ||
+          (isEn
+            ? "Could not resend activation link"
+            : "تعذر إرسال رابط التفعيل"),
+        "error"
+      );
+      return;
+    }
+    showToast(
+      isEn
+        ? "Activation link sent to vendor email"
+        : "تم إرسال رابط التفعيل لبريد التاجر بنجاح"
+    );
+    await loadDashboard();
+  };
 
   const handleUpdateVendor = async (
     vendorId: string,
@@ -195,6 +290,7 @@ export default function AdminDashboardPage() {
         discountType: promoType,
         discountValue: Number(promoValue),
         minOrderValue: Number(promoMin) || 0,
+        maxUses: promoMaxUses.trim() ? Number(promoMaxUses) : null,
         vendorId: promoVendorId || null,
       }),
     });
@@ -207,6 +303,7 @@ export default function AdminDashboardPage() {
       return;
     }
     setPromoCode("");
+    setPromoMaxUses("");
     showToast(
       isEn
         ? `Promo code ${json.promo.code} created`
@@ -293,6 +390,14 @@ export default function AdminDashboardPage() {
               : "التبديل إلى حساب الإدارة العليا"}
           </button>
         </div>
+      </div>
+    );
+  }
+
+  if (requires2faSetup) {
+    return (
+      <div className="max-w-3xl mx-auto px-4 sm:px-6 py-12 space-y-6">
+        <AdminTwoFactorPanel onChanged={loadDashboard} />
       </div>
     );
   }
@@ -422,6 +527,11 @@ export default function AdminDashboardPage() {
               ? "Promo Codes & Categories"
               : "أكواد الخصم والأقسام",
             icon: FolderTree,
+          },
+          {
+            key: "audit" as const,
+            label: isEn ? "Security Audit Log" : "سجل التدقيق الأمني",
+            icon: History,
           },
         ].map((tab) => {
           const Icon = tab.icon;
@@ -642,6 +752,26 @@ export default function AdminDashboardPage() {
                     </button>
                   )}
 
+                  {v.status === "APPROVED" && v.user.mustSetPassword && (
+                    <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-900">
+                      {isEn ? "Pending Activation" : "بانتظار تعيين كلمة المرور"}
+                    </span>
+                  )}
+
+                  {v.status === "APPROVED" && v.user.mustSetPassword && (
+                    <button
+                      suppressHydrationWarning
+                      type="button"
+                      onClick={() => void handleResendActivation(v.id)}
+                      className="px-4 py-2 rounded-full border border-amber-300 bg-amber-50 text-amber-900 text-xs font-extrabold hover:bg-amber-100 inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Mail className="w-3.5 h-3.5" />
+                      <span>
+                        {isEn ? "Resend Activation" : "إرسال رابط التفعيل"}
+                      </span>
+                    </button>
+                  )}
+
                   {v.status === "APPROVED" && (
                     <Link
                       href={`/brand/${v.slug}`}
@@ -784,7 +914,7 @@ export default function AdminDashboardPage() {
                     {isEn ? "Fixed Amount (EGP)" : "مبلغ ثابت (ج.م)"}
                   </option>
                 </select>
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-3 gap-2">
                   <input
                     suppressHydrationWarning
                     type="number"
@@ -802,6 +932,15 @@ export default function AdminDashboardPage() {
                     value={promoMin}
                     onChange={(e) => setPromoMin(e.target.value)}
                     placeholder={isEn ? "Min Order" : "حد أدنى"}
+                    className="rounded-xl border border-[#E6E0D6] bg-[#FAF8F5] px-2.5 py-2.5 text-xs"
+                  />
+                  <input
+                    suppressHydrationWarning
+                    type="number"
+                    min={1}
+                    value={promoMaxUses}
+                    onChange={(e) => setPromoMaxUses(e.target.value)}
+                    placeholder={isEn ? "Max Uses" : "حد الاستخدام"}
                     className="rounded-xl border border-[#E6E0D6] bg-[#FAF8F5] px-2.5 py-2.5 text-xs"
                   />
                 </div>
@@ -835,6 +974,10 @@ export default function AdminDashboardPage() {
                         : isEn
                         ? "All Platform"
                         : "كل المنصة"}
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full bg-white border border-stone-200 text-[10px] font-mono text-stone-600">
+                      {isEn ? "Uses:" : "الاستخدام:"} {pc.usedCount ?? 0} /{" "}
+                      {pc.maxUses ?? "∞"}
                     </span>
                   </div>
                   <button
@@ -964,6 +1107,192 @@ export default function AdminDashboardPage() {
                 </div>
               ))}
             </div>
+          </div>
+        </div>
+      )}
+
+      {activeTab === "audit" && (
+        <div className="space-y-6">
+          <AdminTwoFactorPanel onChanged={loadDashboard} />
+          <div className="bg-white rounded-3xl border border-[#E6E0D6] p-6 space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="font-extrabold text-base flex items-center gap-2">
+                <History className="w-4 h-4 text-[#A45A45]" />
+                <span>
+                  {isEn ? "Security Audit Log" : "سجل التدقيق الأمني"}
+                </span>
+              </h2>
+              <p className="text-xs text-stone-500 mt-0.5">
+                {isEn
+                  ? `Immutable append-only administrative and security event log (${auditTotal} records)`
+                  : `سجل ثابت غير قابل للتعديل للأحداث الإدارية والأمنية الحساسة (${auditTotal} سجل)`}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                suppressHydrationWarning
+                value={auditActionFilter}
+                onChange={(e) => {
+                  setAuditPage(1);
+                  setAuditActionFilter(e.target.value);
+                }}
+                className="rounded-xl border border-[#E6E0D6] bg-[#FAF8F5] px-3 py-2 text-xs font-bold"
+              >
+                <option value="">
+                  {isEn ? "All Security Actions" : "كل العمليات"}
+                </option>
+                <option value="AUTH_ADMIN_LOGIN_FAILED">
+                  AUTH_ADMIN_LOGIN_FAILED
+                </option>
+                <option value="AUTH_CHANGE_PASSWORD">
+                  AUTH_CHANGE_PASSWORD
+                </option>
+                <option value="AUTH_LOGOUT_ALL">AUTH_LOGOUT_ALL</option>
+                <option value="ADMIN_VENDOR_UPDATE">ADMIN_VENDOR_UPDATE</option>
+                <option value="ADMIN_VENDOR_ACTIVATION_SENT">
+                  ADMIN_VENDOR_ACTIVATION_SENT
+                </option>
+                <option value="ADMIN_VENDOR_ACTIVATION_RESENT">
+                  ADMIN_VENDOR_ACTIVATION_RESENT
+                </option>
+                <option value="AUTH_VENDOR_ACTIVATED">
+                  AUTH_VENDOR_ACTIVATED
+                </option>
+                <option value="AUTH_PASSWORD_RESET_COMPLETED">
+                  AUTH_PASSWORD_RESET_COMPLETED
+                </option>
+                <option value="ADMIN_2FA_ENABLED">ADMIN_2FA_ENABLED</option>
+                <option value="ADMIN_2FA_DISABLED">ADMIN_2FA_DISABLED</option>
+                <option value="AUTH_ADMIN_2FA_FAILED">
+                  AUTH_ADMIN_2FA_FAILED
+                </option>
+                <option value="ADMIN_FINANCE_SETTLE">
+                  ADMIN_FINANCE_SETTLE
+                </option>
+                <option value="ADMIN_ORDER_CONFIRM">ADMIN_ORDER_CONFIRM</option>
+                <option value="ADMIN_PAYMENT_VERIFY">
+                  ADMIN_PAYMENT_VERIFY
+                </option>
+                <option value="ADMIN_SUBORDER_UPDATE">
+                  ADMIN_SUBORDER_UPDATE
+                </option>
+                <option value="ADMIN_PROMO_CREATE">ADMIN_PROMO_CREATE</option>
+                <option value="ADMIN_PROMO_TOGGLE">ADMIN_PROMO_TOGGLE</option>
+              </select>
+              <button
+                suppressHydrationWarning
+                type="button"
+                onClick={() => void loadAuditLogs(auditPage, auditActionFilter)}
+                className="px-3.5 py-2 rounded-full border border-[#E6E0D6] text-xs font-bold hover:border-[#141414] inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <RefreshCw
+                  className={`w-3.5 h-3.5 ${auditLoading ? "animate-spin" : ""}`}
+                />
+                <span>{isEn ? "Refresh" : "تحديث"}</span>
+              </button>
+            </div>
+          </div>
+
+          {auditLogs.length === 0 ? (
+            <div className="rounded-2xl bg-[#FAF8F5] border border-[#E6E0D6] p-8 text-center text-xs text-stone-500">
+              {auditLoading
+                ? isEn
+                  ? "Loading audit records..."
+                  : "جاري تحميل السجلات..."
+                : isEn
+                ? "No security audit records recorded yet."
+                : "لا توجد أحداث مسجلة في سجل التدقيق حتى الآن."}
+            </div>
+          ) : (
+            <div className="overflow-x-auto border border-[#E6E0D6] rounded-2xl">
+              <table className="w-full text-xs text-start border-collapse">
+                <thead className="bg-[#FAF8F5] text-stone-600 border-b border-[#E6E0D6]">
+                  <tr>
+                    <th className="py-3 px-3 font-extrabold text-start">
+                      {isEn ? "Time" : "التوقيت"}
+                    </th>
+                    <th className="py-3 px-3 font-extrabold text-start">
+                      {isEn ? "Action" : "الحدث"}
+                    </th>
+                    <th className="py-3 px-3 font-extrabold text-start">
+                      {isEn ? "Actor" : "المنفّذ"}
+                    </th>
+                    <th className="py-3 px-3 font-extrabold text-start">
+                      {isEn ? "Target" : "الهدف"}
+                    </th>
+                    <th className="py-3 px-3 font-extrabold text-start">
+                      {isEn ? "IP & Details" : "العنوان والتفاصيل"}
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-stone-100">
+                  {auditLogs.map((log) => (
+                    <tr key={log.id} className="hover:bg-[#FAF8F5]/60">
+                      <td className="py-2.5 px-3 whitespace-nowrap text-stone-500 font-mono" dir="ltr">
+                        {new Date(log.createdAt).toLocaleString(
+                          isEn ? "en-GB" : "ar-EG"
+                        )}
+                      </td>
+                      <td className="py-2.5 px-3">
+                        <span className="px-2 py-0.5 rounded-full bg-stone-100 text-[#141414] font-mono text-[10px] font-bold">
+                          {log.action}
+                        </span>
+                      </td>
+                      <td className="py-2.5 px-3 font-mono text-[11px] text-stone-700">
+                        <div>{log.actorRole ?? "SYSTEM"}</div>
+                        {log.actorId && (
+                          <div className="text-[10px] text-stone-400">
+                            {log.actorId.slice(0, 12)}...
+                          </div>
+                        )}
+                      </td>
+                      <td className="py-2.5 px-3 font-mono text-[11px] text-stone-700">
+                        <div>{log.targetType}</div>
+                        {log.targetId && (
+                          <div className="text-[10px] text-stone-400">
+                            {log.targetId.slice(0, 14)}
+                          </div>
+                        )}
+                      </td>
+                      <td className="py-2.5 px-3 max-w-xs break-all text-[10px] font-mono text-stone-600" dir="ltr">
+                        {log.ipAddress && (
+                          <div className="text-stone-400">{log.ipAddress}</div>
+                        )}
+                        {log.metadataJson && <div>{log.metadataJson}</div>}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {auditTotal > 25 && (
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                suppressHydrationWarning
+                type="button"
+                disabled={auditPage <= 1}
+                onClick={() => setAuditPage((p) => Math.max(1, p - 1))}
+                className="px-3 py-1.5 rounded-full border border-[#E6E0D6] text-xs font-bold disabled:opacity-40 cursor-pointer"
+              >
+                {isEn ? "Previous" : "السابق"}
+              </button>
+              <span className="text-xs font-mono text-stone-600">
+                {auditPage} / {Math.ceil(auditTotal / 25)}
+              </span>
+              <button
+                suppressHydrationWarning
+                type="button"
+                disabled={auditPage >= Math.ceil(auditTotal / 25)}
+                onClick={() => setAuditPage((p) => p + 1)}
+                className="px-3 py-1.5 rounded-full border border-[#E6E0D6] text-xs font-bold disabled:opacity-40 cursor-pointer"
+              >
+                {isEn ? "Next" : "التالي"}
+              </button>
+            </div>
+          )}
           </div>
         </div>
       )}

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
+import { assertSameOrigin, parseJsonBody } from "@/lib/http";
 import { roundMoney } from "@/lib/constants";
 
 const toggleSchema = z.object({
@@ -100,6 +101,9 @@ export async function GET() {
 }
 
 export async function POST(request: NextRequest) {
+  const csrfError = assertSameOrigin(request);
+  if (csrfError) return csrfError;
+
   try {
     const user = await getCurrentUser();
     if (!user) {
@@ -109,8 +113,9 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const body = await request.json();
-    const parsed = toggleSchema.safeParse(body);
+    const json = await parseJsonBody(request);
+    if (json.errorResponse) return json.errorResponse;
+    const parsed = toggleSchema.safeParse(json.body);
     if (!parsed.success) {
       return NextResponse.json({ error: "معرف المنتج غير صالح" }, { status: 400 });
     }
@@ -127,6 +132,17 @@ export async function POST(request: NextRequest) {
     if (existing) {
       await prisma.wishlistItem.delete({ where: { id: existing.id } });
       return NextResponse.json({ wishlisted: false });
+    }
+
+    const targetProduct = await prisma.product.findUnique({
+      where: { id: parsed.data.productId },
+      select: { id: true, isActive: true },
+    });
+    if (!targetProduct || !targetProduct.isActive) {
+      return NextResponse.json(
+        { error: "المنتج غير موجود" },
+        { status: 404 }
+      );
     }
 
     await prisma.wishlistItem.create({

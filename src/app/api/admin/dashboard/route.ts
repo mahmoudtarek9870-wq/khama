@@ -1,24 +1,26 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getCurrentUser } from "@/lib/auth";
+import { requireAdminSession } from "@/lib/auth";
 import { roundMoney } from "@/lib/constants";
 
 export async function GET() {
   try {
-    const user = await getCurrentUser();
-    if (!user || user.role !== "ADMIN") {
-      return NextResponse.json(
-        { error: "هذه اللوحة مخصصة للإدارة العليا فقط" },
-        { status: 403 }
-      );
-    }
+    const auth = await requireAdminSession();
+    if (!auth.user) return auth.errorResponse;
 
     const [vendors, vendorOrders, totalOrdersCount, promoCodes, categories] =
       await Promise.all([
         prisma.vendor.findMany({
           orderBy: { createdAt: "desc" },
           include: {
-            user: { select: { name: true, email: true, phone: true } },
+            user: {
+              select: {
+                name: true,
+                email: true,
+                phone: true,
+                mustSetPassword: true,
+              },
+            },
             _count: { select: { products: true, vendorOrders: true } },
           },
         }),

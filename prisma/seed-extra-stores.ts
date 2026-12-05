@@ -1402,6 +1402,7 @@ export async function seedExtraStoresAndProducts(params: {
         phone: st.phone,
         passwordHash: defaultPasswordHash,
         role: UserRole.VENDOR,
+        phoneVerifiedAt: new Date(),
       },
     });
 
@@ -1457,10 +1458,17 @@ export async function seedExtraStoresAndProducts(params: {
         Date.now() - (storeIdx * 3 + localIdx + 1) * 3600_000 * 6
       );
 
+      const resolvedGender =
+        p.categorySlug === "women"
+          ? "WOMEN"
+          : p.categorySlug === "men"
+          ? "MEN"
+          : "UNISEX";
       const product = await prisma.product.create({
         data: {
           vendorId: vendor.id,
           categoryId,
+          gender: resolvedGender,
           title: p.title,
           slug: p.slug,
           description: p.description,

@@ -1,17 +1,20 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getCurrentUser } from "@/lib/auth";
+import { requireVendorSession } from "@/lib/auth";
+import { assertSameOrigin, parseJsonBody } from "@/lib/http";
 import { vendorSettingsSchema } from "@/lib/validations";
 
 export async function PATCH(request: NextRequest) {
-  try {
-    const user = await getCurrentUser();
-    if (!user || user.role !== "VENDOR" || !user.vendor) {
-      return NextResponse.json({ error: "غير مصرح" }, { status: 403 });
-    }
+  const csrfError = assertSameOrigin(request);
+  if (csrfError) return csrfError;
 
-    const body = await request.json();
-    const parsed = vendorSettingsSchema.safeParse(body);
+  try {
+    const auth = await requireVendorSession();
+    if (!auth.user) return auth.errorResponse;
+
+    const json = await parseJsonBody(request);
+    if (json.errorResponse) return json.errorResponse;
+    const parsed = vendorSettingsSchema.safeParse(json.body);
     if (!parsed.success) {
       return NextResponse.json(
         { error: parsed.error.issues[0]?.message ?? "بيانات الإعدادات غير صالحة" },
@@ -20,7 +23,7 @@ export async function PATCH(request: NextRequest) {
     }
 
     const updated = await prisma.vendor.update({
-      where: { id: user.vendor.id },
+      where: { id: auth.vendor.id },
       data: {
         storeNameEn:
           parsed.data.storeNameEn !== undefined

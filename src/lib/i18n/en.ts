@@ -124,4 +124,18 @@ export const EN_DICTIONARY: TranslationDictionary = {
   sort_newest: "Newest",
   sort_lowest_price: "Lowest Price",
   sort_most_stock: "Most in Stock",
+
+  navOutfits: "Outfits & Looks",
+  drawerOutfitsDesc:
+    "Curated multi-piece outfits from Egyptian brands with instant bundle savings.",
+  shopTheLookHeading: "Shop the Look",
+  shopTheLookSub:
+    "Curated multi-piece outfits with instant bundle savings when bought together",
+  viewAllOutfits: "View All Outfits",
+  outfitBadgeLabel: "Outfit Bundle",
+  outfitPiecesCount: "{count} pieces",
+  outfitSaveAmount: "Save {amount}",
+  outfitSavePct: "{pct}% OFF",
+  outfitUnavailableBadge: "Currently Unavailable",
+  outfitStoreLooksHeading: "{store} Outfits",
 };

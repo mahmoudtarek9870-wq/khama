@@ -16,6 +16,7 @@ import {
   X,
 } from "lucide-react";
 import type { FitFeedback, ProductSize } from "@prisma/client";
+import type { ProductGender } from "@/lib/gender";
 import {
   FIT_FEEDBACK_LABELS,
   FIT_FEEDBACK_LABELS_EN,
@@ -40,6 +41,7 @@ export interface ProductDetailData {
   title: string;
   titleEn?: string | null;
   slug: string;
+  gender?: ProductGender;
   description: string;
   descriptionEn?: string | null;
   basePrice: number;
@@ -280,7 +282,8 @@ export function ProductDetailClient({
     VisitorAffinityTracker.recordAddToCart(
       tags,
       inferPriceTierFromPrice(activePrice),
-      selectedVariant.size
+      selectedVariant.size,
+      product.gender
     );
     addToCart(selectedVariant.id, 1);
   };

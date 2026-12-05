@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
+import { assertSameOrigin, parseJsonBody } from "@/lib/http";
+import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import { createReturnSchema } from "@/lib/validations";
 
 export async function GET() {
@@ -52,6 +54,9 @@ export async function GET() {
 }
 
 export async function POST(request: NextRequest) {
+  const csrfError = assertSameOrigin(request);
+  if (csrfError) return csrfError;
+
   try {
     const user = await getCurrentUser();
     if (!user) {
@@ -61,8 +66,17 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const body = await request.json();
-    const parsed = createReturnSchema.safeParse(body);
+    const returnLimit = checkRateLimit({
+      key: `returns:${user.id}:${getClientIp(request)}`,
+      limit: 15,
+      windowMs: 15 * 60 * 1000,
+      message: "تم تجاوز الحد المسموح لطلبات الاستبدال والاسترجاع مؤقتاً",
+    });
+    if (returnLimit.response) return returnLimit.response;
+
+    const json = await parseJsonBody(request);
+    if (json.errorResponse) return json.errorResponse;
+    const parsed = createReturnSchema.safeParse(json.body);
     if (!parsed.success) {
       return NextResponse.json(
         { error: parsed.error.issues[0]?.message ?? "بيانات الطلب غير مكتملة" },

@@ -4,16 +4,26 @@ import React, { useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useLocale } from "@/components/I18nProvider";
+import type { GenderPreference } from "@/lib/gender";
 
 interface HomePaginationControlsProps {
   page: number;
   totalPages: number;
   activeCategory?: string;
+  activeGender?: GenderPreference;
 }
 
-function buildPageHref(category: string | undefined, page: number): string {
+function buildPageHref(
+  category: string | undefined,
+  gender: GenderPreference | undefined,
+  page: number
+): string {
   const params = new URLSearchParams();
-  if (category) params.set("category", category);
+  if (gender && gender !== "ALL") {
+    params.set("gender", gender);
+  } else if (category) {
+    params.set("category", category);
+  }
   if (page > 1) params.set("page", String(page));
   const qs = params.toString();
   return qs ? `/?${qs}` : "/";
@@ -34,23 +44,26 @@ export function HomePaginationControls({
   page,
   totalPages,
   activeCategory,
+  activeGender,
 }: HomePaginationControlsProps) {
   const router = useRouter();
   const { locale } = useLocale();
   const isEn = locale === "en";
-  const prevStateRef = useRef(`${activeCategory ?? "all"}:${page}`);
+  const scopeKey = `${activeGender ?? "ALL"}:${activeCategory ?? "all"}:${page}`;
+  const prevStateRef = useRef(scopeKey);
 
   useEffect(() => {
-    const key = `${activeCategory ?? "all"}:${page}`;
-    if (prevStateRef.current !== key) {
-      prevStateRef.current = key;
+    if (prevStateRef.current !== scopeKey) {
+      prevStateRef.current = scopeKey;
       jumpToPageTop();
     }
-  }, [activeCategory, page]);
+  }, [scopeKey]);
 
   const navigateToPage = (targetPage: number) => {
     jumpToPageTop();
-    router.push(buildPageHref(activeCategory, targetPage), { scroll: false });
+    router.push(buildPageHref(activeCategory, activeGender, targetPage), {
+      scroll: false,
+    });
   };
 
   const hasNextPage = page < totalPages;

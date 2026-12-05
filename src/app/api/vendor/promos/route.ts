@@ -1,18 +1,21 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { getCurrentUser } from "@/lib/auth";
+import { requireVendorSession } from "@/lib/auth";
+import { assertSameOrigin, parseJsonBody } from "@/lib/http";
 import { createPromoSchema } from "@/lib/validations";
 
 export async function POST(request: NextRequest) {
-  try {
-    const user = await getCurrentUser();
-    if (!user || user.role !== "VENDOR" || !user.vendor) {
-      return NextResponse.json({ error: "غير مصرح" }, { status: 403 });
-    }
+  const csrfError = assertSameOrigin(request);
+  if (csrfError) return csrfError;
 
-    const body = await request.json();
-    const parsed = createPromoSchema.safeParse(body);
+  try {
+    const auth = await requireVendorSession();
+    if (!auth.user) return auth.errorResponse;
+
+    const json = await parseJsonBody(request);
+    if (json.errorResponse) return json.errorResponse;
+    const parsed = createPromoSchema.safeParse(json.body);
     if (!parsed.success) {
       return NextResponse.json(
         { error: parsed.error.issues[0]?.message ?? "بيانات كود الخصم غير صالحة" },
@@ -43,10 +46,11 @@ export async function POST(request: NextRequest) {
     const promo = await prisma.promoCode.create({
       data: {
         code: parsed.data.code,
-        vendorId: user.vendor.id,
+        vendorId: auth.vendor.id,
         discountType: parsed.data.discountType,
         discountValue: parsed.data.discountValue,
         minOrderValue: parsed.data.minOrderValue,
+        maxUses: parsed.data.maxUses ?? null,
         isActive: true,
       },
     });
@@ -66,14 +70,16 @@ const togglePromoSchema = z.object({
 });
 
 export async function PATCH(request: NextRequest) {
-  try {
-    const user = await getCurrentUser();
-    if (!user || user.role !== "VENDOR" || !user.vendor) {
-      return NextResponse.json({ error: "غير مصرح" }, { status: 403 });
-    }
+  const csrfError = assertSameOrigin(request);
+  if (csrfError) return csrfError;
 
-    const body = await request.json();
-    const parsed = togglePromoSchema.safeParse(body);
+  try {
+    const auth = await requireVendorSession();
+    if (!auth.user) return auth.errorResponse;
+
+    const json = await parseJsonBody(request);
+    if (json.errorResponse) return json.errorResponse;
+    const parsed = togglePromoSchema.safeParse(json.body);
     if (!parsed.success) {
       return NextResponse.json({ error: "بيانات غير صالحة" }, { status: 400 });
     }
@@ -81,8 +87,11 @@ export async function PATCH(request: NextRequest) {
     const existing = await prisma.promoCode.findUnique({
       where: { id: parsed.data.id },
     });
-    if (!existing || existing.vendorId !== user.vendor.id) {
+    if (!existing) {
       return NextResponse.json({ error: "كود الخصم غير موجود" }, { status: 404 });
+    }
+    if (existing.vendorId !== auth.vendor.id) {
+      return NextResponse.json({ error: "غير مصرح" }, { status: 403 });
     }
 
     const promo = await prisma.promoCode.update({
