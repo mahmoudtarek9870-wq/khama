@@ -32,11 +32,10 @@ export const EN_DICTIONARY: TranslationDictionary = {
   langSwitchToAr: "العربية",
   langSwitchAria: "Switch language to Arabic",
 
-  themeAuto: "Auto (Device)",
   themeDark: "Dark",
   themeLight: "Light",
-  themeButtonTitle: "Theme: {mode} — Click to switch",
-  themeButtonAria: "Current theme: {mode}",
+  themeDarkSwitchTitle: "Dark mode — switch to light",
+  themeLightSwitchTitle: "Light mode — switch to dark",
 
   drawerCategories: "1. Categories",
   drawerAllProducts: "View All Products",

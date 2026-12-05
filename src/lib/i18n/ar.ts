@@ -32,11 +32,10 @@ export const AR_DICTIONARY: TranslationDictionary = {
   langSwitchToAr: "العربية",
   langSwitchAria: "تغيير اللغة إلى الإنجليزية",
 
-  themeAuto: "تلقائي (حسب الجهاز)",
   themeDark: "داكن",
   themeLight: "فاتح",
-  themeButtonTitle: "المظهر: {mode} — اضغط للتبديل",
-  themeButtonAria: "المظهر الحالي: {mode}",
+  themeDarkSwitchTitle: "الوضع الداكن — اضغط للتبديل للفاتح",
+  themeLightSwitchTitle: "الوضع الفاتح — اضغط للتبديل للداكن",
 
   drawerCategories: "1. الأقسام",
   drawerAllProducts: "عرض كل المنتجات",

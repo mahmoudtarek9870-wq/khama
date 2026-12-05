@@ -38,11 +38,10 @@ export interface TranslationDictionary {
   langSwitchAria: string;
 
   // Theme Toggle
-  themeAuto: string;
   themeDark: string;
   themeLight: string;
-  themeButtonTitle: string;
-  themeButtonAria: string;
+  themeDarkSwitchTitle: string;
+  themeLightSwitchTitle: string;
 
   // 3-bar Menu Drawer
   drawerCategories: string;

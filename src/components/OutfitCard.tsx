@@ -2,7 +2,7 @@
 
 import React from "react";
 import Link from "next/link";
-import { ArrowLeft, ArrowRight, BadgeCheck, Layers, Sparkles } from "lucide-react";
+import { ArrowLeft, ArrowRight, BadgeCheck, Layers } from "lucide-react";
 import type { OutfitDTO } from "@/lib/outfits";
 import { formatEGP } from "@/lib/constants";
 import { useLocale } from "@/components/I18nProvider";
@@ -13,10 +13,6 @@ export function OutfitCard({ outfit }: { outfit: OutfitDTO }) {
   const ForwardArrow = isEn ? ArrowRight : ArrowLeft;
 
   const displayTitle = localize(outfit.title, outfit.titleEn);
-  const displayDesc = localize(
-    outfit.description ?? "",
-    outfit.descriptionEn
-  );
   const displayVendor = localize(
     outfit.vendor.storeName,
     outfit.vendor.storeNameEn
@@ -28,9 +24,9 @@ export function OutfitCard({ outfit }: { outfit: OutfitDTO }) {
     .filter((url): url is string => Boolean(url));
 
   return (
-    <article className="group bg-white rounded-2xl border border-[#E6E0D6] overflow-hidden flex flex-col hover:border-[#141414]/50 hover:shadow-lg transition-all duration-200">
-      {/* Tall Lookbook Visual */}
-      <div className="relative aspect-[4/5] bg-[#F2EEE8] overflow-hidden">
+    <article className="group bg-white rounded-xl border border-[#A45A45]/45 ring-1 ring-[#A45A45]/15 overflow-hidden flex flex-col hover:border-[#A45A45] hover:shadow-md transition-all duration-200">
+      {/* Unified Square Proportion matching ProductCard */}
+      <div className="relative aspect-square bg-[#F2EEE8] overflow-hidden">
         <Link href={`/outfits/${outfit.slug}`} className="block w-full h-full">
           <img
             src={outfit.imageUrl}
@@ -39,41 +35,34 @@ export function OutfitCard({ outfit }: { outfit: OutfitDTO }) {
           />
         </Link>
 
-        {/* Top Badges */}
-        <div className="absolute top-3 inset-x-3 flex items-center justify-between gap-2 pointer-events-none">
-          <Link
-            href={`/brand/${outfit.vendor.slug}`}
-            className="pointer-events-auto inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/95 text-[11px] font-bold text-[#141414] border border-stone-200/80 hover:bg-[#141414] hover:text-white transition truncate max-w-[65%]"
-          >
-            <span className="truncate">{displayVendor}</span>
-            {outfit.vendor.isVerified && (
-              <BadgeCheck className="w-3.5 h-3.5 text-[#A45A45] shrink-0" />
-            )}
-          </Link>
+        {/* Non-overlapping Flex-Wrap Top Badges */}
+        <div className="absolute top-2 inset-x-2 flex flex-wrap items-center justify-between gap-1.5 pointer-events-none">
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#141414]/90 text-white text-[10px] font-extrabold shadow-sm max-w-full">
+            <Layers className="w-3 h-3 text-[#D99B52] shrink-0" />
+            <span className="truncate">
+              {isEn
+                ? `Full Outfit • ${outfit.activePiecesCount} pcs`
+                : `طقم كامل • ${outfit.activePiecesCount} قطع`}
+            </span>
+          </span>
 
           {outfit.savingsPercent > 0 && outfit.isAvailable && (
-            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#A45A45] text-white text-[11px] font-extrabold shadow-sm shrink-0">
-              <Sparkles className="w-3 h-3" />
-              {t("outfitSavePct", { pct: outfit.savingsPercent })}
+            <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-[#A45A45] text-white text-[10px] font-extrabold shadow-sm shrink-0">
+              {isEn
+                ? `Save ${outfit.savingsPercent}%`
+                : `وفّر ${outfit.savingsPercent}%`}
             </span>
           )}
         </div>
 
-        {/* Piece Thumbnails Strip at Bottom */}
-        <div className="absolute bottom-3 inset-x-3 flex items-center justify-between gap-2 pointer-events-none">
-          <div className="flex items-center gap-1.5 bg-black/75 backdrop-blur-sm text-white px-2.5 py-1 rounded-full text-[11px] font-bold">
-            <Layers className="w-3.5 h-3.5 text-[#D99B52]" />
-            <span>
-              {t("outfitPiecesCount", { count: outfit.activePiecesCount })}
-            </span>
-          </div>
-
-          {pieceThumbnails.length > 0 && (
+        {/* Mini Piece Thumbnails Strip at Bottom */}
+        {pieceThumbnails.length > 0 && (
+          <div className="absolute bottom-2 inset-x-2 flex items-center justify-end pointer-events-none">
             <div className="flex items-center -space-x-1.5 rtl:space-x-reverse">
               {pieceThumbnails.map((thumbUrl, idx) => (
                 <div
                   key={`${outfit.id}-thumb-${idx}`}
-                  className="w-8 h-8 rounded-lg overflow-hidden border-2 border-white bg-[#F2EEE8] shadow-sm"
+                  className="w-6 h-6 sm:w-7 sm:h-7 rounded-md overflow-hidden border border-white bg-[#F2EEE8] shadow-sm"
                 >
                   <img
                     src={thumbUrl}
@@ -83,60 +72,62 @@ export function OutfitCard({ outfit }: { outfit: OutfitDTO }) {
                 </div>
               ))}
             </div>
-          )}
-        </div>
+          </div>
+        )}
 
         {!outfit.isAvailable && (
-          <div className="absolute inset-0 bg-black/45 flex items-center justify-center p-4 pointer-events-none">
-            <span className="px-3.5 py-1.5 rounded-full bg-black/85 text-white text-xs font-extrabold border border-white/20">
+          <div className="absolute inset-0 bg-black/45 flex items-center justify-center p-3 pointer-events-none">
+            <span className="px-3 py-1 rounded-full bg-black/85 text-white text-[11px] font-extrabold border border-white/20">
               {t("outfitUnavailableBadge")}
             </span>
           </div>
         )}
       </div>
 
-      {/* Card Body */}
-      <div className="p-4 flex-1 flex flex-col justify-between gap-3">
+      {/* Compact Info Body aligned with ProductCard */}
+      <div className="p-2.5 sm:p-3 flex-1 flex flex-col justify-between gap-2">
         <div className="space-y-1">
-          <span className="inline-flex items-center gap-1 text-[10px] font-extrabold text-[#A45A45]">
-            {t("outfitBadgeLabel")}
-          </span>
+          <div className="flex items-center justify-between gap-1 text-[10px] text-stone-500">
+            <Link
+              href={`/brand/${outfit.vendor.slug}`}
+              className="inline-flex items-center gap-1 font-semibold hover:text-[#A45A45] transition truncate min-w-0"
+            >
+              <span className="truncate">{displayVendor}</span>
+              {outfit.vendor.isVerified && (
+                <BadgeCheck className="w-3 h-3 text-[#A45A45] shrink-0" />
+              )}
+            </Link>
+            <span className="font-extrabold text-[#A45A45] shrink-0">
+              {isEn ? "Bundle" : "باقة"}
+            </span>
+          </div>
+
           <Link
             href={`/outfits/${outfit.slug}`}
-            className="block font-extrabold text-base text-[#141414] hover:text-[#A45A45] transition line-clamp-1"
+            className="block font-bold text-xs sm:text-sm leading-snug text-[#141414] hover:text-[#A45A45] transition line-clamp-2"
           >
             {displayTitle}
           </Link>
-          {displayDesc && (
-            <p className="text-xs text-stone-500 line-clamp-1">{displayDesc}</p>
-          )}
         </div>
 
-        <div className="pt-2.5 border-t border-stone-100 flex items-center justify-between gap-2">
-          <div className="flex flex-wrap items-baseline gap-2">
-            <span className="text-base font-extrabold text-[#141414]">
+        <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-stone-100">
+          <div className="flex items-baseline gap-1.5 min-w-0">
+            <span className="font-extrabold text-xs sm:text-sm text-[#141414] shrink-0">
               {formatEGP(outfit.bundlePrice, locale)}
             </span>
             {outfit.savingsAmount > 0 && (
-              <>
-                <span className="text-xs text-stone-400 line-through">
-                  {formatEGP(outfit.individualTotal, locale)}
-                </span>
-                <span className="text-[11px] font-bold text-emerald-700">
-                  {t("outfitSaveAmount", {
-                    amount: formatEGP(outfit.savingsAmount, locale),
-                  })}
-                </span>
-              </>
+              <span className="text-[10px] text-stone-400 line-through truncate">
+                {formatEGP(outfit.individualTotal, locale)}
+              </span>
             )}
           </div>
 
           <Link
             href={`/outfits/${outfit.slug}`}
-            className="inline-flex items-center gap-1 text-xs font-extrabold text-[#141414] hover:text-[#A45A45] transition shrink-0"
+            className="inline-flex items-center gap-0.5 text-[11px] font-extrabold text-[#A45A45] hover:text-[#141414] transition shrink-0"
           >
-            <span>{isEn ? "Shop Look" : "تسوّق الطقم"}</span>
-            <ForwardArrow className="w-3.5 h-3.5" />
+            <span>{isEn ? "Shop Look" : "تسوّق"}</span>
+            <ForwardArrow className="w-3 h-3" />
           </Link>
         </div>
       </div>

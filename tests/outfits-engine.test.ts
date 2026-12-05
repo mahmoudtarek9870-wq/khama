@@ -13,6 +13,10 @@ import {
   computeCartQuote,
 } from "../src/lib/checkout-engine";
 import { roundMoney } from "../src/lib/constants";
+import {
+  buildHomeFeedPage,
+  computeHomeFeedSlice,
+} from "../src/lib/home-feed";
 
 const prisma = new PrismaClient();
 
@@ -388,5 +392,99 @@ describe("Outfit Bundles / Shop the Look — Phase 1 Engine", () => {
       where: { id: { in: [p1.id, p2.id] } },
     });
     assert.equal(survivingProducts.length, 2);
+  });
+
+  it("interleaves homepage grid cleanly with 0 outfits across multiple pages (12 products per page, zero duplicates)", () => {
+    const products = Array.from({ length: 30 }, (_, i) => ({ id: `p-${i + 1}` }));
+    const outfits: Array<{ id: string }> = [];
+
+    const p1 = buildHomeFeedPage({ allProducts: products, allOutfits: outfits, requestedPage: 1 });
+    const p2 = buildHomeFeedPage({ allProducts: products, allOutfits: outfits, requestedPage: 2 });
+    const p3 = buildHomeFeedPage({ allProducts: products, allOutfits: outfits, requestedPage: 3 });
+
+    assert.equal(p1.totalItems, 30);
+    assert.equal(p1.totalPages, 3);
+    assert.equal(p1.items.length, 12);
+    assert.equal(p2.items.length, 12);
+    assert.equal(p3.items.length, 6);
+
+    const seenIds = [...p1.items, ...p2.items, ...p3.items].map((x) => x.item.id);
+    assert.equal(seenIds.length, 30);
+    assert.equal(new Set(seenIds).size, 30);
+    assert.ok([...p1.items, ...p2.items, ...p3.items].every((x) => x.kind === "product"));
+  });
+
+  it("interleaves 5 outfits across pages (5p+o1+5p+o2, then 5p+o5+6p) with zero duplicates or skipped items", () => {
+    const products = Array.from({ length: 31 }, (_, i) => ({ id: `p-${i + 1}` }));
+    const outfits = Array.from({ length: 5 }, (_, i) => ({ id: `o-${i + 1}` }));
+
+    const pages = [1, 2, 3].map((requestedPage) =>
+      buildHomeFeedPage({ allProducts: products, allOutfits: outfits, requestedPage })
+    );
+
+    assert.equal(pages[0]!.totalItems, 36);
+    assert.equal(pages[0]!.totalPages, 3);
+
+    // Page 1 & Page 2: 5 products -> Outfit -> 5 products -> Outfit (12 cards each)
+    for (const pg of [pages[0]!, pages[1]!]) {
+      assert.equal(pg.items.length, 12);
+      assert.deepEqual(
+        pg.items.map((x) => x.kind),
+        [
+          "product", "product", "product", "product", "product",
+          "outfit",
+          "product", "product", "product", "product", "product",
+          "outfit",
+        ]
+      );
+    }
+
+    // Page 3: only 1 outfit left -> 5 products -> Outfit -> remaining 6 products (12 cards)
+    assert.equal(pages[2]!.items.length, 12);
+    assert.deepEqual(
+      pages[2]!.items.map((x) => x.kind),
+      [
+        "product", "product", "product", "product", "product",
+        "outfit",
+        "product", "product", "product", "product", "product", "product",
+      ]
+    );
+
+    const allRendered = pages.flatMap((pg) => pg.items);
+    const seenProductIds = allRendered.filter((x) => x.kind === "product").map((x) => x.item.id);
+    const seenOutfitIds = allRendered.filter((x) => x.kind === "outfit").map((x) => x.item.id);
+
+    assert.equal(seenProductIds.length, 31);
+    assert.equal(new Set(seenProductIds).size, 31);
+    assert.equal(seenOutfitIds.length, 5);
+    assert.equal(new Set(seenOutfitIds).size, 5);
+  });
+
+  it("interleaves 6 outfits across 4+ pages matching exact MERSAL catalog counts with zero duplicates", () => {
+    const products = Array.from({ length: 64 }, (_, i) => ({ id: `p-${i + 1}` }));
+    const outfits = Array.from({ length: 6 }, (_, i) => ({ id: `o-${i + 1}` }));
+
+    const probe = computeHomeFeedSlice({ totalProducts: 64, totalOutfits: 6, requestedPage: 1 });
+    assert.equal(probe.totalItems, 70);
+    assert.equal(probe.totalPages, 6);
+
+    const pages = Array.from({ length: probe.totalPages }, (_, idx) =>
+      buildHomeFeedPage({ allProducts: products, allOutfits: outfits, requestedPage: idx + 1 })
+    );
+
+    // Pages 1..3 each carry 2 outfits + 10 products; Pages 4..6 carry 0 outfits + 12/12/10 products
+    assert.equal(pages[0]!.outfitsOnPage, 2);
+    assert.equal(pages[1]!.outfitsOnPage, 2);
+    assert.equal(pages[2]!.outfitsOnPage, 2);
+    assert.equal(pages[3]!.outfitsOnPage, 0);
+    assert.equal(pages[3]!.items.length, 12);
+
+    const allRendered = pages.flatMap((pg) => pg.items);
+    const seenProducts = allRendered.filter((x) => x.kind === "product").map((x) => x.item.id);
+    const seenOutfits = allRendered.filter((x) => x.kind === "outfit").map((x) => x.item.id);
+    assert.equal(seenProducts.length, 64);
+    assert.equal(new Set(seenProducts).size, 64);
+    assert.equal(seenOutfits.length, 6);
+    assert.equal(new Set(seenOutfits).size, 6);
   });
 });

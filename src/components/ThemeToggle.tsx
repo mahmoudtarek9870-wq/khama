@@ -1,10 +1,11 @@
 "use client";
 
 import React, { useEffect, useSyncExternalStore } from "react";
-import { Monitor, Moon, Sun } from "lucide-react";
+import { Moon, Sun } from "lucide-react";
 import { useLocale } from "@/components/I18nProvider";
 
 export type ThemeMode = "system" | "dark" | "light";
+export type ResolvedTheme = "dark" | "light";
 
 const STORAGE_KEY = "mersal_theme";
 const THEME_EVENT = "mersal-theme-change";
@@ -18,6 +19,18 @@ function getStoredMode(): ThemeMode {
     // ignore storage restrictions
   }
   return "system";
+}
+
+function getResolvedTheme(): ResolvedTheme {
+  const mode = getStoredMode();
+  if (mode === "dark" || mode === "light") return mode;
+  if (
+    typeof window !== "undefined" &&
+    window.matchMedia?.("(prefers-color-scheme: dark)").matches
+  ) {
+    return "dark";
+  }
+  return "light";
 }
 
 function applyThemeToDom(mode: ThemeMode) {
@@ -54,19 +67,18 @@ function subscribeTheme(callback: () => void): () => void {
 
 export function ThemeToggle() {
   const { t } = useLocale();
-  const mode = useSyncExternalStore<ThemeMode>(
+  const resolvedTheme = useSyncExternalStore<ResolvedTheme>(
     subscribeTheme,
-    getStoredMode,
-    () => "system"
+    getResolvedTheme,
+    () => "light"
   );
 
   useEffect(() => {
-    applyThemeToDom(mode);
-  }, [mode]);
+    applyThemeToDom(getStoredMode());
+  }, [resolvedTheme]);
 
-  const cycleMode = () => {
-    const next: ThemeMode =
-      mode === "system" ? "dark" : mode === "dark" ? "light" : "system";
+  const toggleTheme = () => {
+    const next: ResolvedTheme = resolvedTheme === "dark" ? "light" : "dark";
     try {
       localStorage.setItem(STORAGE_KEY, next);
     } catch {
@@ -76,25 +88,23 @@ export function ThemeToggle() {
     window.dispatchEvent(new Event(THEME_EVENT));
   };
 
-  const label =
-    mode === "system"
-      ? t("themeAuto")
-      : mode === "dark"
-      ? t("themeDark")
-      : t("themeLight");
+  const isDark = resolvedTheme === "dark";
+  const label = isDark ? t("themeDark") : t("themeLight");
+  const tooltip = isDark
+    ? t("themeDarkSwitchTitle")
+    : t("themeLightSwitchTitle");
 
   return (
     <button
       suppressHydrationWarning
       type="button"
-      onClick={cycleMode}
-      title={t("themeButtonTitle", { mode: label })}
-      aria-label={t("themeButtonAria", { mode: label })}
+      onClick={toggleTheme}
+      title={tooltip}
+      aria-label={tooltip}
+      aria-pressed={isDark}
       className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full border border-[#E6E0D6] bg-white hover:border-[#141414] text-xs font-bold text-[#141414] transition cursor-pointer"
     >
-      {mode === "system" ? (
-        <Monitor className="w-3.5 h-3.5 text-[#A45A45]" />
-      ) : mode === "dark" ? (
+      {isDark ? (
         <Moon className="w-3.5 h-3.5 text-[#D99B52]" />
       ) : (
         <Sun className="w-3.5 h-3.5 text-amber-500" />
