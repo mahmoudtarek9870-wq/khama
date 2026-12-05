@@ -1403,6 +1403,7 @@ export async function seedExtraStoresAndProducts(params: {
         passwordHash: defaultPasswordHash,
         role: UserRole.VENDOR,
         phoneVerifiedAt: new Date(),
+        emailVerifiedAt: new Date(),
       },
     });
 

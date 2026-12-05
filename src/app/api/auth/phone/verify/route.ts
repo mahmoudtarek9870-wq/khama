@@ -1,11 +1,7 @@
-import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import {
-  clearTwoFactorChallengeCookie,
-  hashPassword,
   requireAuthenticatedUser,
-  setSessionCookie,
   verifyPhoneOtpHash,
 } from "@/lib/auth";
 import { assertSameOrigin, parseJsonBody, SafeDomainError } from "@/lib/http";
@@ -22,10 +18,11 @@ const USER_DTO_SELECT = {
   email: true,
   phone: true,
   role: true,
+  shoppingPreference: true,
   isActive: true,
-  tokenVersion: true,
   mustSetPassword: true,
   twoFactorEnabled: true,
+  emailVerifiedAt: true,
   phoneVerifiedAt: true,
   vendor: {
     select: {
@@ -46,6 +43,12 @@ export async function POST(request: NextRequest) {
   if (csrfError) return csrfError;
 
   try {
+    const auth = await requireAuthenticatedUser(
+      "يرجى تسجيل الدخول لتأكيد رقم الموبايل"
+    );
+    if (!auth.user) return auth.errorResponse;
+    const verifiedActorId = auth.user.id;
+
     const ip = getClientIp(request);
     const ipLimit = checkRateLimit({
       key: `phone-otp-verify-ip:${ip}`,
@@ -74,17 +77,9 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const { purpose, code, name } = parsed.data;
-    let verifiedActorId: string | null = null;
-    if (purpose === "VERIFY_PHONE") {
-      const auth = await requireAuthenticatedUser(
-        "يرجى تسجيل الدخول لتأكيد رقم الموبايل"
-      );
-      if (!auth.user) return auth.errorResponse;
-      verifiedActorId = auth.user.id;
-    }
-
+    const { purpose, code } = parsed.data;
     const now = new Date();
+
     const otpRow = await prisma.phoneOtp.findFirst({
       where: {
         phone: normalizedPhone,
@@ -102,11 +97,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    if (
-      purpose === "VERIFY_PHONE" &&
-      otpRow.userId &&
-      otpRow.userId !== verifiedActorId
-    ) {
+    if (otpRow.userId && otpRow.userId !== verifiedActorId) {
       return NextResponse.json(
         { error: "هذا الكود غير مخصص لحسابك الحالي" },
         { status: 403 }
@@ -125,7 +116,7 @@ export async function POST(request: NextRequest) {
       });
       await recordAuditLog({
         actorId: verifiedActorId,
-        actorRole: verifiedActorId ? "USER" : "GUEST",
+        actorRole: auth.user.role,
         action: "AUTH_PHONE_OTP_FAILED",
         targetType: "PhoneOtp",
         targetId: otpRow.id,
@@ -143,7 +134,18 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const txResult = await prisma.$transaction(async (tx) => {
+    const updatedUser = await prisma.$transaction(async (tx) => {
+      const conflict = await tx.user.findFirst({
+        where: {
+          phone: normalizedPhone,
+          id: { not: verifiedActorId },
+        },
+        select: { id: true },
+      });
+      if (conflict) {
+        throw new SafeDomainError("رقم الموبايل مسجل بالفعل لحساب آخر", 409);
+      }
+
       const claimed = await tx.phoneOtp.updateMany({
         where: {
           id: otpRow.id,
@@ -165,130 +167,51 @@ export async function POST(request: NextRequest) {
         data: { usedAt: now },
       });
 
-      if (purpose === "VERIFY_PHONE" && verifiedActorId) {
-        const updatedUser = await tx.user.update({
-          where: { id: verifiedActorId },
-          data: {
-            phone: normalizedPhone,
-            phoneVerifiedAt: now,
-          },
-          select: USER_DTO_SELECT,
-        });
-        return { mode: "VERIFIED" as const, user: updatedUser };
-      }
-
-      // purpose === "LOGIN": locate user by exact or normalized Egyptian mobile tail
-      const tail9 = normalizedPhone.slice(-9);
-      const candidates = await tx.user.findMany({
-        where: {
-          OR: [{ phone: normalizedPhone }, { phone: { endsWith: tail9 } }],
-        },
-        select: USER_DTO_SELECT,
-      });
-      const existingUser = candidates.find(
-        (u) => normalizeEgyptPhone(u.phone) === normalizedPhone
-      );
-
-      if (existingUser) {
-        if (existingUser.role === "ADMIN") {
-          throw new SafeDomainError(
-            "دخول حسابات الإدارة غير مسموح عبر كود الهاتف",
-            403
-          );
-        }
-        if (!existingUser.isActive || existingUser.mustSetPassword) {
-          throw new SafeDomainError(
-            "هذا الحساب معطّل أو بانتظار تعيين كلمة المرور",
-            401
-          );
-        }
-
-        const updatedUser = await tx.user.update({
-          where: { id: existingUser.id },
-          data: {
-            phone: normalizedPhone,
-            phoneVerifiedAt: existingUser.phoneVerifiedAt ?? now,
-          },
-          select: USER_DTO_SELECT,
-        });
-        return { mode: "LOGIN" as const, user: updatedUser };
-      }
-
-      const createdUser = await tx.user.create({
+      return tx.user.update({
+        where: { id: verifiedActorId },
         data: {
-          name: name?.trim() || `عميل ${normalizedPhone.slice(-4)}`,
-          email: `user-${normalizedPhone}-${crypto.randomBytes(3).toString("hex")}@phone.mersal.eg`,
           phone: normalizedPhone,
-          passwordHash: hashPassword(crypto.randomBytes(24).toString("hex")),
-          role: "CUSTOMER",
           phoneVerifiedAt: now,
-          mustSetPassword: false,
         },
         select: USER_DTO_SELECT,
       });
-
-      return { mode: "REGISTER" as const, user: createdUser };
     });
 
-    if (txResult.mode === "LOGIN" || txResult.mode === "REGISTER") {
-      await clearTwoFactorChallengeCookie();
-      await setSessionCookie(txResult.user.id, txResult.user.tokenVersion);
-      await recordAuditLog({
-        actorId: txResult.user.id,
-        actorRole: txResult.user.role,
-        action:
-          txResult.mode === "REGISTER"
-            ? "AUTH_PHONE_OTP_REGISTER"
-            : "AUTH_PHONE_OTP_LOGIN",
-        targetType: "User",
-        targetId: txResult.user.id,
-        request,
-      });
-    } else {
-      await recordAuditLog({
-        actorId: txResult.user.id,
-        actorRole: txResult.user.role,
-        action: "AUTH_PHONE_VERIFIED",
-        targetType: "User",
-        targetId: txResult.user.id,
-        request,
-      });
-    }
+    await recordAuditLog({
+      actorId: updatedUser.id,
+      actorRole: updatedUser.role,
+      action: "AUTH_PHONE_VERIFIED",
+      targetType: "User",
+      targetId: updatedUser.id,
+      request,
+    });
 
     return NextResponse.json({
       ok: true,
-      phone: normalizedPhone,
-      phoneVerifiedAt: txResult.user.phoneVerifiedAt
-        ? txResult.user.phoneVerifiedAt.toISOString()
-        : null,
       user: {
-        id: txResult.user.id,
-        name: txResult.user.name,
-        email: txResult.user.email,
-        phone: txResult.user.phone,
-        role: txResult.user.role,
-        mustSetPassword: txResult.user.mustSetPassword,
-        twoFactorEnabled: txResult.user.twoFactorEnabled,
-        phoneVerifiedAt: txResult.user.phoneVerifiedAt
-          ? txResult.user.phoneVerifiedAt.toISOString()
+        id: updatedUser.id,
+        name: updatedUser.name,
+        email: updatedUser.email,
+        phone: updatedUser.phone,
+        role: updatedUser.role,
+        shoppingPreference: updatedUser.shoppingPreference,
+        mustSetPassword: updatedUser.mustSetPassword,
+        twoFactorEnabled: updatedUser.twoFactorEnabled,
+        emailVerifiedAt: updatedUser.emailVerifiedAt
+          ? updatedUser.emailVerifiedAt.toISOString()
           : null,
-        vendor: txResult.user.vendor,
+        phoneVerifiedAt: updatedUser.phoneVerifiedAt
+          ? updatedUser.phoneVerifiedAt.toISOString()
+          : null,
+        vendor: updatedUser.vendor,
       },
     });
   } catch (err) {
     if (err instanceof SafeDomainError) {
-      if (err.status === 403) {
-        await recordAuditLog({
-          action: "AUTH_ADMIN_OTP_BLOCKED",
-          targetType: "User",
-          request,
-          metadata: { stage: "verify" },
-        });
-      }
       return NextResponse.json({ error: err.message }, { status: err.status });
     }
     return NextResponse.json(
-      { error: "تعذر التحقق من كود الهاتف حالياً" },
+      { error: "تعذر التحقق من رقم الموبايل حالياً" },
       { status: 500 }
     );
   }

@@ -47,6 +47,7 @@ export async function POST(request: NextRequest) {
               id: true,
               role: true,
               isActive: true,
+              emailVerifiedAt: true,
             },
           },
         },
@@ -95,6 +96,7 @@ export async function POST(request: NextRequest) {
         data: {
           passwordHash: hashPassword(parsed.data.newPassword),
           mustSetPassword: false,
+          emailVerifiedAt: tokenRow.user.emailVerifiedAt ?? now,
           tokenVersion: { increment: 1 },
         },
       });

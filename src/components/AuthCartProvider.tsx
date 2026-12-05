@@ -27,6 +27,7 @@ export interface ClientUser {
   shoppingPreference?: GenderPreference;
   mustSetPassword?: boolean;
   twoFactorEnabled?: boolean;
+  emailVerifiedAt?: string | null;
   phoneVerifiedAt?: string | null;
   vendor: {
     id: string;

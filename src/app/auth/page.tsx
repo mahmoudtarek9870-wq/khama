@@ -53,11 +53,16 @@ function AuthPageInner() {
   const isOauthTwoFactor = searchParams.get("twoFactor") === "1";
   const oauthError = searchParams.get("oauth_error")?.trim() ?? "";
 
-  const [mode, setMode] = useState<"login" | "register" | "phone" | "forgot">(
+  const [mode, setMode] = useState<"login" | "register" | "forgot">(
     "login"
   );
   const [twoFactorStep, setTwoFactorStep] = useState(isOauthTwoFactor);
   const [twoFactorCode, setTwoFactorCode] = useState("");
+
+  const [emailVerifyStep, setEmailVerifyStep] = useState(false);
+  const [verifyEmailAddress, setVerifyEmailAddress] = useState("");
+  const [emailOtpCode, setEmailOtpCode] = useState("");
+  const [emailOtpCooldown, setEmailOtpCooldown] = useState(0);
 
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
@@ -68,19 +73,16 @@ function AuthPageInner() {
     useState<GenderPreference>("ALL");
   const [forgotSent, setForgotSent] = useState(false);
 
-  const [otpPhoneInput, setOtpPhoneInput] = useState("");
-  const [otpNameInput, setOtpNameInput] = useState("");
-  const [otpCodeInput, setOtpCodeInput] = useState("");
-  const [otpSentToPhone, setOtpSentToPhone] = useState("");
-  const [otpCooldown, setOtpCooldown] = useState(0);
-
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    if (otpCooldown <= 0) return;
-    const t = setTimeout(() => setOtpCooldown((c) => Math.max(0, c - 1)), 1000);
+    if (emailOtpCooldown <= 0) return;
+    const t = setTimeout(
+      () => setEmailOtpCooldown((c) => Math.max(0, c - 1)),
+      1000
+    );
     return () => clearTimeout(t);
-  }, [otpCooldown]);
+  }, [emailOtpCooldown]);
 
   const [showSwitchAccount, setShowSwitchAccount] = useState(false);
 
@@ -236,10 +238,10 @@ function AuthPageInner() {
     setPassword("");
     setRegShoppingPref("ALL");
     setForgotSent(false);
-    setOtpPhoneInput("");
-    setOtpNameInput("");
-    setOtpCodeInput("");
-    setOtpSentToPhone("");
+    setEmailVerifyStep(false);
+    setVerifyEmailAddress("");
+    setEmailOtpCode("");
+    setEmailOtpCooldown(0);
     setCurrentPassword("");
     setNewPassword("");
     setVerifyOtpCode("");
@@ -376,34 +378,55 @@ function AuthPageInner() {
     }
   };
 
-  const handleRequestPhoneOtp = async (e: React.FormEvent) => {
+  const handleVerifyEmailOtp = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
     try {
-      const res = await fetch("/api/auth/phone/request", {
+      const res = await fetch("/api/auth/verify-email", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          phone: otpPhoneInput,
-          purpose: "LOGIN",
-          locale,
+          email: verifyEmailAddress,
+          code: emailOtpCode,
         }),
       });
       const data = await res.json();
       if (!res.ok) {
         showToast(
-          data.error || (isEn ? "Unable to send OTP" : "تعذر إرسال كود التحقق"),
+          data.error ||
+            (isEn ? "Invalid verification code" : "كود التحقق غير صحيح"),
           "error"
         );
-        if (typeof data.retryAfterSeconds === "number") {
-          setOtpCooldown(data.retryAfterSeconds);
-        }
         return;
       }
-      setOtpSentToPhone(data.phone || otpPhoneInput);
-      setOtpCooldown(data.cooldownSeconds ?? 60);
+
+      if (data.requiresTwoFactor) {
+        setEmailVerifyStep(false);
+        setTwoFactorStep(true);
+        showToast(
+          isEn
+            ? "Enter your 6-digit authenticator code"
+            : "أدخل كود المصادقة الثنائية لإتمام الدخول",
+          "info"
+        );
+        return;
+      }
+
+      localStorage.removeItem("khama_manual_logout");
+      setShowSwitchAccount(false);
+      resetAuthFormFields();
+      await refreshUser();
       showToast(
-        isEn ? "Verification code sent to your phone" : "تم إرسال كود التحقق"
+        isEn
+          ? "Email verified and account activated"
+          : "تم تأكيد البريد الإلكتروني وتفعيل حسابك بنجاح"
+      );
+      router.push(
+        data.user?.role === "ADMIN"
+          ? "/admin"
+          : data.user?.role === "VENDOR"
+          ? "/vendor"
+          : "/"
       );
     } catch {
       showToast(isEn ? "Connection error" : "حدث خطأ في الاتصال", "error");
@@ -412,36 +435,33 @@ function AuthPageInner() {
     }
   };
 
-  const handleVerifyPhoneOtp = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleResendEmailOtp = async () => {
+    if (!verifyEmailAddress || emailOtpCooldown > 0) return;
     setLoading(true);
     try {
-      const res = await fetch("/api/auth/phone/verify", {
+      const res = await fetch("/api/auth/verify-email/resend", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          phone: otpSentToPhone || otpPhoneInput,
-          code: otpCodeInput,
-          purpose: "LOGIN",
-          name: otpNameInput.trim() || undefined,
-        }),
+        body: JSON.stringify({ email: verifyEmailAddress, locale }),
       });
       const data = await res.json();
       if (!res.ok) {
         showToast(
-          data.error || (isEn ? "Invalid OTP code" : "كود التحقق غير صحيح"),
+          data.error ||
+            (isEn ? "Unable to resend code" : "تعذر إعادة إرسال الكود"),
           "error"
         );
+        if (typeof data.retryAfterSeconds === "number") {
+          setEmailOtpCooldown(data.retryAfterSeconds);
+        }
         return;
       }
-      localStorage.removeItem("khama_manual_logout");
-      setShowSwitchAccount(false);
-      resetAuthFormFields();
-      await refreshUser();
+      setEmailOtpCooldown(data.cooldownSeconds ?? 60);
       showToast(
-        isEn ? "Signed in with mobile OTP" : "تم تسجيل الدخول برقم الموبايل"
+        isEn
+          ? "A new verification code was sent to your email"
+          : "تم إرسال كود تحقق جديد لبريدك الإلكتروني"
       );
-      router.push(data.user?.role === "VENDOR" ? "/vendor" : "/");
     } catch {
       showToast(isEn ? "Connection error" : "حدث خطأ في الاتصال", "error");
     } finally {
@@ -458,7 +478,14 @@ function AuthPageInner() {
       const payload =
         mode === "login"
           ? { identifier, password }
-          : { name, phone, email, password, shoppingPreference: regShoppingPref };
+          : {
+              name,
+              phone,
+              email,
+              password,
+              shoppingPreference: regShoppingPref,
+              locale,
+            };
 
       const res = await fetch(endpoint, {
         method: "POST",
@@ -466,11 +493,45 @@ function AuthPageInner() {
         body: JSON.stringify(payload),
       });
       const data = await res.json();
+
+      if (
+        res.status === 403 &&
+        data.code === "EMAIL_VERIFICATION_REQUIRED" &&
+        typeof data.email === "string"
+      ) {
+        setVerifyEmailAddress(data.email);
+        setEmailOtpCode("");
+        setEmailOtpCooldown(0);
+        setEmailVerifyStep(true);
+        showToast(
+          data.error ||
+            (isEn
+              ? "Please verify your email first"
+              : "يرجى تأكيد بريدك الإلكتروني أولاً"),
+          "info"
+        );
+        return;
+      }
+
       if (!res.ok) {
         showToast(
           data.error ||
             (isEn ? "Unable to complete request" : "تعذر إتمام العملية"),
           "error"
+        );
+        return;
+      }
+
+      if (data.requiresEmailVerification && typeof data.email === "string") {
+        setVerifyEmailAddress(data.email);
+        setEmailOtpCode("");
+        setEmailOtpCooldown(data.cooldownSeconds ?? 60);
+        setEmailVerifyStep(true);
+        showToast(
+          isEn
+            ? "Check your email for the 6-digit verification code"
+            : "تم إرسال كود التحقق المكون من 6 أرقام إلى بريدك الإلكتروني",
+          "info"
         );
         return;
       }
@@ -776,26 +837,31 @@ function AuthPageInner() {
                     {user.phoneVerifiedAt ? (
                       <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-[11px] font-bold text-emerald-700">
                         <CheckCircle2 className="w-3 h-3" />
-                        <span>{isEn ? "Verified" : "رقم موثّق"}</span>
+                        <span>{isEn ? "Verified ✓" : "موثّق ✓"}</span>
                       </span>
                     ) : (
-                      <button
-                        suppressHydrationWarning
-                        type="button"
-                        onClick={openVerifyPhone}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-50 border border-amber-200 text-[11px] font-extrabold text-amber-800 hover:border-amber-400 transition cursor-pointer"
-                      >
-                        <Smartphone className="w-3 h-3" />
-                        <span>
-                          {showPhoneVerify
-                            ? isEn
-                              ? "Hide Verification"
-                              : "إخفاء التوثيق"
-                            : isEn
-                            ? "Verify Mobile"
-                            : "توثيق الموبايل"}
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="px-2 py-0.5 rounded-full bg-stone-100 border border-stone-200 text-[10px] font-bold text-stone-600">
+                          {isEn ? "Unverified" : "غير موثّق"}
                         </span>
-                      </button>
+                        <button
+                          suppressHydrationWarning
+                          type="button"
+                          onClick={openVerifyPhone}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-50 border border-amber-200 text-[11px] font-extrabold text-amber-800 hover:border-amber-400 transition cursor-pointer"
+                        >
+                          <Smartphone className="w-3 h-3" />
+                          <span>
+                            {showPhoneVerify
+                              ? isEn
+                                ? "Hide Verification"
+                                : "إخفاء التوثيق"
+                              : isEn
+                              ? "Verify Mobile Number"
+                              : "تأكيد رقم الموبايل"}
+                          </span>
+                        </button>
+                      </div>
                     )}
                   </div>
 
@@ -1216,183 +1282,129 @@ function AuthPageInner() {
                   </div>
                 )}
 
-                <div className="grid grid-cols-3 gap-1.5 p-1 rounded-full bg-[#FAF8F5] border border-[#E6E0D6]">
-              <button
-                suppressHydrationWarning
-                type="button"
-                onClick={() => {
-                  setMode("login");
-                  setForgotSent(false);
-                }}
-                className={`py-2.5 rounded-full text-[11px] sm:text-xs font-extrabold transition cursor-pointer ${
-                  mode === "login" || mode === "forgot"
-                    ? "bg-[#141414] text-white"
-                    : "text-stone-600"
-                }`}
-              >
-                {isEn ? "Sign In" : "تسجيل الدخول"}
-              </button>
-              <button
-                suppressHydrationWarning
-                type="button"
-                onClick={() => {
-                  setMode("phone");
-                  setForgotSent(false);
-                }}
-                className={`py-2.5 rounded-full text-[11px] sm:text-xs font-extrabold transition cursor-pointer inline-flex items-center justify-center gap-1 ${
-                  mode === "phone"
-                    ? "bg-[#141414] text-white"
-                    : "text-stone-600"
-                }`}
-              >
-                <Smartphone className="w-3.5 h-3.5" />
-                <span>{isEn ? "Mobile OTP" : "كود الموبايل"}</span>
-              </button>
-              <button
-                suppressHydrationWarning
-                type="button"
-                onClick={() => {
-                  setMode("register");
-                  setForgotSent(false);
-                }}
-                className={`py-2.5 rounded-full text-[11px] sm:text-xs font-extrabold transition cursor-pointer ${
-                  mode === "register"
-                    ? "bg-[#141414] text-white"
-                    : "text-stone-600"
-                }`}
-              >
-                {isEn ? "New Account" : "حساب جديد"}
-              </button>
-            </div>
-
-            {mode === "phone" ? (
-              !otpSentToPhone ? (
-                <form onSubmit={handleRequestPhoneOtp} className="space-y-4">
-                  <div className="space-y-1">
-                    <h2 className="text-base font-extrabold text-[#141414]">
-                      {isEn
-                        ? "Sign In with Egyptian Mobile"
-                        : "الدخول برقم الموبايل المصري"}
-                    </h2>
-                    <p className="text-xs text-stone-500">
-                      {isEn
-                        ? "Enter your Egyptian mobile number (010 / 011 / 012 / 015) to receive a 6-digit verification code."
-                        : "أدخل رقم موبايلك المصري (010 / 011 / 012 / 015) لاستلام كود تحقق سداسي سريع."}
-                    </p>
+            {emailVerifyStep ? (
+              <form onSubmit={handleVerifyEmailOtp} className="space-y-4">
+                <div className="text-center space-y-2">
+                  <div className="w-12 h-12 rounded-2xl bg-[#FAF8F5] border border-[#E6E0D6] flex items-center justify-center mx-auto">
+                    <Mail className="w-6 h-6 text-[#A45A45]" />
                   </div>
+                  <h2 className="text-lg font-extrabold text-[#141414]">
+                    {isEn
+                      ? "Verify Your Email Address"
+                      : "تأكيد البريد الإلكتروني"}
+                  </h2>
+                  <p className="text-xs text-stone-500 leading-relaxed">
+                    {isEn
+                      ? "Enter the 6-digit verification code sent to "
+                      : "أدخل كود التحقق المكون من 6 أرقام المرسل إلى "}
+                    <strong dir="ltr" className="text-[#141414]">
+                      {verifyEmailAddress}
+                    </strong>
+                  </p>
+                </div>
 
-                  <div className="space-y-1.5">
-                    <label className="text-xs font-bold text-stone-600 block">
-                      {isEn ? "Egyptian Mobile Number" : "رقم الموبايل المصري"}
-                    </label>
-                    <input
-                      suppressHydrationWarning
-                      type="tel"
-                      required
-                      dir="ltr"
-                      value={otpPhoneInput}
-                      onChange={(e) => setOtpPhoneInput(e.target.value)}
-                      placeholder="01012345678"
-                      className="w-full rounded-xl border border-[#E6E0D6] bg-[#FAF8F5] px-4 py-3 text-sm text-start focus:outline-none focus:border-[#141414]"
-                    />
-                  </div>
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-stone-600 block">
+                    {isEn ? "6-Digit Verification Code" : "كود التحقق السداسي"}
+                  </label>
+                  <input
+                    suppressHydrationWarning
+                    type="text"
+                    inputMode="numeric"
+                    pattern="\d{6}"
+                    maxLength={6}
+                    required
+                    dir="ltr"
+                    value={emailOtpCode}
+                    onChange={(e) =>
+                      setEmailOtpCode(e.target.value.replace(/\D/g, ""))
+                    }
+                    placeholder="123456"
+                    className="w-full rounded-xl border border-[#E6E0D6] bg-[#FAF8F5] px-4 py-3 text-center text-base font-mono font-extrabold tracking-widest focus:outline-none focus:border-[#141414]"
+                  />
+                </div>
 
+                <button
+                  suppressHydrationWarning
+                  type="submit"
+                  disabled={loading || emailOtpCode.length !== 6}
+                  className="w-full py-3.5 rounded-full bg-[#141414] text-white font-extrabold text-sm hover:bg-[#A45A45] disabled:opacity-50 transition cursor-pointer"
+                >
+                  {loading
+                    ? isEn
+                      ? "Verifying..."
+                      : "جاري التأكيد..."
+                    : isEn
+                    ? "Verify Email"
+                    : "تأكيد الحساب"}
+                </button>
+
+                <div className="flex items-center justify-between text-xs pt-1">
                   <button
                     suppressHydrationWarning
-                    type="submit"
-                    disabled={loading || otpCooldown > 0}
-                    className="w-full py-3.5 rounded-full bg-[#141414] text-white font-extrabold text-sm hover:bg-[#A45A45] disabled:opacity-50 transition flex items-center justify-center gap-2 cursor-pointer"
+                    type="button"
+                    disabled={loading || emailOtpCooldown > 0}
+                    onClick={handleResendEmailOtp}
+                    className="font-bold text-[#A45A45] disabled:opacity-50 hover:underline cursor-pointer"
                   >
-                    <Smartphone className="w-4 h-4" />
-                    <span>
-                      {otpCooldown > 0
-                        ? isEn
-                          ? `Wait ${otpCooldown}s`
-                          : `انتظر ${otpCooldown} ثانية`
-                        : loading
-                        ? isEn
-                          ? "Sending..."
-                          : "جاري الإرسال..."
-                        : isEn
-                        ? "Send Verification Code"
-                        : "إرسال كود التحقق"}
-                    </span>
-                  </button>
-                </form>
-              ) : (
-                <form onSubmit={handleVerifyPhoneOtp} className="space-y-4">
-                  <div className="rounded-xl bg-[#FAF8F5] border border-[#E6E0D6] p-3 text-xs flex items-center justify-between">
-                    <span>
-                      {isEn ? "Code sent to " : "تم إرسال الكود إلى "}
-                      <strong dir="ltr">{otpSentToPhone}</strong>
-                    </span>
-                    <button
-                      suppressHydrationWarning
-                      type="button"
-                      onClick={() => {
-                        setOtpSentToPhone("");
-                        setOtpCodeInput("");
-                      }}
-                      className="text-[#A45A45] font-bold underline cursor-pointer"
-                    >
-                      {isEn ? "Change" : "تغيير الرقم"}
-                    </button>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <label className="text-xs font-bold text-stone-600 block">
-                      {isEn ? "6-Digit Code" : "كود التحقق السداسي"}
-                    </label>
-                    <input
-                      suppressHydrationWarning
-                      type="text"
-                      inputMode="numeric"
-                      pattern="\d{6}"
-                      maxLength={6}
-                      required
-                      dir="ltr"
-                      value={otpCodeInput}
-                      onChange={(e) =>
-                        setOtpCodeInput(e.target.value.replace(/\D/g, ""))
-                      }
-                      placeholder="123456"
-                      className="w-full rounded-xl border border-[#E6E0D6] bg-[#FAF8F5] px-4 py-3 text-center text-base font-mono font-extrabold tracking-widest focus:outline-none focus:border-[#141414]"
-                    />
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <label className="text-xs font-bold text-stone-600 block">
-                      {isEn
-                        ? "Full Name (optional for new buyers)"
-                        : "الاسم الكامل (اختياري للمشتري الجديد)"}
-                    </label>
-                    <input
-                      suppressHydrationWarning
-                      type="text"
-                      value={otpNameInput}
-                      onChange={(e) => setOtpNameInput(e.target.value)}
-                      placeholder={isEn ? "e.g., Omar Hassan" : "مثال: عمر حسن"}
-                      className="w-full rounded-xl border border-[#E6E0D6] bg-[#FAF8F5] px-4 py-3 text-sm focus:outline-none focus:border-[#141414]"
-                    />
-                  </div>
-
-                  <button
-                    suppressHydrationWarning
-                    type="submit"
-                    disabled={loading}
-                    className="w-full py-3.5 rounded-full bg-emerald-700 text-white font-extrabold text-sm hover:bg-emerald-800 transition cursor-pointer"
-                  >
-                    {loading
+                    {emailOtpCooldown > 0
                       ? isEn
-                        ? "Verifying..."
-                        : "جاري التأكيد..."
+                        ? `Resend code (${emailOtpCooldown}s)`
+                        : `إعادة إرسال الكود (${emailOtpCooldown}ث)`
                       : isEn
-                      ? "Verify & Sign In"
-                      : "تأكيد والدخول"}
+                      ? "Resend Code"
+                      : "إعادة إرسال الكود"}
                   </button>
-                </form>
-              )
-            ) : mode === "forgot" ? (
+
+                  <button
+                    suppressHydrationWarning
+                    type="button"
+                    onClick={() => {
+                      setEmailVerifyStep(false);
+                      setEmailOtpCode("");
+                    }}
+                    className="font-bold text-stone-500 hover:text-[#141414] cursor-pointer"
+                  >
+                    {isEn ? "Back" : "العودة"}
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <>
+                <div className="grid grid-cols-2 gap-1.5 p-1 rounded-full bg-[#FAF8F5] border border-[#E6E0D6]">
+                  <button
+                    suppressHydrationWarning
+                    type="button"
+                    onClick={() => {
+                      setMode("login");
+                      setForgotSent(false);
+                    }}
+                    className={`py-2.5 rounded-full text-xs font-extrabold transition cursor-pointer ${
+                      mode === "login" || mode === "forgot"
+                        ? "bg-[#141414] text-white"
+                        : "text-stone-600"
+                    }`}
+                  >
+                    {isEn ? "Sign In" : "تسجيل الدخول"}
+                  </button>
+                  <button
+                    suppressHydrationWarning
+                    type="button"
+                    onClick={() => {
+                      setMode("register");
+                      setForgotSent(false);
+                    }}
+                    className={`py-2.5 rounded-full text-xs font-extrabold transition cursor-pointer ${
+                      mode === "register"
+                        ? "bg-[#141414] text-white"
+                        : "text-stone-600"
+                    }`}
+                  >
+                    {isEn ? "Create Account" : "حساب جديد"}
+                  </button>
+                </div>
+
+                {mode === "forgot" ? (
               <form onSubmit={handleForgotSubmit} className="space-y-4">
                 <div className="space-y-1">
                   <h2 className="text-base font-extrabold text-[#141414]">
@@ -1611,9 +1623,11 @@ function AuthPageInner() {
                   </span>
                 </button>
               </form>
+                )}
+              </>
             )}
 
-            {googleOAuthEnabled && (
+            {googleOAuthEnabled && !emailVerifyStep && (
               <div className="pt-2 space-y-3">
                 <div className="relative flex items-center justify-center text-[11px] text-stone-400">
                   <span className="h-px flex-1 bg-stone-200" />

@@ -6,11 +6,13 @@ import { NextRequest } from "next/server";
 import {
   DUMMY_PASSWORD_HASH,
   generateOpaqueAuthToken,
+  hashEmailOtpCode,
   hashOpaqueToken,
   hashPassword,
   hashPhoneOtpCode,
   signSessionToken,
   signTwoFactorChallenge,
+  verifyEmailOtpHash,
   verifyPassword,
   verifyPhoneOtpHash,
   verifySessionToken,
@@ -21,6 +23,7 @@ import {
   clearDevEmailOutboxForTests,
   escapeEmailHtml,
   getDevEmailOutboxForTests,
+  sendEmailVerificationOtp,
   sendPasswordResetEmail,
   sendVendorActivationEmail,
 } from "../src/lib/mailer";
@@ -73,9 +76,13 @@ import {
 import {
   checkoutSchema,
   createPromoSchema,
+  emailOtpResendSchema,
+  emailOtpVerifySchema,
   isSafeAssetUrl,
   loginSchema,
   parseLoginIdentifier,
+  phoneOtpRequestSchema,
+  phoneOtpVerifySchema,
 } from "../src/lib/validations";
 import { POST as telegramWebhookPost } from "../src/app/api/telegram/webhook/route";
 
@@ -936,5 +943,55 @@ describe("Security Hardening — Auth, XSS, Validation, Rate Limiting & Atomic S
       password: "Password123",
     });
     assert.equal(invalidRes.success, false);
+  });
+
+  it("hashes/verifies Email OTPs securely, escapes OTP emails, and restricts Phone OTP schemas to VERIFY_PHONE", async () => {
+    const prevSecret = process.env.SESSION_SECRET;
+    const prevNodeEnv = process.env.NODE_ENV;
+    clearDevEmailOutboxForTests();
+    try {
+      process.env.SESSION_SECRET = crypto.randomBytes(32).toString("hex");
+      const hash = hashEmailOtpCode("Buyer@Khama.EG", "739201");
+      assert.equal(verifyEmailOtpHash("buyer@khama.eg", "739201", hash), true);
+      assert.equal(verifyEmailOtpHash("buyer@khama.eg", "000000", hash), false);
+      assert.equal(verifyEmailOtpHash("other@khama.eg", "739201", hash), false);
+
+      (process.env as Record<string, string | undefined>).NODE_ENV = "test";
+      await sendEmailVerificationOtp({
+        to: "buyer@khama.eg",
+        name: '<img onerror=alert(1)>',
+        code: "739201",
+        locale: "en",
+      });
+      const outbox = getDevEmailOutboxForTests();
+      assert.equal(outbox.length, 1);
+      assert.equal(outbox[0]!.html.includes("<img"), false);
+      assert.ok(outbox[0]!.html.includes("739201"));
+
+      assert.equal(
+        phoneOtpRequestSchema.safeParse({ phone: "01012345678", purpose: "LOGIN" }).success,
+        false
+      );
+      assert.equal(
+        phoneOtpVerifySchema.safeParse({ phone: "01012345678", code: "123456", purpose: "LOGIN" }).success,
+        false
+      );
+      assert.equal(
+        phoneOtpRequestSchema.safeParse({ phone: "01012345678", purpose: "VERIFY_PHONE" }).success,
+        true
+      );
+      assert.equal(
+        emailOtpVerifySchema.safeParse({ email: "buyer@khama.eg", code: "739201" }).success,
+        true
+      );
+      assert.equal(
+        emailOtpResendSchema.safeParse({ email: "buyer@khama.eg" }).success,
+        true
+      );
+    } finally {
+      clearDevEmailOutboxForTests();
+      (process.env as Record<string, string | undefined>).NODE_ENV = prevNodeEnv;
+      process.env.SESSION_SECRET = prevSecret;
+    }
   });
 });

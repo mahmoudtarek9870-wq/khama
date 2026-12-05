@@ -2,7 +2,6 @@ import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import {
-  getCurrentUser,
   hashPhoneOtpCode,
   requireAuthenticatedUser,
 } from "@/lib/auth";
@@ -23,6 +22,11 @@ export async function POST(request: NextRequest) {
   if (csrfError) return csrfError;
 
   try {
+    const auth = await requireAuthenticatedUser(
+      "يرجى تسجيل الدخول لتأكيد رقم الموبايل"
+    );
+    if (!auth.user) return auth.errorResponse;
+
     const ip = getClientIp(request);
     const ipLimit = checkRateLimit({
       key: `phone-otp-req-ip:${ip}`,
@@ -55,17 +59,21 @@ export async function POST(request: NextRequest) {
     }
 
     const { purpose, locale } = parsed.data;
-    let currentUserId: string | null = null;
+    const currentUserId = auth.user.id;
 
-    if (purpose === "VERIFY_PHONE") {
-      const auth = await requireAuthenticatedUser(
-        "يرجى تسجيل الدخول لتأكيد رقم الموبايل"
+    // Prevent hijacking another user's phone number
+    const existingOther = await prisma.user.findFirst({
+      where: {
+        phone: normalizedPhone,
+        id: { not: currentUserId },
+      },
+      select: { id: true },
+    });
+    if (existingOther) {
+      return NextResponse.json(
+        { error: "رقم الموبايل مسجل بالفعل لحساب آخر" },
+        { status: 409 }
       );
-      if (!auth.user) return auth.errorResponse;
-      currentUserId = auth.user.id;
-    } else {
-      const current = await getCurrentUser();
-      currentUserId = current?.id ?? null;
     }
 
     const now = new Date();
@@ -73,6 +81,7 @@ export async function POST(request: NextRequest) {
     const recentOtps = await prisma.phoneOtp.findMany({
       where: {
         phone: normalizedPhone,
+        purpose,
         createdAt: { gte: windowStart },
       },
       orderBy: { createdAt: "desc" },
@@ -110,34 +119,6 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Never allow passwordless OTP login bypass for ADMIN accounts
-    if (purpose === "LOGIN") {
-      const possibleAdmins = await prisma.user.findMany({
-        where: { role: "ADMIN" },
-        select: { id: true, phone: true },
-      });
-      const matchesAdmin = possibleAdmins.some(
-        (adm) => normalizeEgyptPhone(adm.phone) === normalizedPhone
-      );
-      if (matchesAdmin) {
-        await recordAuditLog({
-          actorId: null,
-          actorRole: "ADMIN",
-          action: "AUTH_ADMIN_OTP_BLOCKED",
-          targetType: "User",
-          request,
-          metadata: { stage: "request" },
-        });
-        return NextResponse.json(
-          {
-            error:
-              "دخول حسابات الإدارة غير مسموح عبر كود الهاتف. استخدم البريد الإلكتروني وكلمة المرور.",
-          },
-          { status: 403 }
-        );
-      }
-    }
-
     const otpCode = String(crypto.randomInt(0, 1_000_000)).padStart(6, "0");
     const codeHash = hashPhoneOtpCode(normalizedPhone, otpCode);
     const expiresAt = new Date(now.getTime() + OTP_TTL_MS);
@@ -158,14 +139,13 @@ export async function POST(request: NextRequest) {
           userId: currentUserId,
           purpose,
           codeHash,
-          attempts: 0,
           expiresAt,
           ipAddress: ip,
         },
       });
     });
 
-    await sendPhoneOtpMessage({
+    const delivery = await sendPhoneOtpMessage({
       phone: normalizedPhone,
       code: otpCode,
       purpose,
@@ -174,17 +154,22 @@ export async function POST(request: NextRequest) {
 
     await recordAuditLog({
       actorId: currentUserId,
-      actorRole: currentUserId ? "USER" : "GUEST",
-      action: "AUTH_PHONE_OTP_REQUESTED",
+      actorRole: auth.user.role,
+      action: "AUTH_PHONE_OTP_SENT",
       targetType: "PhoneOtp",
       request,
-      metadata: { purpose },
+      metadata: {
+        purpose,
+        provider: delivery.provider,
+        delivered: delivery.ok,
+      },
     });
 
     return NextResponse.json({
       ok: true,
       phone: normalizedPhone,
       cooldownSeconds: 60,
+      expiresInSeconds: Math.floor(OTP_TTL_MS / 1000),
     });
   } catch {
     return NextResponse.json(

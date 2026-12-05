@@ -249,7 +249,13 @@ export async function resolveGoogleUserLogin(
         data: {
           googleId: profile.sub,
           mustSetPassword: false,
+          emailVerifiedAt: new Date(),
         },
+      });
+    } else {
+      await prisma.user.updateMany({
+        where: { id: existingUser.id, emailVerifiedAt: null },
+        data: { emailVerifiedAt: new Date() },
       });
     }
 
@@ -281,6 +287,7 @@ export async function resolveGoogleUserLogin(
       passwordHash: hashPassword(crypto.randomBytes(24).toString("hex")),
       role: "CUSTOMER",
       googleId: profile.sub,
+      emailVerifiedAt: new Date(),
       mustSetPassword: false,
     },
     select: {

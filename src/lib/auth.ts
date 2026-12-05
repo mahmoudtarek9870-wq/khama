@@ -156,6 +156,26 @@ export function verifyPhoneOtpHash(
   return crypto.timingSafeEqual(a, b);
 }
 
+export function hashEmailOtpCode(normalizedEmail: string, rawCode: string): string {
+  const secret = getSessionSecret();
+  return crypto
+    .createHmac("sha256", secret)
+    .update(`otp-email:${normalizedEmail.toLowerCase()}:${rawCode}`)
+    .digest("hex");
+}
+
+export function verifyEmailOtpHash(
+  normalizedEmail: string,
+  submittedCode: string,
+  storedHash: string
+): boolean {
+  const candidate = hashEmailOtpCode(normalizedEmail, submittedCode);
+  const a = Buffer.from(candidate);
+  const b = Buffer.from(storedHash);
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
+
 export function generateOpaqueAuthToken(): {
   rawToken: string;
   tokenHash: string;
@@ -328,6 +348,7 @@ export interface SessionUser {
   shoppingPreference: GenderPreference;
   mustSetPassword: boolean;
   twoFactorEnabled: boolean;
+  emailVerifiedAt: string | null;
   phoneVerifiedAt: string | null;
   vendor: {
     id: string;
@@ -370,6 +391,7 @@ export async function getCurrentUser(): Promise<SessionUser | null> {
         tokenVersion: true,
         mustSetPassword: true,
         twoFactorEnabled: true,
+        emailVerifiedAt: true,
         phoneVerifiedAt: true,
         vendor: {
           select: {
@@ -404,6 +426,9 @@ export async function getCurrentUser(): Promise<SessionUser | null> {
       shoppingPreference: normalizeGenderPreference(user.shoppingPreference),
       mustSetPassword: user.mustSetPassword,
       twoFactorEnabled: user.twoFactorEnabled,
+      emailVerifiedAt: user.emailVerifiedAt
+        ? user.emailVerifiedAt.toISOString()
+        : null,
       phoneVerifiedAt: user.phoneVerifiedAt
         ? user.phoneVerifiedAt.toISOString()
         : null,

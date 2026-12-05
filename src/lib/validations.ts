@@ -121,6 +121,20 @@ export const registerSchema = z.object({
   phone: z.string().trim().min(8, "رقم الهاتف غير صحيح"),
   password: strongPasswordSchema,
   shoppingPreference: genderPreferenceSchema.optional().default("ALL"),
+  locale: z.enum(["ar", "en"]).optional(),
+});
+
+export const emailOtpVerifySchema = z.object({
+  email: z.string().trim().email("البريد الإلكتروني غير صحيح"),
+  code: z
+    .string()
+    .trim()
+    .regex(/^\d{6}$/, "كود التحقق يجب أن يتكون من 6 أرقام"),
+});
+
+export const emailOtpResendSchema = z.object({
+  email: z.string().trim().email("البريد الإلكتروني غير صحيح"),
+  locale: z.enum(["ar", "en"]).optional(),
 });
 
 export const userPreferencesUpdateSchema = z.object({
@@ -164,7 +178,9 @@ export const adminTwoFactorDisableSchema = z.object({
 
 export const phoneOtpRequestSchema = z.object({
   phone: z.string().trim().min(8, "رقم الموبايل المصري غير صحيح").max(25),
-  purpose: z.enum(["LOGIN", "VERIFY_PHONE"]).default("LOGIN"),
+  purpose: z.literal("VERIFY_PHONE", {
+    message: "هذه الخدمة متاحة لتأكيد رقم الموبايل داخل الحساب فقط",
+  }),
   locale: z.enum(["ar", "en"]).optional(),
 });
 
@@ -174,8 +190,9 @@ export const phoneOtpVerifySchema = z.object({
     .string()
     .trim()
     .regex(/^\d{6}$/, "كود التحقق يجب أن يتكون من 6 أرقام"),
-  purpose: z.enum(["LOGIN", "VERIFY_PHONE"]).default("LOGIN"),
-  name: z.string().trim().min(2).max(100).optional(),
+  purpose: z.literal("VERIFY_PHONE", {
+    message: "هذه الخدمة متاحة لتأكيد رقم الموبايل داخل الحساب فقط",
+  }),
 });
 
 export const demoSwitchSchema = z.object({

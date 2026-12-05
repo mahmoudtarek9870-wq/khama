@@ -142,6 +142,7 @@ model User {
   isActive                 Boolean   @default(true)
   shoppingPreference       String    @default("ALL")
   googleId                 String?   @unique
+  emailVerifiedAt          DateTime?
   phoneVerifiedAt          DateTime?
   mustSetPassword          Boolean   @default(false)
   twoFactorEnabled         Boolean   @default(false)
@@ -155,6 +156,7 @@ model User {
   returnRequests ReturnRequest[]
   wishlistItems  WishlistItem[]
   authTokens     AuthToken[]
+  emailOtps      EmailOtp[]
 
   @@index([isActive])
 }
@@ -589,4 +591,23 @@ model PhoneOtp {
   createdAt DateTime  @default(now())
 
   @@index([phone, purpose, createdAt])
+}
+
+model EmailOtp {
+  id         String    @id @default(cuid())
+  userId     String?
+  email      String
+  purpose    String    @default("VERIFY_EMAIL")
+  codeHash   String
+  attempts   Int       @default(0)
+  expiresAt  DateTime
+  consumedAt DateTime?
+  ipAddress  String?
+  createdAt  DateTime  @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([email, purpose, createdAt])
+  @@index([userId, purpose])
+  @@index([expiresAt])
 }

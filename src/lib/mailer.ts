@@ -198,6 +198,62 @@ export async function sendPasswordResetEmail(params: {
   });
 }
 
+export async function sendEmailVerificationOtp(params: {
+  to: string;
+  name: string;
+  code: string;
+  locale?: "ar" | "en";
+}) {
+  const isEn = params.locale === "en";
+  const safeName = escapeEmailHtml(params.name || (isEn ? "there" : "بك"));
+  const safeCode = escapeEmailHtml(params.code);
+
+  const subject = isEn
+    ? "MERSAL — Verify Your Email Address"
+    : "مرسال | MERSAL — كود تأكيد البريد الإلكتروني";
+
+  const html = `
+<!doctype html>
+<html dir="${isEn ? "ltr" : "rtl"}" lang="${isEn ? "en" : "ar"}">
+  <body style="font-family:Arial,sans-serif;background:#FAF8F5;color:#141414;padding:24px;">
+    <div style="max-width:520px;margin:0 auto;background:#ffffff;border:1px solid #E6E0D6;border-radius:16px;padding:28px;">
+      <p style="font-size:12px;letter-spacing:1.5px;font-weight:bold;color:#A45A45;margin:0 0 12px;">MERSAL | مرسال</p>
+      <h1 style="font-size:20px;margin:0 0 12px;">${
+        isEn ? `Welcome, ${safeName}!` : `أهلاً بك يا ${safeName} في مرسال!`
+      }</h1>
+      <p style="font-size:14px;line-height:1.6;color:#44403C;margin:0 0 20px;">
+        ${
+          isEn
+            ? "Use the 6-digit verification code below within 10 minutes to verify your email address and activate your MERSAL account:"
+            : "استخدم كود التحقق التالي المكون من 6 أرقام خلال 10 دقائق لتأكيد بريدك الإلكتروني وتفعيل حسابك في مرسال:"
+        }
+      </p>
+      <div style="background:#FAF8F5;border:1px solid #E6E0D6;border-radius:12px;padding:16px;text-align:center;font-family:monospace;font-size:28px;font-weight:bold;letter-spacing:6px;color:#141414;">
+        ${safeCode}
+      </div>
+      <p style="font-size:12px;color:#78716C;margin:20px 0 0;">
+        ${
+          isEn
+            ? "If you did not create an account on MERSAL, please ignore this message."
+            : "إذا لم تقم بإنشاء حساب في مرسال، يمكنك تجاهل هذه الرسالة بأمان."
+        }
+      </p>
+    </div>
+  </body>
+</html>`.trim();
+
+  const text = isEn
+    ? `Welcome ${params.name},\nYour MERSAL email verification code (valid 10 minutes): ${params.code}`
+    : `أهلاً بك يا ${params.name}،\nكود تأكيد بريدك الإلكتروني في مرسال (صالح لمدة 10 دقائق): ${params.code}`;
+
+  return sendTransactionalEmail({
+    to: params.to,
+    subject,
+    html,
+    text,
+  });
+}
+
 export async function sendVendorActivationEmail(params: {
   to: string;
   storeName: string;

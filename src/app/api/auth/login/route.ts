@@ -28,6 +28,7 @@ const USER_LOGIN_SELECT = {
   tokenVersion: true,
   mustSetPassword: true,
   twoFactorEnabled: true,
+  emailVerifiedAt: true,
   phoneVerifiedAt: true,
   vendor: {
     select: {
@@ -129,6 +130,17 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    if (!user.emailVerifiedAt) {
+      return NextResponse.json(
+        {
+          error: "يرجى تأكيد بريدك الإلكتروني أولاً لإتمام تسجيل الدخول",
+          code: "EMAIL_VERIFICATION_REQUIRED",
+          email: user.email,
+        },
+        { status: 403 }
+      );
+    }
+
     if (user.role === "ADMIN" && user.twoFactorEnabled) {
       await clearSessionCookie();
       await setTwoFactorChallengeCookie(user.id, user.tokenVersion);
@@ -155,6 +167,7 @@ export async function POST(request: NextRequest) {
         shoppingPreference: user.shoppingPreference,
         mustSetPassword: user.mustSetPassword,
         twoFactorEnabled: user.twoFactorEnabled,
+        emailVerifiedAt: user.emailVerifiedAt.toISOString(),
         phoneVerifiedAt: user.phoneVerifiedAt
           ? user.phoneVerifiedAt.toISOString()
           : null,

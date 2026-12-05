@@ -5,6 +5,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { ProductSize } from "@prisma/client";
 import {
+  hashEmailOtpCode,
   hashOpaqueToken,
   hashPassword,
   hashPhoneOtpCode,
@@ -83,6 +84,46 @@ async function loginAs(email: string, password = "khama123"): Promise<CookieJar>
   });
   assert.equal(res.status, 200, `Login failed for ${email}: ${res.text}`);
   return jar;
+}
+
+async function registerAndVerifyUser(
+  jar: CookieJar,
+  params: { name: string; email: string; phone: string; password: string }
+): Promise<string> {
+  const regRes = await api(jar, "/api/auth/register", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(params),
+  });
+  assert.equal(regRes.status, 201, `Register failed: ${regRes.text}`);
+  assert.equal(
+    (regRes.json as { requiresEmailVerification?: boolean }).requiresEmailVerification,
+    true
+  );
+  assert.ok(!jar.header().includes("khama_session="), "Unverified user must NOT receive session");
+
+  const otpRow = await prisma.emailOtp.findFirstOrThrow({
+    where: {
+      email: params.email.toLowerCase(),
+      purpose: "VERIFY_EMAIL",
+      consumedAt: null,
+    },
+    orderBy: { createdAt: "desc" },
+  });
+  const fixedCode = "654321";
+  await prisma.emailOtp.update({
+    where: { id: otpRow.id },
+    data: { codeHash: hashEmailOtpCode(params.email, fixedCode) },
+  });
+
+  const verRes = await api(jar, "/api/auth/verify-email", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email: params.email, code: fixedCode }),
+  });
+  assert.equal(verRes.status, 200, `Email verification failed: ${verRes.text}`);
+  assert.ok(jar.header().includes("khama_session="), "Verified user must receive session");
+  return (verRes.json as { user: { id: string } }).user.id;
 }
 
 async function run() {
@@ -531,18 +572,12 @@ async function run() {
     assert.equal(weakPwdReg.status, 400);
 
     const jarA = new CookieJar();
-    const regOk = await api(jarA, "/api/auth/register", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        name: "Security Test User",
-        email: secEmail,
-        phone: secPhone,
-        password: "InitPass123",
-      }),
+    const secUserId = await registerAndVerifyUser(jarA, {
+      name: "Security Test User",
+      email: secEmail,
+      phone: secPhone,
+      password: "InitPass123",
     });
-    assert.equal(regOk.status, 201);
-    const secUserId = (regOk.json as { user: { id: string } }).user.id;
     createdUserIds.push(secUserId);
 
     const jarB = await loginAs(secEmail, "InitPass123");
@@ -742,18 +777,12 @@ async function run() {
     const codUserEmail = `cod-cap-${suffix}@khama.eg`;
     const codPhone = `0119${String(crypto.randomInt(1000000, 9999999))}`;
     const codJar = new CookieJar();
-    const codReg = await api(codJar, "/api/auth/register", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        name: "COD Cap Probe",
-        email: codUserEmail,
-        phone: codPhone,
-        password: "CodUserPass123",
-      }),
+    const codUserId = await registerAndVerifyUser(codJar, {
+      name: "COD Cap Probe",
+      email: codUserEmail,
+      phone: codPhone,
+      password: "CodUserPass123",
     });
-    assert.equal(codReg.status, 201);
-    const codUserId = (codReg.json as { user: { id: string } }).user.id;
     createdUserIds.push(codUserId);
     await prisma.user.update({
       where: { id: codUserId },
@@ -856,18 +885,12 @@ async function run() {
     const fpEmail = `fp-user-${suffix}@khama.eg`;
     const fpPhone = `0107${String(crypto.randomInt(1000000, 9999999))}`;
     const fpJar = new CookieJar();
-    const fpReg = await api(fpJar, "/api/auth/register", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        name: "Forgot Reset Tester",
-        email: fpEmail,
-        phone: fpPhone,
-        password: "OldResetPass123",
-      }),
+    const fpUserId = await registerAndVerifyUser(fpJar, {
+      name: "Forgot Reset Tester",
+      email: fpEmail,
+      phone: fpPhone,
+      password: "OldResetPass123",
     });
-    assert.equal(fpReg.status, 201);
-    const fpUserId = (fpReg.json as { user: { id: string } }).user.id;
     createdUserIds.push(fpUserId);
 
     const fpUnknownRes = await api(null, "/api/auth/forgot-password", {
@@ -1040,6 +1063,7 @@ async function run() {
         phone: `0105${String(crypto.randomInt(1000000, 9999999))}`,
         passwordHash: hashPassword("AdminTwoFa123"),
         role: "ADMIN",
+        emailVerifiedAt: new Date(),
         phoneVerifiedAt: new Date(),
       },
     });
@@ -1174,106 +1198,134 @@ async function run() {
     assert.equal(afterDisable.twoFactorEnabled, false);
     assert.equal(afterDisable.twoFactorSecretEnc, null);
 
-    console.log("2️⃣1️⃣ Verifying Egyptian Phone OTP brute-force lockout, 5/15m cap, login, and ADMIN refusal...");
-    const otpLoginPhone = `0128${String(crypto.randomInt(1000000, 9999999))}`;
-    const badPhoneRes = await api(null, "/api/auth/phone/request", {
+    console.log("2️⃣1️⃣ Verifying Phone OTP restricts LOGIN, requires auth for VERIFY_PHONE, and enforces lockout + 5/15m cap...");
+    const otpPhone = `0128${String(crypto.randomInt(1000000, 9999999))}`;
+    const otpUserEmail = `otp-verify-${suffix}@khama.eg`;
+
+    // Unauthenticated callers are always blocked (401) regardless of purpose
+    const loginPurposeUnauth = await api(null, "/api/auth/phone/request", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ phone: "01999999999", purpose: "LOGIN" }),
+      body: JSON.stringify({ phone: otpPhone, purpose: "LOGIN" }),
+    });
+    assert.equal(loginPurposeUnauth.status, 401);
+
+    // Unauthenticated VERIFY_PHONE must return 401
+    const unauthPhoneReq = await api(null, "/api/auth/phone/request", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ phone: otpPhone, purpose: "VERIFY_PHONE" }),
+    });
+    assert.equal(unauthPhoneReq.status, 401);
+
+    const otpVerifyJar = new CookieJar();
+    const otpUserId = await registerAndVerifyUser(otpVerifyJar, {
+      name: "In-Account Phone Verifier",
+      email: otpUserEmail,
+      phone: otpPhone,
+      password: "PhoneVerifyPass123",
+    });
+    createdUserIds.push(otpUserId);
+
+    // Even when authenticated, purpose: "LOGIN" must be rejected with 400
+    const loginPurposeAuth = await api(otpVerifyJar, "/api/auth/phone/request", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ phone: otpPhone, purpose: "LOGIN" }),
+    });
+    assert.equal(loginPurposeAuth.status, 400);
+
+    const badPhoneRes = await api(otpVerifyJar, "/api/auth/phone/request", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ phone: "01999999999", purpose: "VERIFY_PHONE" }),
     });
     assert.equal(badPhoneRes.status, 400);
 
-    const otpReq1 = await api(null, "/api/auth/phone/request", {
+    const otpReq1 = await api(otpVerifyJar, "/api/auth/phone/request", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        phone: `+20 ${otpLoginPhone.slice(1)}`,
-        purpose: "LOGIN",
+        phone: `+20 ${otpPhone.slice(1)}`,
+        purpose: "VERIFY_PHONE",
       }),
     });
     assert.equal(otpReq1.status, 200);
-    assert.equal((otpReq1.json as { phone?: string }).phone, otpLoginPhone);
+    assert.equal((otpReq1.json as { phone?: string }).phone, otpPhone);
 
     // 5 wrong attempts lock out the OTP code cleanly
     const createdOtpRow = await prisma.phoneOtp.findFirstOrThrow({
-      where: { phone: otpLoginPhone, purpose: "LOGIN", usedAt: null },
+      where: { phone: otpPhone, purpose: "VERIFY_PHONE", usedAt: null },
       orderBy: { createdAt: "desc" },
     });
     await prisma.phoneOtp.update({
       where: { id: createdOtpRow.id },
-      data: { codeHash: hashPhoneOtpCode(otpLoginPhone, "112233") },
+      data: { codeHash: hashPhoneOtpCode(otpPhone, "112233") },
     });
     for (let a = 1; a <= 5; a++) {
-      const badTry = await api(null, "/api/auth/phone/verify", {
+      const badTry = await api(otpVerifyJar, "/api/auth/phone/verify", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          phone: otpLoginPhone,
+          phone: otpPhone,
           code: "000000",
-          purpose: "LOGIN",
+          purpose: "VERIFY_PHONE",
         }),
       });
       assert.equal(badTry.status, 401);
     }
-    const afterLockout = await api(null, "/api/auth/phone/verify", {
+    const afterLockout = await api(otpVerifyJar, "/api/auth/phone/verify", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        phone: otpLoginPhone,
+        phone: otpPhone,
         code: "112233",
-        purpose: "LOGIN",
+        purpose: "VERIFY_PHONE",
       }),
     });
     assert.equal(afterLockout.status, 400, "Locked OTP must reject even the real code");
 
-    // Verify real OTP login works cleanly with normalized Egyptian number
+    // Verify real in-account VERIFY_PHONE sets phoneVerifiedAt cleanly
     await prisma.phoneOtp.create({
       data: {
-        phone: otpLoginPhone,
-        purpose: "LOGIN",
-        codeHash: hashPhoneOtpCode(otpLoginPhone, "998877"),
+        phone: otpPhone,
+        userId: otpUserId,
+        purpose: "VERIFY_PHONE",
+        codeHash: hashPhoneOtpCode(otpPhone, "998877"),
         expiresAt: new Date(Date.now() + 5 * 60 * 1000),
         createdAt: new Date(Date.now() - 2 * 60 * 1000),
       },
     });
-    const otpLoginJar = new CookieJar();
-    const otpLoginOk = await api(otpLoginJar, "/api/auth/phone/verify", {
+    const otpVerifyOk = await api(otpVerifyJar, "/api/auth/phone/verify", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        phone: otpLoginPhone,
+        phone: otpPhone,
         code: "998877",
-        purpose: "LOGIN",
-        name: "Phone Login Customer",
+        purpose: "VERIFY_PHONE",
       }),
     });
-    assert.equal(otpLoginOk.status, 200);
-    const otpCreatedUserId = (otpLoginOk.json as { user: { id: string } }).user.id;
-    createdUserIds.push(otpCreatedUserId);
-    assert.equal((await api(otpLoginJar, "/api/orders")).status, 200);
-
-    // Admin phone number cannot sign in via Phone OTP
-    const adminOtpBlock = await api(null, "/api/auth/phone/request", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ phone: "01000000001", purpose: "LOGIN" }),
-    });
-    assert.equal(adminOtpBlock.status, 403);
+    assert.equal(otpVerifyOk.status, 200);
+    assert.ok(
+      (otpVerifyOk.json as { user?: { phoneVerifiedAt?: string | null } }).user
+        ?.phoneVerifiedAt
+    );
 
     // 5 OTPs per 15m rolling quota enforced
     await prisma.phoneOtp.createMany({
-      data: Array.from({ length: 4 }, (_, idx) => ({
-        phone: otpLoginPhone,
-        purpose: "LOGIN",
+      data: Array.from({ length: 3 }, (_, idx) => ({
+        phone: otpPhone,
+        userId: otpUserId,
+        purpose: "VERIFY_PHONE",
         codeHash: `dummy-cap-${idx}`,
         expiresAt: new Date(Date.now() + 5 * 60 * 1000),
         createdAt: new Date(Date.now() - (idx + 2) * 70 * 1000),
       })),
     });
-    const quotaHit = await api(null, "/api/auth/phone/request", {
+    const quotaHit = await api(otpVerifyJar, "/api/auth/phone/request", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ phone: otpLoginPhone, purpose: "LOGIN" }),
+      body: JSON.stringify({ phone: otpPhone, purpose: "VERIFY_PHONE" }),
     });
     assert.equal(quotaHit.status, 429);
 
@@ -1348,7 +1400,7 @@ async function run() {
     });
     assert.equal(prefRestoreAll.status, 200);
 
-    console.log("2️⃣4️⃣ Verifying login by Email OR Egyptian Phone Number + duplicate phone protection...");
+    console.log("2️⃣4️⃣ Verifying Email Verification OTP lifecycle + login by Email OR Egyptian Phone Number...");
     const phEmail = `phone-login-${suffix}@khama.eg`;
     const phLocal = `0108${String(crypto.randomInt(1000000, 9999999))}`;
     const phIntl = `+20 ${phLocal.slice(1, 4)} ${phLocal.slice(4, 7)} ${phLocal.slice(7)}`;
@@ -1357,7 +1409,8 @@ async function run() {
     );
     const phPass = "PhonePass123";
 
-    const phReg = await api(null, "/api/auth/register", {
+    const phRegJar = new CookieJar();
+    const phReg = await api(phRegJar, "/api/auth/register", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -1368,6 +1421,11 @@ async function run() {
       }),
     });
     assert.equal(phReg.status, 201);
+    assert.equal(
+      (phReg.json as { requiresEmailVerification?: boolean }).requiresEmailVerification,
+      true
+    );
+    assert.ok(!phRegJar.header().includes("khama_session="));
     const phCreatedUser = (phReg.json as { user: { id: string; phone: string } }).user;
     assert.equal(phCreatedUser.phone, phLocal);
     createdUserIds.push(phCreatedUser.id);
@@ -1384,6 +1442,68 @@ async function run() {
       }),
     });
     assert.equal(dupPhoneReg.status, 409);
+
+    // Unverified user cannot log in yet -> 403 EMAIL_VERIFICATION_REQUIRED
+    const unverifiedLogin = await api(null, "/api/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ identifier: phEmail, password: phPass }),
+    });
+    assert.equal(unverifiedLogin.status, 403);
+    assert.equal(
+      (unverifiedLogin.json as { code?: string }).code,
+      "EMAIL_VERIFICATION_REQUIRED"
+    );
+
+    // Resend immediately hits 60s cooldown -> 429
+    const resendCooldown = await api(null, "/api/auth/verify-email/resend", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: phEmail }),
+    });
+    assert.equal(resendCooldown.status, 429);
+
+    // 5 wrong email OTP attempts lock out the code cleanly
+    const emailOtpRow1 = await prisma.emailOtp.findFirstOrThrow({
+      where: { email: phEmail, purpose: "VERIFY_EMAIL", consumedAt: null },
+      orderBy: { createdAt: "desc" },
+    });
+    await prisma.emailOtp.update({
+      where: { id: emailOtpRow1.id },
+      data: { codeHash: hashEmailOtpCode(phEmail, "224466") },
+    });
+    for (let a = 1; a <= 5; a++) {
+      const badEmailTry = await api(null, "/api/auth/verify-email", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: phEmail, code: "000000" }),
+      });
+      assert.equal(badEmailTry.status, 401);
+    }
+    const emailLocked = await api(null, "/api/auth/verify-email", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: phEmail, code: "224466" }),
+    });
+    assert.equal(emailLocked.status, 400);
+
+    // Fresh Email OTP verifies account and issues khama_session immediately
+    await prisma.emailOtp.create({
+      data: {
+        userId: phCreatedUser.id,
+        email: phEmail,
+        purpose: "VERIFY_EMAIL",
+        codeHash: hashEmailOtpCode(phEmail, "778899"),
+        expiresAt: new Date(Date.now() + 10 * 60 * 1000),
+      },
+    });
+    const emailVerOk = await api(phRegJar, "/api/auth/verify-email", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: phEmail, code: "778899" }),
+    });
+    assert.equal(emailVerOk.status, 200);
+    assert.ok(phRegJar.header().includes("khama_session="));
 
     for (const variant of [phLocal, phIntl, phArabicDigits]) {
       const jar = new CookieJar();
@@ -1436,6 +1556,9 @@ async function run() {
 
     console.log("✅ ALL 24 SECURITY HTTP REGRESSION ASSERTIONS PASSED!");
   } finally {
+    await prisma.emailOtp.deleteMany({
+      where: { createdAt: { gte: testStartedAt } },
+    });
     await prisma.phoneOtp.deleteMany({
       where: { createdAt: { gte: testStartedAt } },
     });

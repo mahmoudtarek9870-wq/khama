@@ -122,6 +122,7 @@ async function main() {
         passwordHash: defaultPass,
         role: UserRole.CUSTOMER,
         phoneVerifiedAt: verifiedNow,
+        emailVerifiedAt: verifiedNow,
       },
     }),
     prisma.user.create({
@@ -132,6 +133,7 @@ async function main() {
         passwordHash: defaultPass,
         role: UserRole.CUSTOMER,
         phoneVerifiedAt: verifiedNow,
+        emailVerifiedAt: verifiedNow,
       },
     }),
     prisma.user.create({
@@ -142,6 +144,7 @@ async function main() {
         passwordHash: defaultPass,
         role: UserRole.ADMIN,
         phoneVerifiedAt: verifiedNow,
+        emailVerifiedAt: verifiedNow,
       },
     }),
     prisma.user.create({
@@ -152,6 +155,7 @@ async function main() {
         passwordHash: defaultPass,
         role: UserRole.VENDOR,
         phoneVerifiedAt: verifiedNow,
+        emailVerifiedAt: verifiedNow,
       },
     }),
     prisma.user.create({
@@ -162,6 +166,7 @@ async function main() {
         passwordHash: defaultPass,
         role: UserRole.VENDOR,
         phoneVerifiedAt: verifiedNow,
+        emailVerifiedAt: verifiedNow,
       },
     }),
     prisma.user.create({
@@ -172,6 +177,7 @@ async function main() {
         passwordHash: defaultPass,
         role: UserRole.VENDOR,
         phoneVerifiedAt: verifiedNow,
+        emailVerifiedAt: verifiedNow,
       },
     }),
     prisma.user.create({
@@ -182,6 +188,7 @@ async function main() {
         passwordHash: defaultPass,
         role: UserRole.VENDOR,
         phoneVerifiedAt: verifiedNow,
+        emailVerifiedAt: verifiedNow,
       },
     }),
     prisma.user.create({
@@ -192,6 +199,7 @@ async function main() {
         passwordHash: defaultPass,
         role: UserRole.VENDOR,
         phoneVerifiedAt: verifiedNow,
+        emailVerifiedAt: verifiedNow,
       },
     }),
   ]);
