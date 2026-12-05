@@ -53,7 +53,14 @@ export async function GET() {
               include: {
                 variant: {
                   include: {
-                    product: { select: { id: true, title: true, slug: true } },
+                    product: {
+                      select: {
+                        id: true,
+                        title: true,
+                        titleEn: true,
+                        slug: true,
+                      },
+                    },
                     images: { orderBy: { sortOrder: "asc" }, take: 1 },
                   },
                 },
@@ -65,7 +72,9 @@ export async function GET() {
           where: { vendorId: vendor.id },
           orderBy: { createdAt: "desc" },
           include: {
-            category: { select: { id: true, name: true, slug: true } },
+            category: {
+              select: { id: true, name: true, nameEn: true, slug: true },
+            },
             variants: { orderBy: [{ colorName: "asc" }, { size: "asc" }] },
             images: { orderBy: { sortOrder: "asc" }, take: 2 },
           },
@@ -86,7 +95,14 @@ export async function GET() {
               include: {
                 variant: {
                   include: {
-                    product: { select: { id: true, title: true, slug: true } },
+                    product: {
+                      select: {
+                        id: true,
+                        title: true,
+                        titleEn: true,
+                        slug: true,
+                      },
+                    },
                   },
                 },
               },

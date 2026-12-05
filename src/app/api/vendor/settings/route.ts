@@ -22,8 +22,18 @@ export async function PATCH(request: NextRequest) {
     const updated = await prisma.vendor.update({
       where: { id: user.vendor.id },
       data: {
+        storeNameEn:
+          parsed.data.storeNameEn !== undefined
+            ? parsed.data.storeNameEn
+            : undefined,
         bio: parsed.data.bio,
+        bioEn:
+          parsed.data.bioEn !== undefined ? parsed.data.bioEn : undefined,
         returnPolicy: parsed.data.returnPolicy,
+        returnPolicyEn:
+          parsed.data.returnPolicyEn !== undefined
+            ? parsed.data.returnPolicyEn
+            : undefined,
         freeShippingThreshold:
           parsed.data.freeShippingThreshold === 0
             ? null

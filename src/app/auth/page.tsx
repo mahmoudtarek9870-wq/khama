@@ -4,10 +4,13 @@ import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import { LogIn, LogOut, UserPlus } from "lucide-react";
 import { useAuthCart } from "@/components/AuthCartProvider";
+import { useLocale } from "@/components/I18nProvider";
 
 export default function AuthPage() {
   const router = useRouter();
   const { user, refreshUser, logout, showToast } = useAuthCart();
+  const { locale } = useLocale();
+  const isEn = locale === "en";
   const [mode, setMode] = useState<"login" | "register">("login");
 
   const [name, setName] = useState("");
@@ -34,14 +37,24 @@ export default function AuthPage() {
       });
       const data = await res.json();
       if (!res.ok) {
-        showToast(data.error || "تعذر إتمام العملية", "error");
+        showToast(
+          data.error ||
+            (isEn ? "Unable to complete request" : "تعذر إتمام العملية"),
+          "error"
+        );
         return;
       }
 
       localStorage.removeItem("khama_manual_logout");
       await refreshUser();
       showToast(
-        mode === "login" ? "تم تسجيل الدخول بنجاح" : "تم إنشاء حسابك بنجاح"
+        mode === "login"
+          ? isEn
+            ? "Signed in successfully"
+            : "تم تسجيل الدخول بنجاح"
+          : isEn
+            ? "Account created successfully"
+            : "تم إنشاء حسابك بنجاح"
       );
       router.push(
         data.user?.role === "ADMIN"
@@ -51,10 +64,19 @@ export default function AuthPage() {
           : "/"
       );
     } catch {
-      showToast("حدث خطأ في الاتصال", "error");
+      showToast(isEn ? "Connection error" : "حدث خطأ في الاتصال", "error");
     } finally {
       setLoading(false);
     }
+  };
+
+  const roleLabel = (role: string) => {
+    if (!isEn) {
+      if (role === "ADMIN") return "إدارة";
+      if (role === "VENDOR") return "تاجر";
+      return "مشتري";
+    }
+    return role;
   };
 
   return (
@@ -64,41 +86,44 @@ export default function AuthPage() {
           <div className="rounded-2xl bg-[#FAF8F5] border border-[#E6E0D6] p-4 flex items-center justify-between gap-3">
             <div className="text-xs space-y-0.5">
               <p className="font-extrabold text-sm text-[#141414]">
-                مسجل حالياً: {user.name}
+                {isEn ? `Signed in as: ${user.name}` : `مسجل حالياً: ${user.name}`}
               </p>
               <p className="text-stone-500">
-                {user.email} · {user.role}
+                <span dir="ltr">{user.email}</span> · {roleLabel(user.role)}
               </p>
             </div>
-            <button suppressHydrationWarning
+            <button
+              suppressHydrationWarning
               type="button"
               onClick={logout}
               className="px-3.5 py-2 rounded-full border border-stone-300 text-xs font-bold hover:bg-red-50 hover:text-red-700 hover:border-red-200 inline-flex items-center gap-1.5 cursor-pointer"
             >
               <LogOut className="w-3.5 h-3.5" />
-              <span>خروج</span>
+              <span>{isEn ? "Sign out" : "خروج"}</span>
             </button>
           </div>
         )}
 
         <div className="grid grid-cols-2 gap-2 p-1 rounded-full bg-[#FAF8F5] border border-[#E6E0D6]">
-          <button suppressHydrationWarning
+          <button
+            suppressHydrationWarning
             type="button"
             onClick={() => setMode("login")}
             className={`py-2.5 rounded-full text-xs font-extrabold transition cursor-pointer ${
               mode === "login" ? "bg-[#141414] text-white" : "text-stone-600"
             }`}
           >
-            تسجيل الدخول
+            {isEn ? "Sign In" : "تسجيل الدخول"}
           </button>
-          <button suppressHydrationWarning
+          <button
+            suppressHydrationWarning
             type="button"
             onClick={() => setMode("register")}
             className={`py-2.5 rounded-full text-xs font-extrabold transition cursor-pointer ${
               mode === "register" ? "bg-[#141414] text-white" : "text-stone-600"
             }`}
           >
-            حساب مشتري جديد
+            {isEn ? "Create Customer Account" : "حساب مشتري جديد"}
           </button>
         </div>
 
@@ -107,9 +132,10 @@ export default function AuthPage() {
             <>
               <div className="space-y-1.5">
                 <label className="text-xs font-bold text-stone-600 block">
-                  الاسم الكامل
+                  {isEn ? "Full Name" : "الاسم الكامل"}
                 </label>
-                <input suppressHydrationWarning
+                <input
+                  suppressHydrationWarning
                   type="text"
                   required
                   value={name}
@@ -119,14 +145,16 @@ export default function AuthPage() {
               </div>
               <div className="space-y-1.5">
                 <label className="text-xs font-bold text-stone-600 block">
-                  رقم الموبايل
+                  {isEn ? "Mobile Number" : "رقم الموبايل"}
                 </label>
-                <input suppressHydrationWarning
+                <input
+                  suppressHydrationWarning
                   type="tel"
                   required
+                  dir="ltr"
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
-                  className="w-full rounded-xl border border-[#E6E0D6] bg-[#FAF8F5] px-4 py-3 text-sm focus:outline-none focus:border-[#141414]"
+                  className="w-full rounded-xl border border-[#E6E0D6] bg-[#FAF8F5] px-4 py-3 text-sm text-start focus:outline-none focus:border-[#141414]"
                 />
               </div>
             </>
@@ -134,23 +162,26 @@ export default function AuthPage() {
 
           <div className="space-y-1.5">
             <label className="text-xs font-bold text-stone-600 block">
-              البريد الإلكتروني
+              {isEn ? "Email Address" : "البريد الإلكتروني"}
             </label>
-            <input suppressHydrationWarning
+            <input
+              suppressHydrationWarning
               type="email"
               required
+              dir="ltr"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="customer@khama.eg"
-              className="w-full rounded-xl border border-[#E6E0D6] bg-[#FAF8F5] px-4 py-3 text-sm focus:outline-none focus:border-[#141414]"
+              className="w-full rounded-xl border border-[#E6E0D6] bg-[#FAF8F5] px-4 py-3 text-sm text-start focus:outline-none focus:border-[#141414]"
             />
           </div>
 
           <div className="space-y-1.5">
             <label className="text-xs font-bold text-stone-600 block">
-              كلمة المرور
+              {isEn ? "Password" : "كلمة المرور"}
             </label>
-            <input suppressHydrationWarning
+            <input
+              suppressHydrationWarning
               type="password"
               required
               value={password}
@@ -160,7 +191,8 @@ export default function AuthPage() {
             />
           </div>
 
-          <button suppressHydrationWarning
+          <button
+            suppressHydrationWarning
             type="submit"
             disabled={loading}
             className="w-full py-3.5 rounded-full bg-[#141414] text-white font-extrabold text-sm hover:bg-[#A45A45] transition flex items-center justify-center gap-2 cursor-pointer"
@@ -172,18 +204,37 @@ export default function AuthPage() {
             )}
             <span>
               {loading
-                ? "جاري التنفيذ..."
+                ? isEn
+                  ? "Processing..."
+                  : "جاري التنفيذ..."
                 : mode === "login"
-                ? "دخول"
+                ? isEn
+                  ? "Sign In"
+                  : "دخول"
+                : isEn
+                ? "Create Account"
                 : "إنشاء حساب"}
             </span>
           </button>
         </form>
 
         <div className="pt-4 border-t border-stone-100 text-[11px] text-stone-500 space-y-1">
-          <p className="font-bold text-stone-700">حسابات تجريبية (كلمة المرور: khama123):</p>
-          <p>مشتري: customer@khama.eg · إدارة: admin@khama.eg</p>
-          <p>تاجر: cairo-street@khama.eg / nile-basics@khama.eg</p>
+          <p className="font-bold text-stone-700">
+            {isEn
+              ? "Demo accounts (Password: khama123):"
+              : "حسابات تجريبية (كلمة المرور: khama123):"}
+          </p>
+          <p>
+            {isEn ? "Customer: " : "مشتري: "}
+            <span dir="ltr">customer@khama.eg</span> ·{" "}
+            {isEn ? "Admin: " : "إدارة: "}
+            <span dir="ltr">admin@khama.eg</span>
+          </p>
+          <p>
+            {isEn ? "Vendors: " : "تاجر: "}
+            <span dir="ltr">cairo-street@khama.eg</span> ·{" "}
+            <span dir="ltr">nile-basics@khama.eg</span>
+          </p>
         </div>
       </div>
     </div>

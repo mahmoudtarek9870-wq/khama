@@ -18,6 +18,10 @@ import {
   Trash2,
   Truck,
   Upload,
+  ChevronDown,
+  ChevronUp,
+  Languages,
+  Pencil,
   Wallet,
   X,
 } from "lucide-react";
@@ -33,21 +37,29 @@ import type {
   VendorStatus,
 } from "@prisma/client";
 import { useAuthCart } from "@/components/AuthCartProvider";
+import { useLocale } from "@/components/I18nProvider";
 import {
   COURIER_LABELS,
+  COURIER_LABELS_EN,
   PAYMENT_METHOD_LABELS,
+  PAYMENT_METHOD_LABELS_EN,
   PRODUCT_SIZES,
   RETURN_STATUS_LABELS,
+  RETURN_STATUS_LABELS_EN,
   RETURN_TYPE_LABELS,
+  RETURN_TYPE_LABELS_EN,
   VENDOR_ORDER_STATUS_LABELS,
+  VENDOR_ORDER_STATUS_LABELS_EN,
   VENDOR_STATUS_LABELS,
+  VENDOR_STATUS_LABELS_EN,
   formatEGP,
   getGovernorateLabel,
+  localizeRecordLabel,
 } from "@/lib/constants";
 import type { GarmentType } from "@/lib/garment-svg";
 import {
-  CUT_TYPE_LABELS,
   extractCutTypeFromChart,
+  getCutTypeLabel,
   type GarmentCutType,
 } from "@/lib/fit-finder";
 
@@ -79,7 +91,7 @@ interface VendorOrderRow {
       size: ProductSize;
       colorName: string;
       colorHex: string;
-      product: { title: string; slug: string };
+      product: { title: string; titleEn?: string | null; slug: string };
     };
   }[];
 }
@@ -87,11 +99,14 @@ interface VendorOrderRow {
 interface VendorProductRow {
   id: string;
   title: string;
+  titleEn?: string | null;
+  description?: string;
+  descriptionEn?: string | null;
   slug: string;
   basePrice: number;
   sizeChartJson: string;
   isActive: boolean;
-  category: { id: string; name: string };
+  category: { id: string; name: string; nameEn?: string | null };
   images: { imageUrl: string }[];
   variants: {
     id: string;
@@ -120,7 +135,7 @@ interface VendorReturnRow {
     variant: {
       size: ProductSize;
       colorName: string;
-      product: { title: string };
+      product: { title: string; titleEn?: string | null };
     };
   };
 }
@@ -138,9 +153,12 @@ interface DashboardPayload {
   vendor: {
     id: string;
     storeName: string;
+    storeNameEn?: string | null;
     slug: string;
     bio: string;
+    bioEn?: string | null;
     returnPolicy: string;
+    returnPolicyEn?: string | null;
     commissionRate: number;
     freeShippingThreshold: number | null;
     status: VendorStatus;
@@ -160,7 +178,7 @@ interface DashboardPayload {
   products: VendorProductRow[];
   returns: VendorReturnRow[];
   promoCodes: VendorPromoRow[];
-  categories: { id: string; name: string; slug: string }[];
+  categories: { id: string; name: string; nameEn?: string | null; slug: string }[];
 }
 
 type VariantDraft = {
@@ -173,6 +191,9 @@ type VariantDraft = {
 
 export default function VendorDashboardPage() {
   const { user, switchDemoRole, showToast } = useAuthCart();
+  const { locale, localize } = useLocale();
+  const isEn = locale === "en";
+
   const [data, setData] = useState<DashboardPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<
@@ -180,13 +201,15 @@ export default function VendorDashboardPage() {
   >("orders");
 
   const [packingOrderId, setPackingOrderId] = useState<string | null>(null);
-
-  // Variant inline stock edits
   const [stockDrafts, setStockDrafts] = useState<Record<string, number>>({});
 
   // Settings form
+  const [storeNameEn, setStoreNameEn] = useState("");
   const [bio, setBio] = useState("");
+  const [bioEn, setBioEn] = useState("");
   const [returnPolicy, setReturnPolicy] = useState("");
+  const [returnPolicyEn, setReturnPolicyEn] = useState("");
+  const [showSettingsTranslation, setShowSettingsTranslation] = useState(false);
   const [freeThreshold, setFreeThreshold] = useState("");
   const [telegramChatId, setTelegramChatId] = useState("");
   const [telegramEnabled, setTelegramEnabled] = useState(true);
@@ -200,9 +223,12 @@ export default function VendorDashboardPage() {
   // Add Product Modal
   const [addProductOpen, setAddProductOpen] = useState(false);
   const [newTitle, setNewTitle] = useState("");
+  const [newTitleEn, setNewTitleEn] = useState("");
   const [newCategoryId, setNewCategoryId] = useState("");
   const [newPrice, setNewPrice] = useState("850");
   const [newDescription, setNewDescription] = useState("");
+  const [newDescriptionEn, setNewDescriptionEn] = useState("");
+  const [showAddProductEn, setShowAddProductEn] = useState(false);
   const [newGarmentType, setNewGarmentType] = useState<GarmentType>("tee");
   const [newCutType, setNewCutType] = useState<GarmentCutType>("REGULAR");
   const [uploadedImageUrl, setUploadedImageUrl] = useState("");
@@ -224,6 +250,17 @@ export default function VendorDashboardPage() {
     },
   ]);
 
+  // Edit Product Details / Optional Translation Modal
+  const [editingProduct, setEditingProduct] = useState<VendorProductRow | null>(
+    null
+  );
+  const [editTitle, setEditTitle] = useState("");
+  const [editTitleEn, setEditTitleEn] = useState("");
+  const [editDescription, setEditDescription] = useState("");
+  const [editDescriptionEn, setEditDescriptionEn] = useState("");
+  const [showEditProductEn, setShowEditProductEn] = useState(false);
+  const [savingProductEdit, setSavingProductEdit] = useState(false);
+
   const loadDashboard = useCallback(async () => {
     await Promise.resolve();
     if (!user || user.role !== "VENDOR") {
@@ -237,8 +274,11 @@ export default function VendorDashboardPage() {
       if (res.ok) {
         const json = (await res.json()) as DashboardPayload;
         setData(json);
+        setStoreNameEn(json.vendor.storeNameEn ?? "");
         setBio(json.vendor.bio);
+        setBioEn(json.vendor.bioEn ?? "");
         setReturnPolicy(json.vendor.returnPolicy);
+        setReturnPolicyEn(json.vendor.returnPolicyEn ?? "");
         setFreeThreshold(
           json.vendor.freeShippingThreshold?.toString() ?? ""
         );
@@ -260,10 +300,10 @@ export default function VendorDashboardPage() {
   }, [user]);
 
   useEffect(() => {
-    const t = setTimeout(() => {
+    const timer = setTimeout(() => {
       void loadDashboard();
     }, 0);
-    return () => clearTimeout(t);
+    return () => clearTimeout(timer);
   }, [loadDashboard]);
 
   const handleMarkReadyForPickup = async (orderId: string) => {
@@ -278,10 +318,18 @@ export default function VendorDashboardPage() {
       });
       const json = await res.json();
       if (!res.ok) {
-        showToast(json.error || "تعذر تحديث حالة الطلب", "error");
+        showToast(
+          json.error ||
+            (isEn ? "Failed to update order status" : "تعذر تحديث حالة الطلب"),
+          "error"
+        );
         return;
       }
-      showToast("تم تجهيز الشحنة وتحديدها «جاهز للاستلام»");
+      showToast(
+        isEn
+          ? 'Shipment packed and marked "Ready for Pickup"'
+          : "تم تجهيز الشحنة وتحديدها «جاهز للاستلام»"
+      );
       await loadDashboard();
     } finally {
       setPackingOrderId(null);
@@ -297,10 +345,14 @@ export default function VendorDashboardPage() {
     });
     const json = await res.json();
     if (!res.ok) {
-      showToast(json.error || "تعذر تحديث المخزون", "error");
+      showToast(
+        json.error ||
+          (isEn ? "Failed to update stock" : "تعذر تحديث المخزون"),
+        "error"
+      );
       return;
     }
-    showToast("تم تحديث المخزون بنجاح");
+    showToast(isEn ? "Inventory updated" : "تم تحديث المخزون بنجاح");
     await loadDashboard();
   };
 
@@ -314,7 +366,15 @@ export default function VendorDashboardPage() {
       body: JSON.stringify({ isActive: !isActive }),
     });
     if (res.ok) {
-      showToast(!isActive ? "تم تفعيل المنتج في المتجر" : "تم إخفاء المنتج");
+      showToast(
+        !isActive
+          ? isEn
+            ? "Product activated in store"
+            : "تم تفعيل المنتج في المتجر"
+          : isEn
+          ? "Product hidden from store"
+          : "تم إخفاء المنتج"
+      );
       await loadDashboard();
     }
   };
@@ -329,10 +389,63 @@ export default function VendorDashboardPage() {
       body: JSON.stringify({ cutType }),
     });
     if (res.ok) {
-      showToast(`تم تحديث قصّة القطعة إلى ${CUT_TYPE_LABELS[cutType]}`);
+      showToast(
+        isEn
+          ? `Fit cut updated to ${getCutTypeLabel(cutType, "en")}`
+          : `تم تحديث قصّة القطعة إلى ${getCutTypeLabel(cutType, "ar")}`
+      );
       await loadDashboard();
     } else {
-      showToast("تعذر تحديث قصّة القطعة", "error");
+      showToast(
+        isEn ? "Failed to update garment fit cut" : "تعذر تحديث قصّة القطعة",
+        "error"
+      );
+    }
+  };
+
+  const openEditProductModal = (product: VendorProductRow) => {
+    setEditingProduct(product);
+    setEditTitle(product.title);
+    setEditTitleEn(product.titleEn ?? "");
+    setEditDescription(product.description ?? "");
+    setEditDescriptionEn(product.descriptionEn ?? "");
+    setShowEditProductEn(Boolean(product.titleEn || product.descriptionEn));
+  };
+
+  const handleSaveProductEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingProduct) return;
+    setSavingProductEdit(true);
+    try {
+      const payload: Record<string, unknown> = {
+        title: editTitle,
+        titleEn: editTitleEn,
+        descriptionEn: editDescriptionEn,
+      };
+      if (editDescription.trim().length >= 10) {
+        payload.description = editDescription;
+      }
+      const res = await fetch(`/api/vendor/products/${editingProduct.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        showToast(
+          json.error ||
+            (isEn ? "Failed to update product" : "تعذر تحديث المنتج"),
+          "error"
+        );
+        return;
+      }
+      showToast(
+        isEn ? "Product details saved" : "تم تحديث بيانات المنتج بنجاح"
+      );
+      setEditingProduct(null);
+      await loadDashboard();
+    } finally {
+      setSavingProductEdit(false);
     }
   };
 
@@ -346,11 +459,25 @@ export default function VendorDashboardPage() {
       body: JSON.stringify({ status }),
     });
     if (res.ok) {
-      showToast(`تم تحديث طلب الاستبدال إلى: ${RETURN_STATUS_LABELS[status]}`);
+      const statusLabel = localizeRecordLabel(
+        RETURN_STATUS_LABELS,
+        RETURN_STATUS_LABELS_EN,
+        status,
+        locale
+      );
+      showToast(
+        isEn
+          ? `Return request updated to: ${statusLabel}`
+          : `تم تحديث طلب الاستبدال إلى: ${statusLabel}`
+      );
       await loadDashboard();
     } else {
       const json = await res.json();
-      showToast(json.error || "تعذر تحديث الطلب", "error");
+      showToast(
+        json.error ||
+          (isEn ? "Failed to update request" : "تعذر تحديث الطلب"),
+        "error"
+      );
     }
   };
 
@@ -360,8 +487,11 @@ export default function VendorDashboardPage() {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
+        storeNameEn: storeNameEn.trim() || null,
         bio,
+        bioEn: bioEn.trim() || null,
         returnPolicy,
+        returnPolicyEn: returnPolicyEn.trim() || null,
         freeShippingThreshold: freeThreshold ? Number(freeThreshold) : null,
         telegramChatId: telegramChatId.trim() || null,
         telegramNotificationsEnabled: telegramEnabled,
@@ -369,10 +499,16 @@ export default function VendorDashboardPage() {
     });
     const json = await res.json();
     if (!res.ok) {
-      showToast(json.error || "تعذر حفظ الإعدادات", "error");
+      showToast(
+        json.error ||
+          (isEn ? "Failed to save settings" : "تعذر حفظ الإعدادات"),
+        "error"
+      );
       return;
     }
-    showToast("تم حفظ إعدادات المتجر بنجاح");
+    showToast(
+      isEn ? "Store settings saved" : "تم حفظ إعدادات المتجر بنجاح"
+    );
     await loadDashboard();
   };
 
@@ -390,11 +526,19 @@ export default function VendorDashboardPage() {
     });
     const json = await res.json();
     if (!res.ok) {
-      showToast(json.error || "تعذر إنشاء الكود", "error");
+      showToast(
+        json.error ||
+          (isEn ? "Failed to create promo code" : "تعذر إنشاء الكود"),
+        "error"
+      );
       return;
     }
     setPromoCode("");
-    showToast(`تم إنشاء كود الخصم ${json.promo.code}`);
+    showToast(
+      isEn
+        ? `Promo code ${json.promo.code} created`
+        : `تم إنشاء كود الخصم ${json.promo.code}`
+    );
     await loadDashboard();
   };
 
@@ -419,11 +563,15 @@ export default function VendorDashboardPage() {
       const res = await fetch("/api/upload", { method: "POST", body: fd });
       const json = await res.json();
       if (!res.ok) {
-        showToast(json.error || "تعذر رفع الصورة", "error");
+        showToast(
+          json.error ||
+            (isEn ? "Failed to upload image" : "تعذر رفع الصورة"),
+          "error"
+        );
         return;
       }
       setUploadedImageUrl(json.url);
-      showToast("تم رفع الصورة بنجاح");
+      showToast(isEn ? "Image uploaded" : "تم رفع الصورة بنجاح");
     } finally {
       setUploadingImage(false);
     }
@@ -431,7 +579,7 @@ export default function VendorDashboardPage() {
 
   const handleCreateProduct = async (e: React.FormEvent) => {
     e.preventDefault();
-    const brandName = data?.vendor.storeName || "KHAMA";
+    const brandName = data?.vendor.storeName || "MERSAL";
     const imageUrls = uploadedImageUrl.trim()
       ? [uploadedImageUrl.trim()]
       : undefined;
@@ -450,8 +598,10 @@ export default function VendorDashboardPage() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         title: newTitle,
+        titleEn: newTitleEn.trim() || null,
         categoryId: newCategoryId,
         description: newDescription,
+        descriptionEn: newDescriptionEn.trim() || null,
         basePrice: Number(newPrice),
         cutType: newCutType,
         imageUrls,
@@ -460,14 +610,24 @@ export default function VendorDashboardPage() {
     });
     const json = await res.json();
     if (!res.ok) {
-      showToast(json.error || "تعذر إضافة المنتج", "error");
+      showToast(
+        json.error || (isEn ? "Failed to add product" : "تعذر إضافة المنتج"),
+        "error"
+      );
       return;
     }
 
-    showToast("تمت إضافة المنتج ومتغيراته للمتجر بنجاح");
+    showToast(
+      isEn
+        ? "Product and variants added to your store"
+        : "تمت إضافة المنتج ومتغيراته للمتجر بنجاح"
+    );
     setAddProductOpen(false);
     setNewTitle("");
+    setNewTitleEn("");
     setNewDescription("");
+    setNewDescriptionEn("");
+    setShowAddProductEn(false);
     setUploadedImageUrl("");
     await loadDashboard();
   };
@@ -477,25 +637,41 @@ export default function VendorDashboardPage() {
       <div className="max-w-3xl mx-auto px-4 sm:px-6 py-16">
         <div className="bg-white rounded-3xl border border-[#E6E0D6] p-10 text-center space-y-5">
           <Store className="w-12 h-12 text-[#A45A45] mx-auto" />
-          <h1 className="text-2xl font-extrabold">لوحة تحكم التاجر</h1>
+          <h1 className="text-2xl font-extrabold">
+            {isEn ? "Vendor Control Panel" : "لوحة تحكم التاجر"}
+          </h1>
           <p className="text-sm text-stone-600">
-            اختر أحد البراندات المصرية الـ 4 للمعاينة الفورية أو سجّل الدخول
-            بحساب تاجر.
+            {isEn
+              ? "Choose one of the 4 demo Egyptian brands below for instant preview or sign in with a merchant account."
+              : "اختر أحد المتاجر المصرية الـ 4 للمعاينة الفورية أو سجّل الدخول بحساب تاجر."}
           </p>
           <div className="flex flex-wrap justify-center gap-2.5">
             {[
-              { slug: "cairo-street", label: "كايرو ستريت" },
-              { slug: "nile-basics", label: "نيل بيزكس" },
-              { slug: "setti-style", label: "سِتّي ستايل" },
-              { slug: "urban-denim", label: "أوربان دنيم" },
+              {
+                slug: "cairo-street",
+                label: isEn ? "Cairo Street" : "كايرو ستريت",
+              },
+              {
+                slug: "nile-basics",
+                label: isEn ? "Nile Basics" : "نيل بيزكس",
+              },
+              {
+                slug: "setti-style",
+                label: isEn ? "Setti Style" : "سِتّي ستايل",
+              },
+              {
+                slug: "urban-denim",
+                label: isEn ? "Urban Denim" : "أوربان دنيم",
+              },
             ].map((b) => (
-              <button suppressHydrationWarning
+              <button
+                suppressHydrationWarning
                 key={b.slug}
                 type="button"
                 onClick={() => switchDemoRole("VENDOR", b.slug)}
                 className="px-5 py-2.5 rounded-full bg-[#141414] text-white text-xs font-bold hover:bg-[#A45A45] transition cursor-pointer"
               >
-                الدخول كتاجر: {b.label}
+                {isEn ? `Sign in as: ${b.label}` : `الدخول كتاجر: ${b.label}`}
               </button>
             ))}
           </div>
@@ -518,20 +694,20 @@ export default function VendorDashboardPage() {
   }
 
   const { vendor, kpis } = data;
+  const vendorDisplayName = localize(vendor.storeName, vendor.storeNameEn);
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 space-y-8">
-      {/* Brand Header */}
       <div className="bg-white rounded-3xl border border-[#E6E0D6] p-6 flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-4">
           <img
             src={vendor.logoUrl}
-            alt={vendor.storeName}
+            alt={vendorDisplayName}
             className="w-16 h-16 rounded-2xl border border-stone-200"
           />
           <div>
             <div className="flex items-center gap-2">
-              <h1 className="text-2xl font-extrabold">{vendor.storeName}</h1>
+              <h1 className="text-2xl font-extrabold">{vendorDisplayName}</h1>
               {vendor.isVerified && (
                 <BadgeCheck className="w-5 h-5 text-[#A45A45]" />
               )}
@@ -542,14 +718,22 @@ export default function VendorDashboardPage() {
                     : "bg-amber-100 text-amber-800"
                 }`}
               >
-                {VENDOR_STATUS_LABELS[vendor.status]}
+                {localizeRecordLabel(
+                  VENDOR_STATUS_LABELS,
+                  VENDOR_STATUS_LABELS_EN,
+                  vendor.status,
+                  locale
+                )}
               </span>
             </div>
             <p className="text-xs text-stone-500 mt-1">
-              نسبة عمولة المنصة المتفق عليها: {vendor.commissionRate}% · الشحن
-              المجاني:{" "}
+              {isEn
+                ? `Agreed platform commission: ${vendor.commissionRate}% · Free shipping threshold: `
+                : `نسبة عمولة المنصة المتفق عليها: ${vendor.commissionRate}% · الشحن المجاني: `}
               {vendor.freeShippingThreshold
-                ? formatEGP(vendor.freeShippingThreshold)
+                ? formatEGP(vendor.freeShippingThreshold, locale)
+                : isEn
+                ? "Disabled"
                 : "غير مفعل"}
             </p>
           </div>
@@ -561,84 +745,101 @@ export default function VendorDashboardPage() {
             className="px-4 py-2.5 rounded-full bg-[#141414] text-white text-xs font-extrabold hover:bg-[#A45A45] transition inline-flex items-center gap-1.5"
           >
             <Wallet className="w-3.5 h-3.5" />
-            <span>المستحقات والحسابات</span>
+            <span>
+              {isEn ? "Payouts & Ledger" : "المستحقات والحسابات"}
+            </span>
           </Link>
           <Link
             href={`/brand/${vendor.slug}`}
             className="px-4 py-2.5 rounded-full bg-[#FAF8F5] border border-[#E6E0D6] text-xs font-extrabold hover:border-[#141414] inline-flex items-center gap-1.5"
           >
-            <span>معاينة صفحة البراند</span>
+            <span>{isEn ? "View Storefront" : "معاينة صفحة المتجر"}</span>
             <ExternalLink className="w-3.5 h-3.5" />
           </Link>
         </div>
       </div>
 
-      {/* KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-white rounded-2xl border border-[#E6E0D6] p-5 space-y-2">
           <div className="flex items-center justify-between text-xs font-bold text-stone-500">
-            <span>إجمالي المبيعات</span>
+            <span>{isEn ? "Total Sales" : "إجمالي المبيعات"}</span>
             <DollarSign className="w-4 h-4 text-[#141414]" />
           </div>
-          <div className="text-2xl font-extrabold">{formatEGP(kpis.totalSales)}</div>
+          <div className="text-2xl font-extrabold">
+            {formatEGP(kpis.totalSales, locale)}
+          </div>
         </div>
 
         <div className="bg-white rounded-2xl border border-[#E6E0D6] p-5 space-y-2">
           <div className="flex items-center justify-between text-xs font-bold text-stone-500">
-            <span>عمولة المنصة ({vendor.commissionRate}%)</span>
+            <span>
+              {isEn
+                ? `Platform Commission (${vendor.commissionRate}%)`
+                : `عمولة المنصة (${vendor.commissionRate}%)`}
+            </span>
             <Percent className="w-4 h-4 text-[#A45A45]" />
           </div>
           <div className="text-2xl font-extrabold text-[#A45A45]">
-            {formatEGP(kpis.totalCommission)}
+            {formatEGP(kpis.totalCommission, locale)}
           </div>
         </div>
 
         <div className="bg-white rounded-2xl border border-[#E6E0D6] p-5 space-y-2">
           <div className="flex items-center justify-between text-xs font-bold text-stone-500">
-            <span>صافي المستحقات</span>
+            <span>{isEn ? "Net Earnings" : "صافي المستحقات"}</span>
             <Wallet className="w-4 h-4 text-emerald-700" />
           </div>
           <div className="text-2xl font-extrabold text-emerald-800">
-            {formatEGP(kpis.netPayout)}
+            {formatEGP(kpis.netPayout, locale)}
           </div>
         </div>
 
         <div className="bg-white rounded-2xl border border-[#E6E0D6] p-5 space-y-2">
           <div className="flex items-center justify-between text-xs font-bold text-stone-500">
-            <span>الطلبات قيد التنفيذ</span>
+            <span>{isEn ? "Active Orders" : "الطلبات قيد التنفيذ"}</span>
             <Package className="w-4 h-4 text-amber-600" />
           </div>
-          <div className="text-2xl font-extrabold">{kpis.activeOrdersCount}</div>
+          <div className="text-2xl font-extrabold">
+            {kpis.activeOrdersCount}
+          </div>
         </div>
       </div>
 
-      {/* Navigation Tabs */}
       <div className="flex flex-wrap gap-2 border-b border-[#E6E0D6] pb-3">
         {[
           {
             key: "orders" as const,
-            label: `الطلبات (${data.vendorOrders.length})`,
+            label: isEn
+              ? `Orders (${data.vendorOrders.length})`
+              : `الطلبات (${data.vendorOrders.length})`,
             icon: Truck,
           },
           {
             key: "products" as const,
-            label: `المنتجات والمخزون (${data.products.length})`,
+            label: isEn
+              ? `Products & Stock (${data.products.length})`
+              : `المنتجات والمخزون (${data.products.length})`,
             icon: Box,
           },
           {
             key: "returns" as const,
-            label: `المرتجعات والاستبدال (${data.returns.length})`,
+            label: isEn
+              ? `Returns & Exchanges (${data.returns.length})`
+              : `المرتجعات والاستبدال (${data.returns.length})`,
             icon: RefreshCw,
           },
           {
             key: "settings" as const,
-            label: "الأكواد وإعدادات المتجر",
+            label: isEn
+              ? "Promos & Store Settings"
+              : "الأكواد وإعدادات المتجر",
             icon: Settings,
           },
         ].map((tab) => {
           const Icon = tab.icon;
           return (
-            <button suppressHydrationWarning
+            <button
+              suppressHydrationWarning
               key={tab.key}
               type="button"
               onClick={() => setActiveTab(tab.key)}
@@ -655,12 +856,13 @@ export default function VendorDashboardPage() {
         })}
       </div>
 
-      {/* TAB 1: ORDERS */}
       {activeTab === "orders" && (
         <div className="space-y-4">
           {data.vendorOrders.length === 0 ? (
             <div className="bg-white rounded-2xl border border-[#E6E0D6] p-10 text-center text-sm text-stone-500">
-              لا توجد طلبات مؤكدة لهذا البراند حالياً (الطلبات قيد مراجعة الإدارة تظهر هنا فور تأكيدها).
+              {isEn
+                ? "No confirmed orders for this store yet (orders awaiting admin review appear here right after approval)."
+                : "لا توجد طلبات مؤكدة لهذا المتجر حالياً (الطلبات قيد مراجعة الإدارة تظهر هنا فور تأكيدها)."}
             </div>
           ) : (
             data.vendorOrders.map((vo) => (
@@ -687,30 +889,45 @@ export default function VendorDashboardPage() {
                             : "bg-amber-100 text-amber-800"
                         }`}
                       >
-                        {VENDOR_ORDER_STATUS_LABELS[vo.status]}
+                        {localizeRecordLabel(
+                          VENDOR_ORDER_STATUS_LABELS,
+                          VENDOR_ORDER_STATUS_LABELS_EN,
+                          vo.status,
+                          locale
+                        )}
                       </span>
                       <span className="px-2.5 py-0.5 rounded-full bg-[#FAF8F5] border border-stone-200 text-xs font-bold">
-                        {PAYMENT_METHOD_LABELS[vo.order.paymentMethod]}
+                        {localizeRecordLabel(
+                          PAYMENT_METHOD_LABELS,
+                          PAYMENT_METHOD_LABELS_EN,
+                          vo.order.paymentMethod,
+                          locale
+                        )}
                       </span>
                     </div>
                     <p className="text-xs text-stone-600">
-                      منطقة التوصيل: <strong>{getGovernorateLabel(vo.order.governorate)}</strong>{" "}
+                      {isEn ? "Delivery Zone: " : "منطقة التوصيل: "}
+                      <strong>
+                        {getGovernorateLabel(vo.order.governorate, locale)}
+                      </strong>{" "}
                       — {vo.order.shippingAddress}
                     </p>
                   </div>
 
-                  <div className="text-left text-xs space-y-0.5">
+                  <div className="text-end text-xs space-y-0.5">
                     <div className="font-extrabold text-sm">
-                      مبيعات البراند: {formatEGP(vo.subtotal)}
+                      {isEn ? "Store Subtotal: " : "مبيعات المتجر: "}
+                      {formatEGP(vo.subtotal, locale)}
                     </div>
                     <div className="text-emerald-700 font-bold">
-                      صافي لك: {formatEGP(vo.netPayout)} (عمولة{" "}
-                      {formatEGP(vo.commissionAmount)})
+                      {isEn ? "Your Net: " : "صافي لك: "}
+                      {formatEGP(vo.netPayout, locale)} (
+                      {isEn ? "Fee: " : "عمولة "}
+                      {formatEGP(vo.commissionAmount, locale)})
                     </div>
                   </div>
                 </div>
 
-                {/* Items */}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
                   {vo.items.map((item) => (
                     <div
@@ -719,40 +936,55 @@ export default function VendorDashboardPage() {
                     >
                       <div>
                         <span className="font-bold text-[#141414]">
-                          {item.variant.product.title}
+                          {localize(
+                            item.variant.product.title,
+                            item.variant.product.titleEn
+                          )}
                         </span>
                         <span className="block text-stone-500 mt-0.5">
-                          {item.variant.colorName} · مقاس {item.variant.size} ·
-                          الكمية {item.quantity}
+                          {isEn
+                            ? `Size ${item.variant.size} · Qty ${item.quantity}`
+                            : `مقاس ${item.variant.size} · الكمية ${item.quantity}`}
                         </span>
                       </div>
                       <span className="font-extrabold">
-                        {formatEGP(item.unitPrice * item.quantity)}
+                        {formatEGP(item.unitPrice * item.quantity, locale)}
                       </span>
                     </div>
                   ))}
                 </div>
 
-                {/* Fulfillment Action */}
                 <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
                   <div className="text-xs text-stone-600">
                     {vo.courierName || vo.trackingNumber ? (
                       <span>
-                        الشحن عبر:{" "}
+                        {isEn ? "Courier: " : "الشحن عبر: "}
                         <strong>
                           {vo.courierName
-                            ? COURIER_LABELS[vo.courierName]
+                            ? localizeRecordLabel(
+                                COURIER_LABELS,
+                                COURIER_LABELS_EN,
+                                vo.courierName,
+                                locale
+                              )
+                            : isEn
+                            ? "Carrier"
                             : "شركة الشحن"}
                         </strong>{" "}
                         {vo.trackingNumber && (
-                          <span className="font-mono font-bold bg-[#FAF8F5] border border-stone-200 px-2 py-0.5 rounded-lg mr-1">
+                          <span
+                            dir="ltr"
+                            className="font-mono font-bold bg-[#FAF8F5] border border-stone-200 px-2 py-0.5 rounded-lg ms-1"
+                          >
                             AWB: {vo.trackingNumber}
                           </span>
                         )}
                       </span>
                     ) : (
                       <span>
-                        يتم ربط شركة الشحن وبوليصة التوصيل بواسطة إدارة خامة عند الاستلام.
+                        {isEn
+                          ? "Courier and air waybill (AWB) are assigned by MERSAL operations upon dispatch."
+                          : "يتم ربط شركة الشحن وبوليصة التوصيل بواسطة إدارة مرسال عند الاستلام."}
                       </span>
                     )}
                   </div>
@@ -766,14 +998,20 @@ export default function VendorDashboardPage() {
                       className="px-5 py-2.5 rounded-full bg-[#141414] text-white text-xs font-extrabold hover:bg-[#A45A45] disabled:opacity-50 transition cursor-pointer"
                     >
                       {packingOrderId === vo.id
-                        ? "جاري التحديث..."
+                        ? isEn
+                          ? "Updating..."
+                          : "جاري التحديث..."
+                        : isEn
+                        ? 'Mark Packed — "Ready for Pickup"'
                         : "تجهيز الشحنة — «جاهز للاستلام»"}
                     </button>
                   )}
 
                   {vo.status === "READY_FOR_PICKUP" && (
                     <span className="px-4 py-2 rounded-full bg-blue-50 border border-blue-200 text-blue-800 text-xs font-extrabold">
-                      ✓ تم التجهيز — بانتظار مندوب الشحن
+                      {isEn
+                        ? "✓ Packed — Awaiting Courier Pickup"
+                        : "✓ تم التجهيز — بانتظار مندوب الشحن"}
                     </span>
                   )}
                 </div>
@@ -783,166 +1021,202 @@ export default function VendorDashboardPage() {
         </div>
       )}
 
-      {/* TAB 2: PRODUCTS & INVENTORY */}
       {activeTab === "products" && (
         <div className="space-y-5">
           <div className="flex justify-between items-center">
             <h2 className="text-lg font-extrabold">
-              إدارة المنتجات والمخزون حسب المقاس واللون
+              {isEn
+                ? "Manage Products & Inventory by Size & Color"
+                : "إدارة المنتجات والمخزون حسب المقاس واللون"}
             </h2>
-            <button suppressHydrationWarning
+            <button
+              suppressHydrationWarning
               type="button"
               onClick={() => {
                 const suffix = Date.now().toString().slice(-4);
                 setVariantsDraft([
                   {
                     size: "M",
-                    colorName: "أسود فحمي",
+                    colorName: isEn ? "Charcoal Black" : "أسود فحمي",
                     colorHex: "#18181B",
                     sku: `KHM-${suffix}-M`,
                     stockQuantity: 10,
                   },
                   {
                     size: "L",
-                    colorName: "أسود فحمي",
+                    colorName: isEn ? "Charcoal Black" : "أسود فحمي",
                     colorHex: "#18181B",
                     sku: `KHM-${suffix}-L`,
                     stockQuantity: 8,
                   },
                 ]);
+                setNewTitleEn("");
+                setNewDescriptionEn("");
+                setShowAddProductEn(false);
                 setAddProductOpen(true);
               }}
               className="px-5 py-2.5 rounded-full bg-[#141414] text-white text-xs font-extrabold hover:bg-[#A45A45] transition inline-flex items-center gap-1.5 cursor-pointer"
             >
               <Plus className="w-4 h-4" />
-              <span>إضافة منتج جديد</span>
+              <span>{isEn ? "Add New Product" : "إضافة منتج جديد"}</span>
             </button>
           </div>
 
           <div className="space-y-4">
-            {data.products.map((product) => (
-              <div
-                key={product.id}
-                className="bg-white rounded-2xl border border-[#E6E0D6] p-5 space-y-4"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-4">
-                  <div className="flex items-center gap-3.5">
-                    <img
-                      src={
-                        product.images[0]?.imageUrl ??
-                        "/api/garment-svg?type=tee&color=%2318181B"
-                      }
-                      alt={product.title}
-                      className="w-14 h-16 rounded-xl object-cover border border-stone-200"
-                    />
-                    <div>
-                      <h3 className="font-extrabold text-base">
-                        {product.title}
-                      </h3>
-                      <p className="text-xs text-stone-500">
-                        {product.category.name} · السعر الأساسي:{" "}
-                        <strong>{formatEGP(product.basePrice)}</strong>
-                      </p>
+            {data.products.map((product) => {
+              const prodTitle = localize(product.title, product.titleEn);
+              const catName = localize(
+                product.category.name,
+                product.category.nameEn
+              );
+              return (
+                <div
+                  key={product.id}
+                  className="bg-white rounded-2xl border border-[#E6E0D6] p-5 space-y-4"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-4">
+                    <div className="flex items-center gap-3.5">
+                      <img
+                        src={
+                          product.images[0]?.imageUrl ??
+                          "/api/garment-svg?type=tee&color=%2318181B"
+                        }
+                        alt={prodTitle}
+                        className="w-14 h-16 rounded-xl object-cover border border-stone-200"
+                      />
+                      <div>
+                        <h3 className="font-extrabold text-base">{prodTitle}</h3>
+                        <p className="text-xs text-stone-500">
+                          {catName} · {isEn ? "Base price: " : "السعر الأساسي: "}
+                          <strong>{formatEGP(product.basePrice, locale)}</strong>
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <select
+                        suppressHydrationWarning
+                        value={
+                          extractCutTypeFromChart(product.sizeChartJson) ??
+                          "REGULAR"
+                        }
+                        onChange={(e) =>
+                          handleUpdateProductCut(
+                            product.id,
+                            e.target.value as GarmentCutType
+                          )
+                        }
+                        aria-label={isEn ? "Fit Cut" : "قصّة القطعة"}
+                        className="rounded-full border border-[#E6E0D6] bg-[#FAF8F5] px-3 py-1.5 text-xs font-bold"
+                      >
+                        <option value="REGULAR">
+                          {isEn ? "Fit: Regular" : "قصّة: عادي"}
+                        </option>
+                        <option value="OVERSIZED">
+                          {isEn ? "Fit: Oversized" : "قصّة: أوفرسايز"}
+                        </option>
+                        <option value="SLIM">
+                          {isEn ? "Fit: Slim" : "قصّة: مظبوط"}
+                        </option>
+                      </select>
+                      <button
+                        suppressHydrationWarning
+                        type="button"
+                        onClick={() => openEditProductModal(product)}
+                        className="px-3.5 py-1.5 rounded-full border border-[#E6E0D6] bg-[#FAF8F5] hover:border-[#141414] text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <Pencil className="w-3 h-3" />
+                        <span>
+                          {isEn ? "Edit / Translate" : "تعديل / ترجمة"}
+                        </span>
+                      </button>
+                      <button
+                        suppressHydrationWarning
+                        type="button"
+                        onClick={() =>
+                          handleToggleProductActive(
+                            product.id,
+                            product.isActive
+                          )
+                        }
+                        className={`px-4 py-1.5 rounded-full text-xs font-bold cursor-pointer ${
+                          product.isActive
+                            ? "bg-emerald-100 text-emerald-800"
+                            : "bg-stone-200 text-stone-600"
+                        }`}
+                      >
+                        {product.isActive
+                          ? isEn
+                            ? "Active in Store"
+                            : "نشط في المتجر"
+                          : isEn
+                          ? "Hidden"
+                          : "معطل"}
+                      </button>
+                      <Link
+                        href={`/product/${product.slug}`}
+                        className="px-3 py-1.5 rounded-full border border-[#E6E0D6] text-xs font-bold"
+                      >
+                        {isEn ? "View" : "عرض"}
+                      </Link>
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2">
-                    <select
-                      suppressHydrationWarning
-                      value={
-                        extractCutTypeFromChart(product.sizeChartJson) ??
-                        "REGULAR"
-                      }
-                      onChange={(e) =>
-                        handleUpdateProductCut(
-                          product.id,
-                          e.target.value as GarmentCutType
-                        )
-                      }
-                      aria-label="قصّة القطعة"
-                      className="rounded-full border border-[#E6E0D6] bg-[#FAF8F5] px-3 py-1.5 text-xs font-bold"
-                    >
-                      <option value="REGULAR">قصّة: عادي (Regular)</option>
-                      <option value="OVERSIZED">قصّة: أوفرسايز (Oversized)</option>
-                      <option value="SLIM">قصّة: مظبوط (Slim)</option>
-                    </select>
-                    <button suppressHydrationWarning
-                      type="button"
-                      onClick={() =>
-                        handleToggleProductActive(product.id, product.isActive)
-                      }
-                      className={`px-4 py-1.5 rounded-full text-xs font-bold cursor-pointer ${
-                        product.isActive
-                          ? "bg-emerald-100 text-emerald-800"
-                          : "bg-stone-200 text-stone-600"
-                      }`}
-                    >
-                      {product.isActive ? "نشط في المتجر" : "معطل"}
-                    </button>
-                    <Link
-                      href={`/product/${product.slug}`}
-                      className="px-3 py-1.5 rounded-full border border-[#E6E0D6] text-xs font-bold"
-                    >
-                      عرض
-                    </Link>
-                  </div>
-                </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 pt-2 border-t border-stone-100">
+                    {product.variants.map((v) => (
+                      <div
+                        key={v.id}
+                        className="flex items-center justify-between gap-2 rounded-xl bg-[#FAF8F5] border border-[#E6E0D6] px-3 py-2 text-xs"
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <div className="truncate">
+                            <span className="font-extrabold">
+                              {isEn ? `Size ${v.size}` : `مقاس ${v.size}`}
+                            </span>
+                          </div>
+                        </div>
 
-                {/* Variants Inline Stock Table */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 pt-2 border-t border-stone-100">
-                  {product.variants.map((v) => (
-                    <div
-                      key={v.id}
-                      className="flex items-center justify-between gap-2 rounded-xl bg-[#FAF8F5] border border-[#E6E0D6] px-3 py-2 text-xs"
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span
-                          className="w-3.5 h-3.5 rounded-full border border-stone-300 shrink-0"
-                          style={{ backgroundColor: v.colorHex }}
-                        />
-                        <div className="truncate">
-                          <span className="font-extrabold">{v.size}</span> ·{" "}
-                          <span className="text-stone-600">{v.colorName}</span>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <input
+                            suppressHydrationWarning
+                            type="number"
+                            min={0}
+                            value={stockDrafts[v.id] ?? v.stockQuantity}
+                            onChange={(e) =>
+                              setStockDrafts((prev) => ({
+                                ...prev,
+                                [v.id]: Math.max(0, Number(e.target.value)),
+                              }))
+                            }
+                            className="w-16 rounded-lg border border-stone-300 bg-white px-2 py-1 text-center font-bold"
+                          />
+                          <button
+                            suppressHydrationWarning
+                            type="button"
+                            onClick={() => handleSaveVariantStock(v.id)}
+                            className="p-1.5 rounded-lg bg-[#141414] text-white hover:bg-[#A45A45] cursor-pointer"
+                            title={isEn ? "Save stock" : "حفظ المخزون"}
+                          >
+                            <Check className="w-3.5 h-3.5" />
+                          </button>
                         </div>
                       </div>
-
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <input suppressHydrationWarning
-                          type="number"
-                          min={0}
-                          value={stockDrafts[v.id] ?? v.stockQuantity}
-                          onChange={(e) =>
-                            setStockDrafts((prev) => ({
-                              ...prev,
-                              [v.id]: Math.max(0, Number(e.target.value)),
-                            }))
-                          }
-                          className="w-16 rounded-lg border border-stone-300 bg-white px-2 py-1 text-center font-bold"
-                        />
-                        <button suppressHydrationWarning
-                          type="button"
-                          onClick={() => handleSaveVariantStock(v.id)}
-                          className="p-1.5 rounded-lg bg-[#141414] text-white hover:bg-[#A45A45] cursor-pointer"
-                          title="حفظ المخزون"
-                        >
-                          <Check className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </div>
-                  ))}
+                    ))}
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}
 
-      {/* TAB 3: RETURNS & EXCHANGES */}
       {activeTab === "returns" && (
         <div className="space-y-4">
           {data.returns.length === 0 ? (
             <div className="bg-white rounded-2xl border border-[#E6E0D6] p-10 text-center text-sm text-stone-500">
-              لا توجد طلبات استبدال أو استرجاع واردة حالياً.
+              {isEn
+                ? "No incoming exchange or return requests yet."
+                : "لا توجد طلبات استبدال أو استرجاع واردة حالياً."}
             </div>
           ) : (
             data.returns.map((ret) => (
@@ -953,10 +1227,18 @@ export default function VendorDashboardPage() {
                 <div className="space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-extrabold text-sm">
-                      {ret.orderItem.variant.product.title}
+                      {localize(
+                        ret.orderItem.variant.product.title,
+                        ret.orderItem.variant.product.titleEn
+                      )}
                     </span>
                     <span className="px-2.5 py-0.5 rounded-full bg-[#FAF8F5] border border-stone-200 text-[11px] font-bold">
-                      {RETURN_TYPE_LABELS[ret.type]}
+                      {localizeRecordLabel(
+                        RETURN_TYPE_LABELS,
+                        RETURN_TYPE_LABELS_EN,
+                        ret.type,
+                        locale
+                      )}
                       {ret.requestedSize ? ` → ${ret.requestedSize}` : ""}
                     </span>
                     <span
@@ -968,43 +1250,56 @@ export default function VendorDashboardPage() {
                           : "bg-amber-100 text-amber-800"
                       }`}
                     >
-                      {RETURN_STATUS_LABELS[ret.status]}
+                      {localizeRecordLabel(
+                        RETURN_STATUS_LABELS,
+                        RETURN_STATUS_LABELS_EN,
+                        ret.status,
+                        locale
+                      )}
                     </span>
                   </div>
                   <p className="text-xs text-stone-600">
-                    طلب #{ret.vendorOrder.order.orderNumber} · العميل:{" "}
-                    {ret.customer.name} ({ret.customer.phone}) · المقاس الأصلي:{" "}
+                    {isEn ? "Order" : "طلب"} #{ret.vendorOrder.order.orderNumber} ·{" "}
+                    {isEn ? "Customer: " : "العميل: "}
+                    {ret.customer.name} (<span dir="ltr">{ret.customer.phone}</span>) ·{" "}
+                    {isEn ? "Original Size: " : "المقاس الأصلي: "}
                     {ret.orderItem.variant.size} ({ret.orderItem.variant.colorName})
                   </p>
-                  <p className="text-xs text-stone-500">السبب: {ret.reason}</p>
+                  <p className="text-xs text-stone-500">
+                    {isEn ? "Reason: " : "السبب: "}
+                    {ret.reason}
+                  </p>
                 </div>
 
                 <div className="flex flex-wrap gap-2">
                   {ret.status === "PENDING" && (
                     <>
-                      <button suppressHydrationWarning
+                      <button
+                        suppressHydrationWarning
                         type="button"
                         onClick={() => handleReturnDecision(ret.id, "APPROVED")}
                         className="px-4 py-2 rounded-full bg-emerald-700 text-white text-xs font-bold hover:bg-emerald-800 cursor-pointer"
                       >
-                        موافقة
+                        {isEn ? "Approve" : "موافقة"}
                       </button>
-                      <button suppressHydrationWarning
+                      <button
+                        suppressHydrationWarning
                         type="button"
                         onClick={() => handleReturnDecision(ret.id, "REJECTED")}
                         className="px-4 py-2 rounded-full bg-red-600 text-white text-xs font-bold hover:bg-red-700 cursor-pointer"
                       >
-                        رفض
+                        {isEn ? "Reject" : "رفض"}
                       </button>
                     </>
                   )}
                   {ret.status === "APPROVED" && (
-                    <button suppressHydrationWarning
+                    <button
+                      suppressHydrationWarning
                       type="button"
                       onClick={() => handleReturnDecision(ret.id, "COMPLETED")}
                       className="px-4 py-2 rounded-full bg-[#141414] text-white text-xs font-bold cursor-pointer"
                     >
-                      تأكيد الاكتمال
+                      {isEn ? "Mark Completed" : "تأكيد الاكتمال"}
                     </button>
                   )}
                 </div>
@@ -1014,21 +1309,22 @@ export default function VendorDashboardPage() {
         </div>
       )}
 
-      {/* TAB 4: PROMOS & SETTINGS */}
       {activeTab === "settings" && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          {/* Store Settings */}
           <form
             onSubmit={handleSaveSettings}
             className="lg:col-span-6 bg-white rounded-3xl border border-[#E6E0D6] p-6 space-y-4"
           >
-            <h2 className="text-lg font-extrabold">إعدادات المتجر والشحن</h2>
+            <h2 className="text-lg font-extrabold">
+              {isEn ? "Store & Shipping Settings" : "إعدادات المتجر والشحن"}
+            </h2>
 
             <div className="space-y-1.5">
               <label className="text-xs font-bold text-stone-600 block">
-                نبذة عن البراند
+                {isEn ? "About Store (Arabic)" : "نبذة عن المتجر"}
               </label>
-              <textarea suppressHydrationWarning
+              <textarea
+                suppressHydrationWarning
                 rows={3}
                 required
                 value={bio}
@@ -1039,9 +1335,12 @@ export default function VendorDashboardPage() {
 
             <div className="space-y-1.5">
               <label className="text-xs font-bold text-stone-600 block">
-                سياسة الاستبدال والاسترجاع
+                {isEn
+                  ? "Exchange & Return Policy (Arabic)"
+                  : "سياسة الاستبدال والاسترجاع"}
               </label>
-              <textarea suppressHydrationWarning
+              <textarea
+                suppressHydrationWarning
                 rows={3}
                 required
                 value={returnPolicy}
@@ -1050,11 +1349,99 @@ export default function VendorDashboardPage() {
               />
             </div>
 
+            {/* Collapsible Optional English Translation */}
+            <div className="rounded-2xl border border-[#E6E0D6] bg-[#FAF8F5] overflow-hidden">
+              <button
+                suppressHydrationWarning
+                type="button"
+                onClick={() => setShowSettingsTranslation((v) => !v)}
+                className="w-full px-4 py-3 flex items-center justify-between gap-2 text-xs font-extrabold text-[#141414] hover:bg-stone-100 transition cursor-pointer"
+              >
+                <span className="inline-flex items-center gap-2">
+                  <Languages className="w-4 h-4 text-[#A45A45]" />
+                  <span>
+                    {isEn
+                      ? "English Translation (Optional)"
+                      : "الترجمة الإنجليزية (اختياري)"}
+                  </span>
+                </span>
+                {showSettingsTranslation ? (
+                  <ChevronUp className="w-4 h-4 text-stone-500" />
+                ) : (
+                  <ChevronDown className="w-4 h-4 text-stone-500" />
+                )}
+              </button>
+
+              {showSettingsTranslation && (
+                <div className="p-4 pt-1 border-t border-[#E6E0D6] space-y-3">
+                  <p className="text-[11px] text-stone-600 leading-relaxed">
+                    {isEn
+                      ? "Completely optional — if left blank, the Arabic text is shown automatically as a fallback when browsing in English."
+                      : "اختياري تماماً — إذا تركت هذه الحقول فارغة فسيظهر النص العربي تلقائياً لمتصفحي المتجر بالإنجليزية."}
+                  </p>
+
+                  <div className="space-y-1">
+                    <label className="text-xs font-bold text-stone-600 block">
+                      {isEn
+                        ? "Store Name in English (Optional)"
+                        : "اسم المتجر بالإنجليزية (اختياري)"}
+                    </label>
+                    <input
+                      suppressHydrationWarning
+                      type="text"
+                      dir="ltr"
+                      value={storeNameEn}
+                      onChange={(e) => setStoreNameEn(e.target.value)}
+                      placeholder={vendor.storeName}
+                      className="w-full rounded-xl border border-[#E6E0D6] bg-white px-3.5 py-2 text-sm text-start"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-xs font-bold text-stone-600 block">
+                      {isEn
+                        ? "Store Bio in English (Optional)"
+                        : "نبذة عن المتجر بالإنجليزية (اختياري)"}
+                    </label>
+                    <textarea
+                      suppressHydrationWarning
+                      rows={2}
+                      dir="ltr"
+                      value={bioEn}
+                      onChange={(e) => setBioEn(e.target.value)}
+                      placeholder="Short story & craft highlights in English..."
+                      className="w-full rounded-xl border border-[#E6E0D6] bg-white p-3 text-sm text-start"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-xs font-bold text-stone-600 block">
+                      {isEn
+                        ? "Return Policy in English (Optional)"
+                        : "سياسة الاستبدال والاسترجاع بالإنجليزية (اختياري)"}
+                    </label>
+                    <textarea
+                      suppressHydrationWarning
+                      rows={2}
+                      dir="ltr"
+                      value={returnPolicyEn}
+                      onChange={(e) => setReturnPolicyEn(e.target.value)}
+                      placeholder="e.g., Free exchange or return within 14 days..."
+                      className="w-full rounded-xl border border-[#E6E0D6] bg-white p-3 text-sm text-start"
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+
             <div className="space-y-1.5">
               <label className="text-xs font-bold text-stone-600 block">
-                حد الشحن المجاني للبراند (ج.م) — اتركه فارغاً للإلغاء
+                {isEn
+                  ? "Free Shipping Threshold (EGP) — leave blank to disable"
+                  : "حد الشحن المجاني للمتجر (ج.م) — اتركه فارغاً للإلغاء"}
               </label>
-              <input suppressHydrationWarning
+              <input
+                suppressHydrationWarning
                 type="number"
                 min={0}
                 value={freeThreshold}
@@ -1064,15 +1451,18 @@ export default function VendorDashboardPage() {
               />
             </div>
 
-            {/* Telegram Notifications Integration */}
             <div className="rounded-2xl border border-[#E6E0D6] bg-[#FAF8F5] p-4 space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <div>
                   <h3 className="text-sm font-extrabold text-[#141414]">
-                    إشعارات الطلبات الفورية عبر تليجرام (Telegram)
+                    {isEn
+                      ? "Instant Telegram Order Alerts"
+                      : "إشعارات الطلبات الفورية عبر تليجرام"}
                   </h3>
                   <p className="text-[11px] text-stone-500 mt-0.5">
-                    تصلك تفاصيل الطلبات المؤكدة لمتجرك فقط فور اعتماد الإدارة
+                    {isEn
+                      ? "Receive confirmed orders for your store only as soon as Admin approves"
+                      : "تصلك تفاصيل الطلبات المؤكدة لمتجرك فقط فور اعتماد الإدارة"}
                   </p>
                 </div>
                 <label className="inline-flex items-center gap-2 text-xs font-bold cursor-pointer">
@@ -1082,103 +1472,157 @@ export default function VendorDashboardPage() {
                     checked={telegramEnabled}
                     onChange={(e) => setTelegramEnabled(e.target.checked)}
                   />
-                  <span>{telegramEnabled ? "مفعّل" : "معطّل"}</span>
+                  <span>
+                    {telegramEnabled
+                      ? isEn
+                        ? "Enabled"
+                        : "مفعّل"
+                      : isEn
+                      ? "Disabled"
+                      : "معطّل"}
+                  </span>
                 </label>
               </div>
 
               <div className="space-y-1">
                 <label className="text-xs font-bold text-stone-600 block">
-                  معرف محادثة تليجرام (Telegram Chat ID)
+                  {isEn ? "Telegram Chat ID" : "معرف محادثة تليجرام"}
                 </label>
                 <input
                   suppressHydrationWarning
                   type="text"
                   value={telegramChatId}
                   onChange={(e) => setTelegramChatId(e.target.value)}
-                  placeholder="مثال: 123456789"
+                  placeholder={isEn ? "e.g., 123456789" : "مثال: 123456789"}
                   dir="ltr"
-                  className="w-full rounded-xl border border-[#E6E0D6] bg-white px-4 py-2 text-sm font-mono text-left"
+                  className="w-full rounded-xl border border-[#E6E0D6] bg-white px-4 py-2 text-sm font-mono text-start"
                 />
               </div>
 
               <div className="rounded-xl bg-white border border-stone-200 p-3 text-[11px] text-stone-600 space-y-1 leading-relaxed">
                 <p className="font-extrabold text-[#141414]">
-                  كيف تحصل على Telegram Chat ID الخاص بك في 30 ثانية؟
+                  {isEn
+                    ? "How to get your Telegram Chat ID in 30 seconds:"
+                    : "كيف تحصل على معرف تليجرام الخاص بك في 30 ثانية؟"}
                 </p>
                 <p>
-                  1. افتح تطبيق تليجرام وابحث عن البوت{" "}
-                  <span className="font-mono font-bold">@userinfobot</span> واضغط Start لتحصل على رقمك (<span className="font-mono">Id</span>).
+                  {isEn ? (
+                    <>
+                      1. Open Telegram, search for{" "}
+                      <span className="font-mono font-bold">@userinfobot</span>{" "}
+                      and tap Start to see your numeric Id.
+                    </>
+                  ) : (
+                    <>
+                      1. افتح تطبيق تليجرام وابحث عن البوت{" "}
+                      <span className="font-mono font-bold">@userinfobot</span>{" "}
+                      واضغط Start لتحصل على رقمك (<span className="font-mono">Id</span>).
+                    </>
+                  )}
                 </p>
                 {vendor.telegramLinkToken && (
                   <p>
-                    2. أو أرسل الأمر التالي إلى بوت متجر خامة لربطه تلقائياً:{" "}
-                    <code className="font-mono font-bold bg-[#FAF8F5] px-1.5 py-0.5 rounded border border-stone-200">
-                      /start {vendor.telegramLinkToken}
-                    </code>
+                    {isEn ? (
+                      <>
+                        2. Or send this command to the MERSAL bot to auto-link:{" "}
+                        <code
+                          dir="ltr"
+                          className="font-mono font-bold bg-[#FAF8F5] px-1.5 py-0.5 rounded border border-stone-200"
+                        >
+                          /start {vendor.telegramLinkToken}
+                        </code>
+                      </>
+                    ) : (
+                      <>
+                        2. أو أرسل الأمر التالي إلى بوت مرسال لربطه تلقائياً:{" "}
+                        <code
+                          dir="ltr"
+                          className="font-mono font-bold bg-[#FAF8F5] px-1.5 py-0.5 rounded border border-stone-200"
+                        >
+                          /start {vendor.telegramLinkToken}
+                        </code>
+                      </>
+                    )}
                   </p>
                 )}
               </div>
             </div>
 
-            <button suppressHydrationWarning
+            <button
+              suppressHydrationWarning
               type="submit"
               className="px-6 py-3 rounded-full bg-[#141414] text-white text-xs font-extrabold hover:bg-[#A45A45] transition cursor-pointer"
             >
-              حفظ الإعدادات
+              {isEn ? "Save Settings" : "حفظ الإعدادات"}
             </button>
           </form>
 
-          {/* Brand Promo Codes */}
           <div className="lg:col-span-6 bg-white rounded-3xl border border-[#E6E0D6] p-6 space-y-5">
-            <h2 className="text-lg font-extrabold">أكواد خصم البراند</h2>
+            <h2 className="text-lg font-extrabold">
+              {isEn ? "Store Promo Codes" : "أكواد خصم المتجر"}
+            </h2>
 
             <form onSubmit={handleCreatePromo} className="space-y-3">
               <div className="grid grid-cols-2 gap-3">
-                <input suppressHydrationWarning
+                <input
+                  suppressHydrationWarning
                   type="text"
                   required
+                  dir="ltr"
                   value={promoCode}
                   onChange={(e) => setPromoCode(e.target.value.toUpperCase())}
-                  placeholder="الكود (مثال: SUMMER20)"
-                  className="rounded-xl border border-[#E6E0D6] bg-[#FAF8F5] px-3.5 py-2.5 text-xs font-bold uppercase"
+                  placeholder={
+                    isEn ? "Code (e.g., SUMMER20)" : "الكود (مثال: SUMMER20)"
+                  }
+                  className="rounded-xl border border-[#E6E0D6] bg-[#FAF8F5] px-3.5 py-2.5 text-xs font-bold uppercase text-start"
                 />
-                <select suppressHydrationWarning
+                <select
+                  suppressHydrationWarning
                   value={promoType}
                   onChange={(e) => setPromoType(e.target.value as DiscountType)}
                   className="rounded-xl border border-[#E6E0D6] bg-[#FAF8F5] px-3.5 py-2.5 text-xs font-bold"
                 >
-                  <option value="PERCENT">نسبة مئوية (%)</option>
-                  <option value="FIXED">مبلغ ثابت (ج.م)</option>
+                  <option value="PERCENT">
+                    {isEn ? "Percentage (%)" : "نسبة مئوية (%)"}
+                  </option>
+                  <option value="FIXED">
+                    {isEn ? "Fixed Amount (EGP)" : "مبلغ ثابت (ج.م)"}
+                  </option>
                 </select>
-                <input suppressHydrationWarning
+                <input
+                  suppressHydrationWarning
                   type="number"
                   min={1}
                   required
                   value={promoValue}
                   onChange={(e) => setPromoValue(e.target.value)}
-                  placeholder="قيمة الخصم"
+                  placeholder={isEn ? "Discount Value" : "قيمة الخصم"}
                   className="rounded-xl border border-[#E6E0D6] bg-[#FAF8F5] px-3.5 py-2.5 text-xs"
                 />
-                <input suppressHydrationWarning
+                <input
+                  suppressHydrationWarning
                   type="number"
                   min={0}
                   value={promoMin}
                   onChange={(e) => setPromoMin(e.target.value)}
-                  placeholder="الحد الأدنى للطلب"
+                  placeholder={isEn ? "Minimum Order" : "الحد الأدنى للطلب"}
                   className="rounded-xl border border-[#E6E0D6] bg-[#FAF8F5] px-3.5 py-2.5 text-xs"
                 />
               </div>
-              <button suppressHydrationWarning
+              <button
+                suppressHydrationWarning
                 type="submit"
                 className="px-5 py-2.5 rounded-full bg-[#141414] text-white text-xs font-bold hover:bg-[#A45A45] cursor-pointer"
               >
-                إنشاء كود خصم للبراند
+                {isEn ? "Create Store Promo Code" : "إنشاء كود خصم للمتجر"}
               </button>
             </form>
 
             <div className="space-y-2 pt-3 border-t border-stone-100">
               {data.promoCodes.length === 0 ? (
-                <p className="text-xs text-stone-500">لا توجد أكواد خصم بعد.</p>
+                <p className="text-xs text-stone-500">
+                  {isEn ? "No promo codes yet." : "لا توجد أكواد خصم بعد."}
+                </p>
               ) : (
                 data.promoCodes.map((pc) => (
                   <div
@@ -1192,11 +1636,13 @@ export default function VendorDashboardPage() {
                         (
                         {pc.discountType === "PERCENT"
                           ? `${pc.discountValue}%`
-                          : formatEGP(pc.discountValue)}{" "}
-                        — حد أدنى {formatEGP(pc.minOrderValue)})
+                          : formatEGP(pc.discountValue, locale)}{" "}
+                        — {isEn ? "min" : "حد أدنى"}{" "}
+                        {formatEGP(pc.minOrderValue, locale)})
                       </span>
                     </div>
-                    <button suppressHydrationWarning
+                    <button
+                      suppressHydrationWarning
                       type="button"
                       onClick={() => handleTogglePromo(pc.id, pc.isActive)}
                       className={`px-3 py-1 rounded-full font-bold cursor-pointer ${
@@ -1205,7 +1651,13 @@ export default function VendorDashboardPage() {
                           : "bg-stone-200 text-stone-600"
                       }`}
                     >
-                      {pc.isActive ? "مفعل" : "معطل"}
+                      {pc.isActive
+                        ? isEn
+                          ? "Active"
+                          : "مفعل"
+                        : isEn
+                        ? "Disabled"
+                        : "معطل"}
                     </button>
                   </div>
                 ))
@@ -1221,9 +1673,12 @@ export default function VendorDashboardPage() {
           <div className="bg-white rounded-3xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 sm:p-8 space-y-5 shadow-2xl">
             <div className="flex items-center justify-between">
               <h3 className="text-lg font-extrabold">
-                إضافة منتج جديد لبراند {vendor.storeName}
+                {isEn
+                  ? `Add New Product to ${vendorDisplayName}`
+                  : `إضافة منتج جديد لمتجر ${vendorDisplayName}`}
               </h3>
-              <button suppressHydrationWarning
+              <button
+                suppressHydrationWarning
                 type="button"
                 onClick={() => setAddProductOpen(false)}
                 className="p-2 rounded-full hover:bg-stone-100 cursor-pointer"
@@ -1236,30 +1691,36 @@ export default function VendorDashboardPage() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="space-y-1">
                   <label className="text-xs font-bold text-stone-600 block">
-                    اسم المنتج *
+                    {isEn ? "Product Title (Arabic) *" : "اسم المنتج *"}
                   </label>
-                  <input suppressHydrationWarning
+                  <input
+                    suppressHydrationWarning
                     type="text"
                     required
                     value={newTitle}
                     onChange={(e) => setNewTitle(e.target.value)}
-                    placeholder="مثال: هودي المعادي أوفرسايز"
+                    placeholder={
+                      isEn
+                        ? "e.g., Maadi Oversized Hoodie"
+                        : "مثال: هودي المعادي أوفرسايز"
+                    }
                     className="w-full rounded-xl border border-[#E6E0D6] bg-[#FAF8F5] px-3.5 py-2.5 text-sm"
                   />
                 </div>
 
                 <div className="space-y-1">
                   <label className="text-xs font-bold text-stone-600 block">
-                    القسم *
+                    {isEn ? "Category *" : "القسم *"}
                   </label>
-                  <select suppressHydrationWarning
+                  <select
+                    suppressHydrationWarning
                     value={newCategoryId}
                     onChange={(e) => setNewCategoryId(e.target.value)}
                     className="w-full rounded-xl border border-[#E6E0D6] bg-[#FAF8F5] px-3.5 py-2.5 text-sm"
                   >
                     {data.categories.map((c) => (
                       <option key={c.id} value={c.id}>
-                        {c.name}
+                        {localize(c.name, c.nameEn)}
                       </option>
                     ))}
                   </select>
@@ -1267,9 +1728,10 @@ export default function VendorDashboardPage() {
 
                 <div className="space-y-1">
                   <label className="text-xs font-bold text-stone-600 block">
-                    السعر الأساسي (ج.م) *
+                    {isEn ? "Base Price (EGP) *" : "السعر الأساسي (ج.م) *"}
                   </label>
-                  <input suppressHydrationWarning
+                  <input
+                    suppressHydrationWarning
                     type="number"
                     min={1}
                     required
@@ -1281,29 +1743,40 @@ export default function VendorDashboardPage() {
 
                 <div className="space-y-1">
                   <label className="text-xs font-bold text-stone-600 block">
-                    قالب الرسم التلقائي (إذا لم ترفع صورة)
+                    {isEn
+                      ? "Auto Artwork Template (if no image uploaded)"
+                      : "قالب الرسم التلقائي (إذا لم ترفع صورة)"}
                   </label>
-                  <select suppressHydrationWarning
+                  <select
+                    suppressHydrationWarning
                     value={newGarmentType}
                     onChange={(e) =>
                       setNewGarmentType(e.target.value as GarmentType)
                     }
                     className="w-full rounded-xl border border-[#E6E0D6] bg-[#FAF8F5] px-3.5 py-2.5 text-sm"
                   >
-                    <option value="hoodie">هودي (Hoodie)</option>
-                    <option value="tee">تيشيرت (Tee)</option>
-                    <option value="crewneck">سويت شيرت (Crewneck)</option>
-                    <option value="cargo">كارجو (Cargo)</option>
-                    <option value="jeans">جينز (Jeans)</option>
-                    <option value="jacket">جاكيت (Jacket)</option>
-                    <option value="abaya">عباية / كيمونو (Abaya)</option>
-                    <option value="shirt">قميص (Shirt)</option>
+                    <option value="hoodie">{isEn ? "Hoodie" : "هودي"}</option>
+                    <option value="tee">{isEn ? "T-Shirt" : "تيشيرت"}</option>
+                    <option value="crewneck">
+                      {isEn ? "Crewneck Sweatshirt" : "سويت شيرت"}
+                    </option>
+                    <option value="cargo">
+                      {isEn ? "Cargo Pants" : "بنطلون كارجو"}
+                    </option>
+                    <option value="jeans">{isEn ? "Jeans" : "جينز"}</option>
+                    <option value="jacket">{isEn ? "Jacket" : "جاكيت"}</option>
+                    <option value="abaya">
+                      {isEn ? "Abaya / Kimono" : "عباية / كيمونو"}
+                    </option>
+                    <option value="shirt">{isEn ? "Shirt" : "قميص"}</option>
                   </select>
                 </div>
 
                 <div className="space-y-1 sm:col-span-2">
                   <label className="text-xs font-bold text-stone-600 block">
-                    قصّة القطعة (Cut Type) — لدقة حاسبة المقاس الذكية
+                    {isEn
+                      ? "Garment Fit Cut — powers Smart Fit Finder accuracy"
+                      : "قصّة القطعة — لدقة حاسبة المقاس الذكية"}
                   </label>
                   <select
                     suppressHydrationWarning
@@ -1313,18 +1786,27 @@ export default function VendorDashboardPage() {
                     }
                     className="w-full rounded-xl border border-[#E6E0D6] bg-[#FAF8F5] px-3.5 py-2.5 text-sm font-semibold"
                   >
-                    <option value="REGULAR">عادي (Regular)</option>
-                    <option value="OVERSIZED">أوفرسايز (Oversized)</option>
-                    <option value="SLIM">مظبوط (Slim)</option>
+                    <option value="REGULAR">
+                      {getCutTypeLabel("REGULAR", locale)}
+                    </option>
+                    <option value="OVERSIZED">
+                      {getCutTypeLabel("OVERSIZED", locale)}
+                    </option>
+                    <option value="SLIM">
+                      {getCutTypeLabel("SLIM", locale)}
+                    </option>
                   </select>
                 </div>
               </div>
 
               <div className="space-y-1">
                 <label className="text-xs font-bold text-stone-600 block">
-                  الوصف والخامة *
+                  {isEn
+                    ? "Description & Fabric (Arabic) *"
+                    : "الوصف والخامة *"}
                 </label>
-                <textarea suppressHydrationWarning
+                <textarea
+                  suppressHydrationWarning
                   rows={2}
                   required
                   minLength={10}
@@ -1334,23 +1816,103 @@ export default function VendorDashboardPage() {
                 />
               </div>
 
-              {/* Image Upload or External URL */}
+              {/* Collapsible Optional English Translation for New Product */}
+              <div className="rounded-2xl border border-[#E6E0D6] bg-[#FAF8F5] overflow-hidden">
+                <button
+                  suppressHydrationWarning
+                  type="button"
+                  onClick={() => setShowAddProductEn((v) => !v)}
+                  className="w-full px-4 py-3 flex items-center justify-between gap-2 text-xs font-extrabold text-[#141414] hover:bg-stone-100 transition cursor-pointer"
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <Languages className="w-4 h-4 text-[#A45A45]" />
+                    <span>
+                      {isEn
+                        ? "English Translation (Optional)"
+                        : "الترجمة الإنجليزية (اختياري)"}
+                    </span>
+                  </span>
+                  {showAddProductEn ? (
+                    <ChevronUp className="w-4 h-4 text-stone-500" />
+                  ) : (
+                    <ChevronDown className="w-4 h-4 text-stone-500" />
+                  )}
+                </button>
+
+                {showAddProductEn && (
+                  <div className="p-4 pt-1 border-t border-[#E6E0D6] space-y-3">
+                    <p className="text-[11px] text-stone-600 leading-relaxed">
+                      {isEn
+                        ? "Completely optional — if left blank, the Arabic title and description appear automatically as a fallback."
+                        : "اختياري تماماً — إذا تركت هذه الحقول فارغة فسيظهر النص العربي تلقائياً كـ Fallback لمتصفحي الإنجليزية."}
+                    </p>
+
+                    <div className="space-y-1">
+                      <label className="text-xs font-bold text-stone-600 block">
+                        {isEn
+                          ? "Product Title in English (Optional)"
+                          : "اسم المنتج بالإنجليزية (اختياري)"}
+                      </label>
+                      <input
+                        suppressHydrationWarning
+                        type="text"
+                        dir="ltr"
+                        value={newTitleEn}
+                        onChange={(e) => setNewTitleEn(e.target.value)}
+                        placeholder="e.g., Maadi Heavyweight Oversized Hoodie"
+                        className="w-full rounded-xl border border-[#E6E0D6] bg-white px-3.5 py-2 text-sm text-start"
+                      />
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="text-xs font-bold text-stone-600 block">
+                        {isEn
+                          ? "Description in English (Optional)"
+                          : "وصف المنتج بالإنجليزية (اختياري)"}
+                      </label>
+                      <textarea
+                        suppressHydrationWarning
+                        rows={2}
+                        dir="ltr"
+                        value={newDescriptionEn}
+                        onChange={(e) => setNewDescriptionEn(e.target.value)}
+                        placeholder="Fabric weight, fit notes, and care details..."
+                        className="w-full rounded-xl border border-[#E6E0D6] bg-white p-3 text-sm text-start"
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+
               <div className="rounded-2xl bg-[#FAF8F5] border border-[#E6E0D6] p-4 space-y-2.5">
                 <label className="text-xs font-bold text-stone-700 block">
-                  صورة حقيقية للمنتج (اختياري — رفع من جهازك أو رابط URL)
+                  {isEn
+                    ? "Product Photo (Optional — upload or paste URL)"
+                    : "صورة حقيقية للمنتج (اختياري — رفع من جهازك أو رابط)"}
                 </label>
                 <div className="flex flex-wrap items-center gap-2.5">
-                  <input suppressHydrationWarning
+                  <input
+                    suppressHydrationWarning
                     type="text"
+                    dir="ltr"
                     value={uploadedImageUrl}
                     onChange={(e) => setUploadedImageUrl(e.target.value)}
-                    placeholder="/uploads/... أو https://..."
-                    className="flex-1 min-w-[200px] rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
+                    placeholder="/uploads/... or https://..."
+                    className="flex-1 min-w-[200px] rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs text-start"
                   />
                   <label className="px-4 py-2 rounded-full bg-[#141414] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer">
                     <Upload className="w-3.5 h-3.5" />
-                    <span>{uploadingImage ? "جاري الرفع..." : "رفع صورة"}</span>
-                    <input suppressHydrationWarning
+                    <span>
+                      {uploadingImage
+                        ? isEn
+                          ? "Uploading..."
+                          : "جاري الرفع..."
+                        : isEn
+                        ? "Upload Photo"
+                        : "رفع صورة"}
+                    </span>
+                    <input
+                      suppressHydrationWarning
                       type="file"
                       accept="image/*"
                       onChange={handleUploadImage}
@@ -1360,22 +1922,22 @@ export default function VendorDashboardPage() {
                 </div>
               </div>
 
-              {/* Dynamic Variants Builder */}
               <div className="space-y-2.5">
                 <div className="flex items-center justify-between">
                   <label className="text-xs font-bold text-stone-700">
-                    المقاسات والألوان والمخزون
+                    {isEn ? "Sizes & Stock" : "المقاسات والمخزون"}
                   </label>
-                  <button suppressHydrationWarning
+                  <button
+                    suppressHydrationWarning
                     type="button"
                     onClick={() =>
                       setVariantsDraft((prev) => [
                         ...prev,
                         {
                           size: "XL",
-                          colorName: "رملي",
-                          colorHex: "#D6CBB8",
-                          sku: `KHM-VAR-${Date.now().toString().slice(-4)}`,
+                          colorName: isEn ? "Standard" : "قياسي",
+                          colorHex: "#18181B",
+                          sku: `MRS-VAR-${Date.now().toString().slice(-4)}`,
                           stockQuantity: 6,
                         },
                       ])
@@ -1383,7 +1945,7 @@ export default function VendorDashboardPage() {
                     className="text-xs font-bold text-[#A45A45] hover:underline inline-flex items-center gap-1 cursor-pointer"
                   >
                     <Plus className="w-3.5 h-3.5" />
-                    <span>إضافة مقاس/لون</span>
+                    <span>{isEn ? "Add Size" : "إضافة مقاس"}</span>
                   </button>
                 </div>
 
@@ -1393,7 +1955,8 @@ export default function VendorDashboardPage() {
                       key={idx}
                       className="grid grid-cols-12 gap-2 items-center bg-[#FAF8F5] p-2.5 rounded-xl border border-[#E6E0D6]"
                     >
-                      <select suppressHydrationWarning
+                      <select
+                        suppressHydrationWarning
                         value={vd.size}
                         onChange={(e) => {
                           const next = [...variantsDraft];
@@ -1403,7 +1966,7 @@ export default function VendorDashboardPage() {
                           };
                           setVariantsDraft(next);
                         }}
-                        className="col-span-2 rounded-lg border border-stone-300 bg-white px-2 py-1.5 text-xs font-bold"
+                        className="col-span-3 rounded-lg border border-stone-300 bg-white px-2 py-1.5 text-xs font-bold"
                       >
                         {PRODUCT_SIZES.map((sz) => (
                           <option key={sz} value={sz}>
@@ -1412,31 +1975,10 @@ export default function VendorDashboardPage() {
                         ))}
                       </select>
 
-                      <input suppressHydrationWarning
+                      <input
+                        suppressHydrationWarning
                         type="text"
-                        value={vd.colorName}
-                        onChange={(e) => {
-                          const next = [...variantsDraft];
-                          next[idx] = { ...vd, colorName: e.target.value };
-                          setVariantsDraft(next);
-                        }}
-                        placeholder="اللون"
-                        className="col-span-3 rounded-lg border border-stone-300 bg-white px-2 py-1.5 text-xs"
-                      />
-
-                      <input suppressHydrationWarning
-                        type="color"
-                        value={vd.colorHex}
-                        onChange={(e) => {
-                          const next = [...variantsDraft];
-                          next[idx] = { ...vd, colorHex: e.target.value };
-                          setVariantsDraft(next);
-                        }}
-                        className="col-span-1 h-8 w-full rounded cursor-pointer"
-                      />
-
-                      <input suppressHydrationWarning
-                        type="text"
+                        dir="ltr"
                         value={vd.sku}
                         onChange={(e) => {
                           const next = [...variantsDraft];
@@ -1444,10 +1986,11 @@ export default function VendorDashboardPage() {
                           setVariantsDraft(next);
                         }}
                         placeholder="SKU"
-                        className="col-span-3 rounded-lg border border-stone-300 bg-white px-2 py-1.5 text-xs font-mono"
+                        className="col-span-5 rounded-lg border border-stone-300 bg-white px-2 py-1.5 text-xs font-mono text-start"
                       />
 
-                      <input suppressHydrationWarning
+                      <input
+                        suppressHydrationWarning
                         type="number"
                         min={0}
                         value={vd.stockQuantity}
@@ -1459,11 +2002,12 @@ export default function VendorDashboardPage() {
                           };
                           setVariantsDraft(next);
                         }}
-                        placeholder="الكمية"
-                        className="col-span-2 rounded-lg border border-stone-300 bg-white px-2 py-1.5 text-xs font-bold text-center"
+                        placeholder={isEn ? "Qty" : "الكمية"}
+                        className="col-span-3 rounded-lg border border-stone-300 bg-white px-2 py-1.5 text-xs font-bold text-center"
                       />
 
-                      <button suppressHydrationWarning
+                      <button
+                        suppressHydrationWarning
                         type="button"
                         disabled={variantsDraft.length <= 1}
                         onClick={() =>
@@ -1480,11 +2024,149 @@ export default function VendorDashboardPage() {
                 </div>
               </div>
 
-              <button suppressHydrationWarning
+              <button
+                suppressHydrationWarning
                 type="submit"
                 className="w-full py-3.5 rounded-full bg-[#141414] text-white font-extrabold text-sm hover:bg-[#A45A45] transition cursor-pointer"
               >
-                نشر المنتج في خامة
+                {isEn ? "Publish Product on MERSAL" : "نشر المنتج في مرسال"}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Product / Optional Translation Modal */}
+      {editingProduct && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-xl w-full max-h-[90vh] overflow-y-auto p-6 sm:p-8 space-y-5 shadow-2xl">
+            <div className="flex items-center justify-between">
+              <h3 className="text-lg font-extrabold">
+                {isEn
+                  ? "Edit Product Details & Translation"
+                  : "تعديل بيانات المنتج والترجمة"}
+              </h3>
+              <button
+                suppressHydrationWarning
+                type="button"
+                onClick={() => setEditingProduct(null)}
+                className="p-2 rounded-full hover:bg-stone-100 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveProductEdit} className="space-y-4">
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-stone-600 block">
+                  {isEn ? "Product Title (Arabic) *" : "اسم المنتج *"}
+                </label>
+                <input
+                  suppressHydrationWarning
+                  type="text"
+                  required
+                  minLength={3}
+                  value={editTitle}
+                  onChange={(e) => setEditTitle(e.target.value)}
+                  className="w-full rounded-xl border border-[#E6E0D6] bg-[#FAF8F5] px-3.5 py-2.5 text-sm"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-stone-600 block">
+                  {isEn ? "Description (Arabic)" : "الوصف والخامة"}
+                </label>
+                <textarea
+                  suppressHydrationWarning
+                  rows={3}
+                  required
+                  minLength={10}
+                  value={editDescription}
+                  onChange={(e) => setEditDescription(e.target.value)}
+                  className="w-full rounded-xl border border-[#E6E0D6] bg-[#FAF8F5] p-3 text-sm"
+                />
+              </div>
+
+              <div className="rounded-2xl border border-[#E6E0D6] bg-[#FAF8F5] overflow-hidden">
+                <button
+                  suppressHydrationWarning
+                  type="button"
+                  onClick={() => setShowEditProductEn((v) => !v)}
+                  className="w-full px-4 py-3 flex items-center justify-between gap-2 text-xs font-extrabold text-[#141414] hover:bg-stone-100 transition cursor-pointer"
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <Languages className="w-4 h-4 text-[#A45A45]" />
+                    <span>
+                      {isEn
+                        ? "English Translation (Optional)"
+                        : "الترجمة الإنجليزية (اختياري)"}
+                    </span>
+                  </span>
+                  {showEditProductEn ? (
+                    <ChevronUp className="w-4 h-4 text-stone-500" />
+                  ) : (
+                    <ChevronDown className="w-4 h-4 text-stone-500" />
+                  )}
+                </button>
+
+                {showEditProductEn && (
+                  <div className="p-4 pt-1 border-t border-[#E6E0D6] space-y-3">
+                    <p className="text-[11px] text-stone-600 leading-relaxed">
+                      {isEn
+                        ? "Completely optional — if left blank, the Arabic text is shown automatically as a fallback."
+                        : "اختياري تماماً — إذا تركت هذه الحقول فارغة فسيظهر النص العربي تلقائياً كـ Fallback."}
+                    </p>
+
+                    <div className="space-y-1">
+                      <label className="text-xs font-bold text-stone-600 block">
+                        {isEn
+                          ? "Product Title in English (Optional)"
+                          : "اسم المنتج بالإنجليزية (اختياري)"}
+                      </label>
+                      <input
+                        suppressHydrationWarning
+                        type="text"
+                        dir="ltr"
+                        value={editTitleEn}
+                        onChange={(e) => setEditTitleEn(e.target.value)}
+                        placeholder={editTitle}
+                        className="w-full rounded-xl border border-[#E6E0D6] bg-white px-3.5 py-2 text-sm text-start"
+                      />
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="text-xs font-bold text-stone-600 block">
+                        {isEn
+                          ? "Description in English (Optional)"
+                          : "وصف المنتج بالإنجليزية (اختياري)"}
+                      </label>
+                      <textarea
+                        suppressHydrationWarning
+                        rows={2}
+                        dir="ltr"
+                        value={editDescriptionEn}
+                        onChange={(e) => setEditDescriptionEn(e.target.value)}
+                        placeholder="Optional English description..."
+                        className="w-full rounded-xl border border-[#E6E0D6] bg-white p-3 text-sm text-start"
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <button
+                suppressHydrationWarning
+                type="submit"
+                disabled={savingProductEdit}
+                className="w-full py-3.5 rounded-full bg-[#141414] text-white font-extrabold text-sm hover:bg-[#A45A45] disabled:opacity-50 transition cursor-pointer"
+              >
+                {savingProductEdit
+                  ? isEn
+                    ? "Saving Changes..."
+                    : "جاري حفظ التعديلات..."
+                  : isEn
+                  ? "Save Product Details"
+                  : "حفظ التعديلات"}
               </button>
             </form>
           </div>

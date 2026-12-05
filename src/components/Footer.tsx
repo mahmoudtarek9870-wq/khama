@@ -1,81 +1,80 @@
+"use client";
+
 import Link from "next/link";
+import { useLocale } from "@/components/I18nProvider";
 
 export function Footer() {
+  const { t, locale } = useLocale();
+
   return (
-    <footer className="bg-[#141414] text-[#FAF8F5] mt-20 border-t border-stone-800">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-14 grid grid-cols-1 md:grid-cols-4 gap-10">
-        <div className="md:col-span-2 space-y-3">
+    <footer className="bg-[#141414] text-[#FAF8F5] mt-14 border-t border-stone-800">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-10 grid grid-cols-1 md:grid-cols-4 gap-8">
+        <div className="md:col-span-2 space-y-2.5">
           <div className="flex items-baseline gap-2">
-            <span className="text-3xl font-extrabold">خامة</span>
+            <span className="text-2xl font-extrabold">{t("brandName")}</span>
             <span className="text-xs tracking-[0.25em] text-stone-400 font-semibold">
-              KHAMA MARKETPLACE
+              {locale === "en" ? "EGYPTIAN MARKETPLACE" : "MERSAL MARKETPLACE"}
             </span>
           </div>
-          <p className="text-sm text-stone-400 leading-relaxed max-w-md">
-            أول سوق إلكتروني تحريري يجمع أفضل براندات الملابس المصرية الناشئة في
-            مكان واحد — خامات قطن مصري أصلية، شحن لكل المحافظات، وسياسة
-            استبدال واضحة من كل براند.
+          <p className="text-xs sm:text-sm text-stone-400 leading-relaxed max-w-md">
+            {t("footerTagline")}
           </p>
-          <div className="flex flex-wrap gap-2 pt-2 text-xs text-stone-300">
-            <span className="px-3 py-1 rounded-full bg-stone-800">
-              كود خصم المنصة: KHAMA10
-            </span>
-            <span className="px-3 py-1 rounded-full bg-stone-800">
-              كود كايرو ستريت: CAIRO15
-            </span>
-          </div>
         </div>
 
-        <div className="space-y-3">
-          <h3 className="text-sm font-bold text-white">تسوق حسب القسم</h3>
-          <ul className="space-y-2 text-sm text-stone-400">
+        <div className="space-y-2.5">
+          <h3 className="text-sm font-bold text-white">
+            {t("footerExploreHeading")}
+          </h3>
+          <ul className="space-y-1.5 text-xs sm:text-sm text-stone-400">
             <li>
-              <Link href="/shop?category=men" className="hover:text-white transition">
-                ملابس رجالي
-              </Link>
-            </li>
-            <li>
-              <Link href="/shop?category=women" className="hover:text-white transition">
-                ملابس حريمي ومحتشمة
+              <Link href="/?category=men" className="hover:text-white transition">
+                {t("footerMen")}
               </Link>
             </li>
             <li>
               <Link
-                href="/shop?category=streetwear"
+                href="/?category=women"
                 className="hover:text-white transition"
               >
-                ستريت وير أوفرسايز
+                {t("footerWomen")}
               </Link>
             </li>
             <li>
-              <Link href="/shop?category=basics" className="hover:text-white transition">
-                بيزكس قطن مصري
+              <Link href="/shop" className="hover:text-white transition">
+                {t("footerAllCategories")}
+              </Link>
+            </li>
+            <li>
+              <Link href="/brands" className="hover:text-white transition">
+                {t("footerStores")}
               </Link>
             </li>
           </ul>
         </div>
 
-        <div className="space-y-3">
-          <h3 className="text-sm font-bold text-white">خامة للبراندات والعملاء</h3>
-          <ul className="space-y-2 text-sm text-stone-400">
-            <li>
-              <Link href="/sell-with-us" className="hover:text-white transition">
-                انضم كبراند مصري
-              </Link>
-            </li>
+        <div className="space-y-2.5">
+          <h3 className="text-sm font-bold text-white">
+            {t("footerUsersHeading")}
+          </h3>
+          <ul className="space-y-1.5 text-xs sm:text-sm text-stone-400">
             <li>
               <Link href="/orders" className="hover:text-white transition">
-                تتبع الطلبات والاستبدال
+                {t("footerOrders")}
               </Link>
             </li>
             <li>
-              <Link href="/wishlist" className="hover:text-white transition">
-                قائمة المفضلة
+              <Link href="/contact" className="hover:text-white transition">
+                {t("footerContact")}
+              </Link>
+            </li>
+            <li>
+              <Link href="/sell-with-us" className="hover:text-white transition">
+                {t("footerSellWithUs")}
               </Link>
             </li>
             <li>
               <Link href="/cart" className="hover:text-white transition">
-                حقيبة التسوق
+                {t("footerCart")}
               </Link>
             </li>
           </ul>
@@ -83,9 +82,9 @@ export function Footer() {
       </div>
 
       <div className="border-t border-stone-800">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-5 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-stone-500">
-          <span>© 2026 خامة | KHAMA — صُنع في مصر لدعم البراندات المحلية</span>
-          <span>الدفع عند الاستلام · إنستاباي · بطاقات بنكية</span>
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-4 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-stone-500">
+          <span>{t("footerCopyright")}</span>
+          <span>{t("footerPaymentSummary")}</span>
         </div>
       </div>
     </footer>

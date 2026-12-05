@@ -29,23 +29,39 @@ async function BrandLoader({ params }: { params: Promise<{ slug: string }> }) {
       ? roundMoney(
           reviews.reduce((sum, r) => sum + r.rating, 0) / reviews.length
         )
-      : 4.8;
+      : roundMoney(vendor.bayesianRating);
+
+  let styleTags: string[] = [vendor.primaryStyleTag];
+  try {
+    const parsed = JSON.parse(vendor.styleTagsJson);
+    if (Array.isArray(parsed) && parsed.length > 0) {
+      styleTags = parsed;
+    }
+  } catch {
+    // fallback to primaryStyleTag
+  }
 
   return (
     <BrandStoreClient
       brand={{
         id: vendor.id,
         storeName: vendor.storeName,
+        storeNameEn: vendor.storeNameEn,
         slug: vendor.slug,
         logoUrl: vendor.logoUrl,
         coverUrl: vendor.coverUrl,
         bio: vendor.bio,
+        bioEn: vendor.bioEn,
         returnPolicy: vendor.returnPolicy,
+        returnPolicyEn: vendor.returnPolicyEn,
         socialHandle: vendor.socialHandle,
         freeShippingThreshold: vendor.freeShippingThreshold,
         isVerified: vendor.isVerified,
         averageRating,
         reviewCount: reviews.length,
+        primaryStyleTag: vendor.primaryStyleTag,
+        styleTags,
+        priceTier: vendor.priceTier,
       }}
       products={products}
     />

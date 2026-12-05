@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   BadgeCheck,
@@ -18,30 +18,43 @@ import {
 import type { FitFeedback, ProductSize } from "@prisma/client";
 import {
   FIT_FEEDBACK_LABELS,
+  FIT_FEEDBACK_LABELS_EN,
   PRODUCT_SIZES,
   formatEGP,
+  localizeRecordLabel,
 } from "@/lib/constants";
 import { calculateSmartFit, type FitProfile } from "@/lib/fit-finder";
 import { SmartFitFinderModal } from "@/components/SmartFitFinderModal";
 import { useAuthCart } from "@/components/AuthCartProvider";
+import { useLocale } from "@/components/I18nProvider";
+import { VisitorAffinityTracker } from "@/lib/ranking/VisitorAffinityTracker";
+import {
+  inferPriceTierFromPrice,
+  inferStyleTagsFromText,
+} from "@/lib/ranking/ranking_config";
 
 const FIT_PROFILE_STORAGE_KEY = "khama_fit_profile";
 
 export interface ProductDetailData {
   id: string;
   title: string;
+  titleEn?: string | null;
   slug: string;
   description: string;
+  descriptionEn?: string | null;
   basePrice: number;
   sizeChartJson: string;
-  category: { id: string; name: string; slug: string };
+  category: { id: string; name: string; nameEn?: string | null; slug: string };
   vendor: {
     id: string;
     storeName: string;
+    storeNameEn?: string | null;
     slug: string;
     logoUrl: string;
     bio: string;
+    bioEn?: string | null;
     returnPolicy: string;
+    returnPolicyEn?: string | null;
     freeShippingThreshold: number | null;
     isVerified: boolean;
   };
@@ -89,48 +102,39 @@ export function ProductDetailClient({
 }) {
   const { user, addToCart, wishlistIds, toggleWishlist, showToast } =
     useAuthCart();
+  const { locale, localize } = useLocale();
+  const isEn = locale === "en";
 
   const [product, setProduct] = useState(initialProduct);
 
-  // Distinct colors
-  const colors = useMemo(() => {
-    const map = new Map<string, { colorName: string; colorHex: string }>();
+  // One representative variant per size (prefer highest available stock)
+  const sizeVariants = useMemo(() => {
+    const bySize = new Map<
+      ProductSize,
+      ProductDetailData["variants"][number]
+    >();
     for (const v of product.variants) {
-      if (!map.has(v.colorHex)) {
-        map.set(v.colorHex, { colorName: v.colorName, colorHex: v.colorHex });
+      const existing = bySize.get(v.size);
+      if (!existing || v.stockQuantity > existing.stockQuantity) {
+        bySize.set(v.size, v);
       }
     }
-    return Array.from(map.values());
+    return PRODUCT_SIZES.filter((sz) => bySize.has(sz)).map(
+      (sz) => bySize.get(sz)!
+    );
   }, [product.variants]);
-
-  const [selectedColorHex, setSelectedColorHex] = useState(
-    colors[0]?.colorHex ?? ""
-  );
-
-  // Variants for currently selected color
-  const colorVariants = useMemo(
-    () => product.variants.filter((v) => v.colorHex === selectedColorHex),
-    [product.variants, selectedColorHex]
-  );
 
   // Pick initial in-stock size if available
   const [selectedSize, setSelectedSize] = useState<ProductSize>(() => {
-    const firstInStock = product.variants.find(
-      (v) => v.colorHex === colors[0]?.colorHex && v.stockQuantity > 0
-    );
+    const firstInStock = product.variants.find((v) => v.stockQuantity > 0);
     return firstInStock?.size ?? product.variants[0]?.size ?? "M";
   });
 
-  // Gallery synced to selected color
+  // Deduplicated product gallery
   const galleryImages = useMemo(() => {
-    const variantIdsForColor = new Set(colorVariants.map((v) => v.id));
-    const matched = product.images.filter(
-      (img) => img.variantId && variantIdsForColor.has(img.variantId)
-    );
-    const uniqueUrls = Array.from(new Set(matched.map((m) => m.imageUrl)));
-    if (uniqueUrls.length > 0) return uniqueUrls;
-    return product.images.map((i) => i.imageUrl);
-  }, [colorVariants, product.images]);
+    const urls = Array.from(new Set(product.images.map((i) => i.imageUrl)));
+    return urls;
+  }, [product.images]);
 
   const [activeImageIdx, setActiveImageIdx] = useState(0);
   const [sizeChartOpen, setSizeChartOpen] = useState(false);
@@ -184,8 +188,17 @@ export function ProductDetailClient({
     }
   };
 
-  const selectedColorName =
-    colors.find((c) => c.colorHex === selectedColorHex)?.colorName ?? "";
+  const displayTitle = localize(product.title, product.titleEn);
+  const displayDesc = localize(product.description, product.descriptionEn);
+  const displayCat = localize(product.category.name, product.category.nameEn);
+  const displayVendor = localize(
+    product.vendor.storeName,
+    product.vendor.storeNameEn
+  );
+  const displayPolicy = localize(
+    product.vendor.returnPolicy,
+    product.vendor.returnPolicyEn
+  );
 
   const autoFitResult = useMemo(() => {
     if (!savedFitProfile) return null;
@@ -199,9 +212,21 @@ export function ProductDetailClient({
         variants: product.variants,
         reviews: product.reviews,
       },
-      selectedColorHex
+      "",
+      locale
     );
-  }, [savedFitProfile, product, selectedColorHex]);
+  }, [savedFitProfile, product, locale]);
+
+  const syncedFitSizeRef = useRef<ProductSize | null>(null);
+  useEffect(() => {
+    if (
+      autoFitResult?.recommendedSize &&
+      syncedFitSizeRef.current !== autoFitResult.recommendedSize
+    ) {
+      syncedFitSizeRef.current = autoFitResult.recommendedSize;
+      VisitorAffinityTracker.recordPreferredSize(autoFitResult.recommendedSize);
+    }
+  }, [autoFitResult?.recommendedSize]);
 
   // Review submission state
   const [rating, setRating] = useState(5);
@@ -210,7 +235,7 @@ export function ProductDetailClient({
   const [submittingReview, setSubmittingReview] = useState(false);
 
   const selectedVariant =
-    colorVariants.find((v) => v.size === selectedSize) ?? null;
+    sizeVariants.find((v) => v.size === selectedSize) ?? null;
 
   const activePrice =
     selectedVariant?.priceOverride ?? product.basePrice;
@@ -226,8 +251,10 @@ export function ProductDetailClient({
       };
     } catch {
       return {
-        unit: "سم",
-        headers: ["المقاس", "العرض", "الطول"],
+        unit: isEn ? "cm" : "سم",
+        headers: isEn
+          ? ["Size", "Chest", "Length"]
+          : ["المقاس", "العرض", "الطول"],
         rows: [
           ["S", "108", "68"],
           ["M", "114", "71"],
@@ -236,33 +263,35 @@ export function ProductDetailClient({
         ],
       };
     }
-  }, [product.sizeChartJson]);
-
-  const handleSelectColor = (hex: string) => {
-    setSelectedColorHex(hex);
-    setActiveImageIdx(0);
-    const variantsForHex = product.variants.filter((v) => v.colorHex === hex);
-    const currentSizeExists = variantsForHex.find(
-      (v) => v.size === selectedSize && v.stockQuantity > 0
-    );
-    if (!currentSizeExists) {
-      const nextInStock = variantsForHex.find((v) => v.stockQuantity > 0);
-      if (nextInStock) setSelectedSize(nextInStock.size);
-    }
-  };
+  }, [product.sizeChartJson, isEn]);
 
   const handleAddToCart = () => {
     if (!selectedVariant || selectedVariant.stockQuantity <= 0) {
-      showToast("هذا المقاس غير متوفر حالياً", "error");
+      showToast(
+        isEn ? "This size is currently out of stock" : "هذا المقاس غير متوفر حالياً",
+        "error"
+      );
       return;
     }
+    const tags = inferStyleTagsFromText(
+      `${product.title} ${product.description}`,
+      product.category.slug
+    );
+    VisitorAffinityTracker.recordAddToCart(
+      tags,
+      inferPriceTierFromPrice(activePrice),
+      selectedVariant.size
+    );
     addToCart(selectedVariant.id, 1);
   };
 
   const handleSubmitReview = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user) {
-      showToast("يرجى تسجيل الدخول لإرسال التقييم", "error");
+      showToast(
+        isEn ? "Please sign in to submit a review" : "يرجى تسجيل الدخول لإرسال التقييم",
+        "error"
+      );
       return;
     }
     setSubmittingReview(true);
@@ -274,11 +303,14 @@ export function ProductDetailClient({
       });
       const data = await res.json();
       if (!res.ok) {
-        showToast(data.error || "تعذر إرسال التقييم", "error");
+        showToast(
+          data.error ||
+            (isEn ? "Unable to submit review" : "تعذر إرسال التقييم"),
+          "error"
+        );
         return;
       }
 
-      // Reload product details to update fit indicator bar & average rating
       const refreshed = await fetch(`/api/products/${product.slug}`, {
         cache: "no-store",
       });
@@ -287,9 +319,18 @@ export function ProductDetailClient({
         setProduct(refreshedData.product);
       }
       setComment("");
-      showToast("شكراً لك! تم نشر تقييمك بنجاح");
+      showToast(
+        isEn
+          ? "Thank you! Your rating and fit feedback have been added."
+          : "شكراً لمشاركتك! تم إضافة تقييمك وملاحظات المقاس."
+      );
     } catch {
-      showToast("حدث خطأ أثناء إرسال التقييم", "error");
+      showToast(
+        isEn
+          ? "An error occurred while posting your review"
+          : "حدث خطأ أثناء إرسال التقييم",
+        "error"
+      );
     } finally {
       setSubmittingReview(false);
     }
@@ -305,29 +346,29 @@ export function ProductDetailClient({
       {/* Breadcrumb */}
       <nav className="flex items-center gap-2 text-xs text-stone-500 mb-6">
         <Link href="/" className="hover:text-[#141414]">
-          الرئيسية
+          {isEn ? "Home" : "الرئيسية"}
         </Link>
         <span>/</span>
         <Link
           href={`/shop?category=${product.category.slug}`}
           className="hover:text-[#141414]"
         >
-          {product.category.name}
+          {displayCat}
         </Link>
         <span>/</span>
         <span className="text-[#141414] font-semibold truncate">
-          {product.title}
+          {displayTitle}
         </span>
       </nav>
 
       {/* Main Product Section */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-10">
-        {/* Gallery synced to selected color */}
+        {/* Gallery */}
         <div className="lg:col-span-6 space-y-4">
           <div className="aspect-[4/5] rounded-3xl overflow-hidden bg-[#F2EEE8] border border-[#E6E0D6] relative">
             <img
               src={activeImageSrc}
-              alt={product.title}
+              alt={displayTitle}
               className="w-full h-full object-cover"
             />
           </div>
@@ -335,7 +376,8 @@ export function ProductDetailClient({
           {galleryImages.length > 1 && (
             <div className="flex items-center gap-3 overflow-x-auto pb-1">
               {galleryImages.map((url, idx) => (
-                <button suppressHydrationWarning
+                <button
+                  suppressHydrationWarning
                   key={`${url}-${idx}`}
                   type="button"
                   onClick={() => setActiveImageIdx(idx)}
@@ -347,7 +389,7 @@ export function ProductDetailClient({
                 >
                   <img
                     src={url}
-                    alt={`${product.title} ${idx + 1}`}
+                    alt={`${displayTitle} ${idx + 1}`}
                     className="w-full h-full object-cover"
                   />
                 </button>
@@ -364,7 +406,7 @@ export function ProductDetailClient({
                 href={`/brand/${product.vendor.slug}`}
                 className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white border border-[#E6E0D6] text-xs font-bold hover:border-[#141414] transition"
               >
-                <span>{product.vendor.storeName}</span>
+                <span>{displayVendor}</span>
                 {product.vendor.isVerified && (
                   <BadgeCheck className="w-4 h-4 text-[#A45A45]" />
                 )}
@@ -375,19 +417,21 @@ export function ProductDetailClient({
                   <Star className="w-4 h-4 fill-amber-400 text-amber-400" />
                   <span>{product.averageRating.toFixed(1)}</span>
                   <span className="text-stone-500 font-normal">
-                    ({product.reviewCount} تقييم)
+                    {isEn
+                      ? `(${product.reviewCount} reviews)`
+                      : `(${product.reviewCount} تقييم)`}
                   </span>
                 </div>
               )}
             </div>
 
             <h1 className="text-2xl sm:text-3xl font-extrabold text-[#141414] leading-snug">
-              {product.title}
+              {displayTitle}
             </h1>
 
             <div className="flex items-baseline gap-3">
               <span className="text-2xl sm:text-3xl font-extrabold text-[#141414]">
-                {formatEGP(activePrice)}
+                {formatEGP(activePrice, locale)}
               </span>
               {selectedVariant && (
                 <span className="text-xs text-stone-500">
@@ -397,65 +441,36 @@ export function ProductDetailClient({
             </div>
 
             <p className="text-sm text-stone-600 leading-relaxed pt-1">
-              {product.description}
+              {displayDesc}
             </p>
-          </div>
-
-          {/* Color Selector */}
-          <div className="space-y-2.5 pt-4 border-t border-[#E6E0D6]">
-            <div className="flex items-center justify-between text-xs">
-              <span className="font-bold text-stone-500">اللون المختار:</span>
-              <span className="font-extrabold text-[#141414]">
-                {colors.find((c) => c.colorHex === selectedColorHex)?.colorName}
-              </span>
-            </div>
-            <div className="flex flex-wrap gap-2.5">
-              {colors.map((c) => {
-                const active = c.colorHex === selectedColorHex;
-                return (
-                  <button suppressHydrationWarning
-                    key={c.colorHex}
-                    type="button"
-                    onClick={() => handleSelectColor(c.colorHex)}
-                    className={`flex items-center gap-2 px-3.5 py-2 rounded-full border text-xs font-bold transition cursor-pointer ${
-                      active
-                        ? "border-[#141414] bg-white shadow-sm"
-                        : "border-[#E6E0D6] bg-[#FAF8F5] hover:border-stone-400"
-                    }`}
-                  >
-                    <span
-                      className="w-4 h-4 rounded-full border border-stone-300"
-                      style={{ backgroundColor: c.colorHex }}
-                    />
-                    <span>{c.colorName}</span>
-                  </button>
-                );
-              })}
-            </div>
           </div>
 
           {/* Size Selector + Out-of-Stock Guards + Smart Fit Finder + Size Chart */}
           <div className="space-y-3 pt-4 border-t border-[#E6E0D6]">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-bold text-stone-500">
-                اختر المقاس:
+                {isEn ? "Select Size:" : "اختر المقاس:"}
               </span>
               <div className="flex items-center gap-3">
-                <button suppressHydrationWarning
+                <button
+                  suppressHydrationWarning
                   type="button"
                   onClick={() => setFitFinderOpen(true)}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#141414] text-white text-xs font-extrabold hover:bg-[#A45A45] transition cursor-pointer"
                 >
                   <Sparkles className="w-3.5 h-3.5 text-[#D99B52]" />
-                  <span>اعرف مقاسك بالظبط</span>
+                  <span>
+                    {isEn ? "Smart Fit Finder" : "اعرف مقاسك بالظبط"}
+                  </span>
                 </button>
-                <button suppressHydrationWarning
+                <button
+                  suppressHydrationWarning
                   type="button"
                   onClick={() => setSizeChartOpen(true)}
                   className="inline-flex items-center gap-1.5 text-xs font-bold text-[#A45A45] hover:underline cursor-pointer"
                 >
                   <Ruler className="w-4 h-4" />
-                  <span>جدول المقاسات</span>
+                  <span>{isEn ? "Size Chart" : "جدول المقاسات"}</span>
                 </button>
               </div>
             </div>
@@ -466,7 +481,9 @@ export function ProductDetailClient({
                 <div className="flex flex-wrap items-center gap-1.5">
                   <Sparkles className="w-3.5 h-3.5 text-[#A45A45] shrink-0" />
                   <span className="font-bold text-stone-700">
-                    مقاسك المقترح للقطعة دي:
+                    {isEn
+                      ? "Your recommended size:"
+                      : "مقاسك المقترح للقطعة دي:"}
                   </span>
                   <button
                     suppressHydrationWarning
@@ -483,11 +500,17 @@ export function ProductDetailClient({
                     {autoFitResult.recommendedSize}
                   </button>
                   <span className="text-[11px] text-emerald-800 font-bold">
-                    ({autoFitResult.confidence}% تطابق
-                    {!autoFitResult.isAvailableInSelectedColor
-                      ? " · غير متاح بهذا اللون"
-                      : ""}
-                    )
+                    {isEn
+                      ? `(${autoFitResult.confidence}% match${
+                          !autoFitResult.isAvailableInSelectedColor
+                            ? " · Out of Stock"
+                            : ""
+                        })`
+                      : `(${autoFitResult.confidence}% تطابق${
+                          !autoFitResult.isAvailableInSelectedColor
+                            ? " · غير متاح حالياً"
+                            : ""
+                        })`}
                   </span>
                 </div>
                 <button
@@ -496,22 +519,21 @@ export function ProductDetailClient({
                   onClick={() => setFitFinderOpen(true)}
                   className="text-[11px] font-bold text-[#A45A45] hover:underline cursor-pointer"
                 >
-                  (تعديل بياناتك)
+                  {isEn ? "(Edit profile)" : "(تعديل بياناتك)"}
                 </button>
               </div>
             )}
 
             <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
-              {PRODUCT_SIZES.filter((sz) =>
-                colorVariants.some((v) => v.size === sz)
-              ).map((sz) => {
-                const variant = colorVariants.find((v) => v.size === sz)!;
+              {sizeVariants.map((variant) => {
+                const sz = variant.size;
                 const isOutOfStock = variant.stockQuantity <= 0;
                 const isSelected = selectedSize === sz;
                 const isRecommended =
                   autoFitResult?.recommendedSize === sz && !isOutOfStock;
                 return (
-                  <button suppressHydrationWarning
+                  <button
+                    suppressHydrationWarning
                     key={sz}
                     type="button"
                     disabled={isOutOfStock}
@@ -527,16 +549,22 @@ export function ProductDetailClient({
                     }`}
                   >
                     {isRecommended && (
-                      <span className="absolute -top-2 right-1.5 px-1.5 py-0.2 rounded-full bg-[#A45A45] text-white text-[9px] font-extrabold">
-                        الأنسب
+                      <span className="absolute -top-2 start-1.5 px-1.5 py-0.2 rounded-full bg-[#A45A45] text-white text-[9px] font-extrabold">
+                        {isEn ? "Best" : "الأنسب"}
                       </span>
                     )}
                     <span className="block text-sm font-extrabold">{sz}</span>
                     <span className="block text-[10px] mt-0.5">
                       {isOutOfStock
-                        ? "نفدت الكمية"
+                        ? isEn
+                          ? "Out of Stock"
+                          : "نفدت الكمية"
                         : variant.stockQuantity <= 3
-                        ? `متبقي ${variant.stockQuantity}`
+                        ? isEn
+                          ? `${variant.stockQuantity} left`
+                          : `متبقي ${variant.stockQuantity}`
+                        : isEn
+                        ? "In Stock"
                         : "متوفر"}
                     </span>
                   </button>
@@ -547,7 +575,8 @@ export function ProductDetailClient({
 
           {/* CTA Actions */}
           <div className="flex items-center gap-3 pt-2">
-            <button suppressHydrationWarning
+            <button
+              suppressHydrationWarning
               type="button"
               disabled={!selectedVariant || selectedVariant.stockQuantity <= 0}
               onClick={handleAddToCart}
@@ -556,15 +585,20 @@ export function ProductDetailClient({
               <ShoppingBag className="w-4 h-4" />
               <span>
                 {!selectedVariant || selectedVariant.stockQuantity <= 0
-                  ? "نفدت الكمية"
+                  ? isEn
+                    ? "Out of Stock"
+                    : "نفدت الكمية"
+                  : isEn
+                  ? "Add to Shopping Bag"
                   : "أضف إلى حقيبة التسوق"}
               </span>
             </button>
 
-            <button suppressHydrationWarning
+            <button
+              suppressHydrationWarning
               type="button"
               onClick={() => toggleWishlist(product.id)}
-              aria-label="المفضلة"
+              aria-label={isEn ? "Wishlist" : "المفضلة"}
               className={`w-14 h-14 rounded-full border flex items-center justify-center transition cursor-pointer ${
                 isWishlisted
                   ? "bg-[#A45A45]/10 border-[#A45A45] text-[#A45A45]"
@@ -583,14 +617,12 @@ export function ProductDetailClient({
               <div className="flex items-center gap-3">
                 <img
                   src={product.vendor.logoUrl}
-                  alt={product.vendor.storeName}
+                  alt={displayVendor}
                   className="w-12 h-12 rounded-xl border border-stone-200"
                 />
                 <div>
                   <div className="flex items-center gap-1.5">
-                    <h3 className="font-extrabold text-sm">
-                      {product.vendor.storeName}
-                    </h3>
+                    <h3 className="font-extrabold text-sm">{displayVendor}</h3>
                     {product.vendor.isVerified && (
                       <BadgeCheck className="w-4 h-4 text-[#A45A45]" />
                     )}
@@ -600,7 +632,9 @@ export function ProductDetailClient({
                     <span className="font-bold text-[#141414]">
                       {product.brandStats.averageRating.toFixed(1)}
                     </span>
-                    <span>تقييم البراند العام</span>
+                    <span>
+                      {isEn ? "Store rating" : "تقييم المتجر العام"}
+                    </span>
                   </div>
                 </div>
               </div>
@@ -610,7 +644,7 @@ export function ProductDetailClient({
                 className="px-4 py-2 rounded-full bg-[#FAF8F5] border border-[#E6E0D6] text-xs font-bold hover:border-[#141414] transition inline-flex items-center gap-1.5"
               >
                 <Store className="w-3.5 h-3.5" />
-                <span>زيارة المتجر</span>
+                <span>{isEn ? "Visit Store" : "زيارة المتجر"}</span>
               </Link>
             </div>
 
@@ -619,15 +653,23 @@ export function ProductDetailClient({
                 <Truck className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
                 <span>
                   {product.vendor.freeShippingThreshold
-                    ? `شحن مجاني عند الشراء بـ ${formatEGP(
-                        product.vendor.freeShippingThreshold
-                      )} فأكثر من هذا البراند.`
-                    : "شحن مباشر للمحافظات من مستودع البراند."}
+                    ? isEn
+                      ? `Free shipping on orders of ${formatEGP(
+                          product.vendor.freeShippingThreshold,
+                          locale
+                        )}+ from this store.`
+                      : `شحن مجاني عند الشراء بـ ${formatEGP(
+                          product.vendor.freeShippingThreshold,
+                          locale
+                        )} فأكثر من هذا المتجر.`
+                    : isEn
+                    ? "Ships directly to all governorates from store warehouse."
+                    : "شحن مباشر للمحافظات من مستودع المتجر."}
                 </span>
               </div>
               <div className="flex items-start gap-2">
                 <ShieldCheck className="w-4 h-4 text-[#A45A45] shrink-0 mt-0.5" />
-                <span>{product.vendor.returnPolicy}</span>
+                <span>{displayPolicy}</span>
               </div>
             </div>
           </div>
@@ -636,30 +678,34 @@ export function ProductDetailClient({
 
       {/* Customer Reviews & Visual Fit Feedback Bar */}
       <section className="mt-16 pt-12 border-t border-[#E6E0D6] grid grid-cols-1 lg:grid-cols-12 gap-10">
-        {/* Left: Fit Summary & Add Review Form */}
+        {/* Fit Summary & Add Review Form */}
         <div className="lg:col-span-5 space-y-6">
           <div className="bg-white rounded-3xl border border-[#E6E0D6] p-6 space-y-5">
             <div className="flex items-center justify-between">
-              <h2 className="text-xl font-extrabold">مؤشر دقة المقاس</h2>
+              <h2 className="text-xl font-extrabold">
+                {isEn ? "Fit Accuracy Meter" : "مؤشر دقة المقاس"}
+              </h2>
               <span className="text-xs font-bold text-stone-500">
-                بناءً على {product.fitSummary.total} مراجعة
+                {isEn
+                  ? `Based on ${product.fitSummary.total} reviews`
+                  : `بناءً على ${product.fitSummary.total} مراجعة`}
               </span>
             </div>
 
             <div className="space-y-3.5">
               {[
                 {
-                  label: "أضيق من المعتاد",
+                  label: isEn ? "Runs Small" : "أضيق من المعتاد",
                   pct: product.fitSummary.runsSmallPct,
                   color: "bg-amber-500",
                 },
                 {
-                  label: "مظبوط بالملّي",
+                  label: isEn ? "True to Size" : "مظبوط بالملّي",
                   pct: product.fitSummary.trueToSizePct,
                   color: "bg-emerald-700",
                 },
                 {
-                  label: "أوسع من المعتاد",
+                  label: isEn ? "Runs Large" : "أوسع من المعتاد",
                   pct: product.fitSummary.runsLargePct,
                   color: "bg-sky-700",
                 },
@@ -685,15 +731,18 @@ export function ProductDetailClient({
             onSubmit={handleSubmitReview}
             className="bg-white rounded-3xl border border-[#E6E0D6] p-6 space-y-4"
           >
-            <h3 className="text-base font-extrabold">أضف تقييمك للقطعة</h3>
+            <h3 className="text-base font-extrabold">
+              {isEn ? "Add Your Review" : "أضف تقييمك للقطعة"}
+            </h3>
 
             <div className="space-y-1.5">
               <label className="text-xs font-bold text-stone-600 block">
-                التقييم العام
+                {isEn ? "Overall Rating" : "التقييم العام"}
               </label>
               <div className="flex items-center gap-1.5">
                 {[1, 2, 3, 4, 5].map((star) => (
-                  <button suppressHydrationWarning
+                  <button
+                    suppressHydrationWarning
                     key={star}
                     type="button"
                     onClick={() => setRating(star)}
@@ -713,13 +762,14 @@ export function ProductDetailClient({
 
             <div className="space-y-1.5">
               <label className="text-xs font-bold text-stone-600 block">
-                كيف كان المقاس؟
+                {isEn ? "How did it fit?" : "كيف كان المقاس؟"}
               </label>
               <div className="grid grid-cols-3 gap-2">
                 {(
                   ["RUNS_SMALL", "TRUE_TO_SIZE", "RUNS_LARGE"] as FitFeedback[]
                 ).map((fit) => (
-                  <button suppressHydrationWarning
+                  <button
+                    suppressHydrationWarning
                     key={fit}
                     type="button"
                     onClick={() => setFitFeedback(fit)}
@@ -729,7 +779,12 @@ export function ProductDetailClient({
                         : "bg-[#FAF8F5] text-stone-700 border-[#E6E0D6]"
                     }`}
                   >
-                    {FIT_FEEDBACK_LABELS[fit]}
+                    {localizeRecordLabel(
+                      FIT_FEEDBACK_LABELS,
+                      FIT_FEEDBACK_LABELS_EN,
+                      fit,
+                      locale
+                    )}
                   </button>
                 ))}
               </div>
@@ -737,38 +792,56 @@ export function ProductDetailClient({
 
             <div className="space-y-1.5">
               <label className="text-xs font-bold text-stone-600 block">
-                تعليقك على الخامة والتقفيل
+                {isEn
+                  ? "Your feedback on fabric and stitching"
+                  : "تعليقك على الخامة والتقفيل"}
               </label>
-              <textarea suppressHydrationWarning
+              <textarea
+                suppressHydrationWarning
                 rows={3}
                 required
                 minLength={3}
                 value={comment}
                 onChange={(e) => setComment(e.target.value)}
-                placeholder="احكي تجربتك مع الخامة والمقاس..."
+                placeholder={
+                  isEn
+                    ? "Share how the fabric felt and how it fit..."
+                    : "احكي تجربتك مع الخامة والمقاس..."
+                }
                 className="w-full rounded-xl border border-[#E6E0D6] bg-[#FAF8F5] p-3 text-sm focus:outline-none focus:border-[#141414]"
               />
             </div>
 
-            <button suppressHydrationWarning
+            <button
+              suppressHydrationWarning
               type="submit"
               disabled={submittingReview}
               className="w-full py-3 rounded-full bg-[#141414] text-white font-bold text-sm hover:bg-[#A45A45] disabled:opacity-50 transition cursor-pointer"
             >
-              {submittingReview ? "جاري النشر..." : "نشر التقييم"}
+              {submittingReview
+                ? isEn
+                  ? "Publishing..."
+                  : "جاري النشر..."
+                : isEn
+                ? "Post Review"
+                : "نشر التقييم"}
             </button>
           </form>
         </div>
 
-        {/* Right: Reviews List */}
+        {/* Reviews List */}
         <div className="lg:col-span-7 space-y-4">
           <h2 className="text-xl font-extrabold">
-            آراء المشترين ({product.reviews.length})
+            {isEn
+              ? `Buyer Reviews (${product.reviews.length})`
+              : `آراء المشترين (${product.reviews.length})`}
           </h2>
 
           {product.reviews.length === 0 ? (
             <div className="bg-white rounded-2xl border border-[#E6E0D6] p-8 text-center text-sm text-stone-500">
-              لا توجد تقييمات بعد — كن أول من يقيّم هذه القطعة!
+              {isEn
+                ? "No reviews yet — be the first to review this item!"
+                : "لا توجد تقييمات بعد — كن أول من يقيّم هذه القطعة!"}
             </div>
           ) : (
             <div className="space-y-3">
@@ -784,7 +857,12 @@ export function ProductDetailClient({
                       </span>
                       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 text-[11px] font-bold">
                         <Check className="w-3 h-3" />
-                        {FIT_FEEDBACK_LABELS[rev.fitFeedback]}
+                        {localizeRecordLabel(
+                          FIT_FEEDBACK_LABELS,
+                          FIT_FEEDBACK_LABELS_EN,
+                          rev.fitFeedback,
+                          locale
+                        )}
                       </span>
                     </div>
                     <div className="flex items-center gap-0.5">
@@ -823,15 +901,14 @@ export function ProductDetailClient({
             variants: product.variants,
             reviews: product.reviews,
           }}
-          selectedColorHex={selectedColorHex}
-          selectedColorName={selectedColorName}
-          onApplySize={(size, nextColorHex) => {
-            if (nextColorHex) {
-              setSelectedColorHex(nextColorHex);
-              setActiveImageIdx(0);
-            }
+          onApplySize={(size) => {
             setSelectedSize(size);
-            showToast(`تم اختيار مقاس ${size} بناءً على حاسبة المقاس`);
+            VisitorAffinityTracker.recordPreferredSize(size);
+            showToast(
+              isEn
+                ? `Selected size ${size} via Smart Fit Finder`
+                : `تم اختيار مقاس ${size} بناءً على حاسبة المقاس`
+            );
           }}
           onSaveProfile={handleSaveFitProfile}
         />
@@ -845,10 +922,13 @@ export function ProductDetailClient({
               <div className="flex items-center gap-2">
                 <Ruler className="w-5 h-5 text-[#A45A45]" />
                 <h3 className="text-lg font-extrabold">
-                  جدول المقاسات ({sizeChart.unit ?? "سم"})
+                  {isEn
+                    ? `Size Chart (${sizeChart.unit ?? "cm"})`
+                    : `جدول المقاسات (${sizeChart.unit ?? "سم"})`}
                 </h3>
               </div>
-              <button suppressHydrationWarning
+              <button
+                suppressHydrationWarning
                 type="button"
                 onClick={() => setSizeChartOpen(false)}
                 className="p-2 rounded-full hover:bg-stone-100 cursor-pointer"
@@ -858,7 +938,7 @@ export function ProductDetailClient({
             </div>
 
             <div className="overflow-x-auto">
-              <table className="w-full text-sm text-right border-collapse">
+              <table className="w-full text-sm text-start border-collapse">
                 <thead>
                   <tr className="bg-[#FAF8F5] border-b border-[#E6E0D6]">
                     {sizeChart.headers.map((h) => (
@@ -891,8 +971,9 @@ export function ProductDetailClient({
             </div>
 
             <p className="text-xs text-stone-500">
-              جميع القياسات تقريبية بالسنتيمتر وقد تختلف بمقدار ١ سم حسب طبيعة
-              الغسيل والانكماش الطبيعي للقطن.
+              {isEn
+                ? "All garment measurements are approximate (in cm) and may vary by ~1 cm due to natural cotton shrinkage."
+                : "جميع القياسات تقريبية بالسنتيمتر وقد تختلف بمقدار ١ سم حسب طبيعة الغسيل والانكماش الطبيعي للقطن."}
             </p>
           </div>
         </div>

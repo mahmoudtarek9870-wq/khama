@@ -17,6 +17,7 @@ export async function GET() {
         select: {
           id: true,
           storeName: true,
+          storeNameEn: true,
           slug: true,
           commissionRate: true,
           status: true,
@@ -25,7 +26,9 @@ export async function GET() {
       prisma.vendorLedgerEntry.findMany({
         orderBy: { createdAt: "desc" },
         include: {
-          vendor: { select: { id: true, storeName: true, slug: true } },
+          vendor: {
+            select: { id: true, storeName: true, storeNameEn: true, slug: true },
+          },
           vendorOrder: {
             select: {
               id: true,
@@ -55,7 +58,9 @@ export async function GET() {
       prisma.vendorPayout.findMany({
         orderBy: { paidAt: "desc" },
         include: {
-          vendor: { select: { id: true, storeName: true, slug: true } },
+          vendor: {
+            select: { id: true, storeName: true, storeNameEn: true, slug: true },
+          },
           _count: { select: { entries: true } },
         },
       }),
@@ -91,6 +96,7 @@ export async function GET() {
       return {
         vendorId: v.id,
         storeName: v.storeName,
+        storeNameEn: v.storeNameEn ?? null,
         slug: v.slug,
         commissionRate: v.commissionRate,
         status: v.status,

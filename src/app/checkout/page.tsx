@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import {
   Banknote,
   CheckCircle2,
+  Copy,
   CreditCard,
   ShieldCheck,
   Smartphone,
@@ -13,14 +14,15 @@ import {
   Truck,
   Upload,
   Wallet,
-  Copy,
   X,
 } from "lucide-react";
 import type { PaymentMethod, PaymentScope } from "@prisma/client";
 import { useAuthCart } from "@/components/AuthCartProvider";
+import { useLocale } from "@/components/I18nProvider";
 import {
   GOVERNORATES,
   formatEGP,
+  getGovernorateLabel,
   type GovernorateKey,
 } from "@/lib/constants";
 import type { CartQuoteResult } from "@/lib/checkout-engine";
@@ -29,6 +31,8 @@ export default function CheckoutPage() {
   const router = useRouter();
   const { user, cart, removeVariantsFromCart, clearCart, showToast, switchDemoRole } =
     useAuthCart();
+  const { locale, localize } = useLocale();
+  const isEn = locale === "en";
 
   const [customerNameInput, setCustomerNameInput] = useState<string | null>(null);
   const [customerPhoneInput, setCustomerPhoneInput] = useState<string | null>(
@@ -97,6 +101,7 @@ export default function CheckoutPage() {
             items: cart,
             governorate,
             promoCode: appliedPromo || undefined,
+            locale,
           }),
           signal: controller.signal,
         });
@@ -105,7 +110,9 @@ export default function CheckoutPage() {
           if (data.missingVariantIds && data.missingVariantIds.length > 0) {
             removeVariantsFromCart(data.missingVariantIds);
             showToast(
-              "تمت إزالة منتج لم يعد متوفراً من حقيبة التسوق",
+              isEn
+                ? "Removed an unavailable item from your cart"
+                : "تمت إزالة منتج لم يعد متوفراً من حقيبة التسوق",
               "info"
             );
             return;
@@ -120,7 +127,7 @@ export default function CheckoutPage() {
     };
     void loadQuote();
     return () => controller.abort();
-  }, [cart, governorate, appliedPromo, removeVariantsFromCart, showToast]);
+  }, [cart, governorate, appliedPromo, locale, isEn, removeVariantsFromCart, showToast]);
 
   useEffect(() => {
     let active = true;
@@ -139,12 +146,12 @@ export default function CheckoutPage() {
         // fallback defaults
       }
     };
-    const t = setTimeout(() => {
+    const timer = setTimeout(() => {
       void loadConfig();
     }, 0);
     return () => {
       active = false;
-      clearTimeout(t);
+      clearTimeout(timer);
     };
   }, []);
 
@@ -159,13 +166,17 @@ export default function CheckoutPage() {
 
     const allowed = ["image/jpeg", "image/jpg", "image/png", "image/webp"];
     if (!allowed.includes(file.type)) {
-      const msg = "يرجى اختيار صورة إيصال بصيغة JPG أو PNG أو WEBP";
+      const msg = isEn
+        ? "Please upload a JPG, PNG, or WEBP receipt image"
+        : "يرجى اختيار صورة إيصال بصيغة JPG أو PNG أو WEBP";
       setError(msg);
       showToast(msg, "error");
       return;
     }
     if (file.size > 5 * 1024 * 1024) {
-      const msg = "الحد الأقصى لحجم صورة الإيصال 5 ميجابايت";
+      const msg = isEn
+        ? "Maximum receipt image size is 5MB"
+        : "الحد الأقصى لحجم صورة الإيصال 5 ميجابايت";
       setError(msg);
       showToast(msg, "error");
       return;
@@ -180,14 +191,25 @@ export default function CheckoutPage() {
       const res = await fetch("/api/upload", { method: "POST", body: fd });
       const data = await res.json();
       if (!res.ok) {
-        setError(data.error || "تعذر رفع صورة الإيصال");
-        showToast(data.error || "تعذر رفع صورة الإيصال", "error");
+        const errMsg =
+          data.error ||
+          (isEn ? "Could not upload receipt image" : "تعذر رفع صورة الإيصال");
+        setError(errMsg);
+        showToast(errMsg, "error");
         return;
       }
       setPaymentReceiptUrl(data.url);
-      showToast("تم رفع صورة إيصال التحويل بنجاح");
+      showToast(
+        isEn
+          ? "Transfer receipt uploaded successfully"
+          : "تم رفع صورة إيصال التحويل بنجاح"
+      );
     } catch {
-      setError("حدث خطأ أثناء رفع صورة الإيصال");
+      setError(
+        isEn
+          ? "Error uploading receipt image"
+          : "حدث خطأ أثناء رفع صورة الإيصال"
+      );
     } finally {
       setUploadingReceipt(false);
     }
@@ -209,12 +231,18 @@ export default function CheckoutPage() {
     setError(null);
 
     if (!user) {
-      setError("يرجى تسجيل الدخول أو تفعيل حساب المشتري التجريبي أولاً");
+      setError(
+        isEn
+          ? "Please sign in or switch to the demo customer account first"
+          : "يرجى تسجيل الدخول أو تفعيل حساب المشتري التجريبي أولاً"
+      );
       return;
     }
 
     if (isTransferMethod && !paymentReceiptUrl.trim()) {
-      const msg = "يرجى رفع صورة إيصال التحويل قبل تأكيد الطلب";
+      const msg = isEn
+        ? "Please upload your transfer receipt image before placing the order"
+        : "يرجى رفع صورة إيصال التحويل قبل تأكيد الطلب";
       setError(msg);
       showToast(msg, "error");
       return;
@@ -249,17 +277,24 @@ export default function CheckoutPage() {
       });
       const data = await res.json();
       if (!res.ok) {
-        setError(data.error || "تعذر إتمام الطلب");
-        showToast(data.error || "تعذر إتمام الطلب", "error");
+        const errMsg =
+          data.error ||
+          (isEn ? "Could not place order" : "تعذر إتمام الطلب");
+        setError(errMsg);
+        showToast(errMsg, "error");
         return;
       }
 
       clearCart();
       localStorage.removeItem("khama_promo");
-      showToast(`تم تأكيد طلبك بنجاح! رقم الطلب ${data.order.orderNumber}`);
+      showToast(
+        isEn
+          ? `Order confirmed! Order #${data.order.orderNumber}`
+          : `تم تأكيد طلبك بنجاح! رقم الطلب ${data.order.orderNumber}`
+      );
       router.push(`/orders?new=${encodeURIComponent(data.order.orderNumber)}`);
     } catch {
-      setError("حدث خطأ في الاتصال بالسيرفر");
+      setError(isEn ? "Server connection error" : "حدث خطأ في الاتصال بالسيرفر");
     } finally {
       setSubmitting(false);
     }
@@ -269,15 +304,19 @@ export default function CheckoutPage() {
     return (
       <div className="max-w-3xl mx-auto px-4 sm:px-6 py-16 text-center space-y-4">
         <div className="bg-white rounded-3xl border border-[#E6E0D6] p-10 space-y-4">
-          <h1 className="text-2xl font-extrabold">لا توجد منتجات لإتمام الطلب</h1>
+          <h1 className="text-2xl font-extrabold">
+            {isEn ? "No items ready for checkout" : "لا توجد منتجات لإتمام الطلب"}
+          </h1>
           <p className="text-sm text-stone-500">
-            أضف منتجات إلى حقيبة التسوق أولاً.
+            {isEn
+              ? "Add products to your shopping bag first."
+              : "أضف منتجات إلى حقيبة التسوق أولاً."}
           </p>
           <Link
             href="/shop"
             className="inline-block px-6 py-3 rounded-full bg-[#141414] text-white text-sm font-bold"
           >
-            العودة للكتالوج
+            {isEn ? "Back to Catalog" : "العودة للكتالوج"}
           </Link>
         </div>
       </div>
@@ -286,79 +325,91 @@ export default function CheckoutPage() {
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 sm:py-12">
-      <h1 className="text-2xl sm:text-3xl font-extrabold mb-2">إتمام الطلب</h1>
+      <h1 className="text-2xl sm:text-3xl font-extrabold mb-2">
+        {isEn ? "Checkout" : "إتمام الطلب"}
+      </h1>
       <p className="text-sm text-stone-500 mb-8">
-        تسعير ومخزون محدث لحظياً من السيرفر — كل براند يشحن طلبه بشكل مستقل
+        {isEn
+          ? "Real-time server inventory and pricing — each brand ships independently"
+          : "تسعير ومخزون محدث لحظياً من السيرفر — كل متجر يشحن طلبه بشكل مستقل"}
       </p>
 
       {!user && (
         <div className="mb-6 bg-amber-50 border border-amber-200 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
           <span className="text-sm font-bold text-amber-950">
-            أنت تتصفح كزائر. فعّل حساب المشتري التجريبي أو سجل دخولك لإتمام الطلب.
+            {isEn
+              ? "You are browsing as a guest. Activate the demo buyer account or sign in to complete your order."
+              : "أنت تتصفح كزائر. فعّل حساب المشتري التجريبي أو سجل دخولك لإتمام الطلب."}
           </span>
           <div className="flex gap-2">
-            <button suppressHydrationWarning
+            <button
+              suppressHydrationWarning
               type="button"
               onClick={() => switchDemoRole("CUSTOMER")}
               className="px-4 py-2 rounded-full bg-[#141414] text-white text-xs font-bold cursor-pointer"
             >
-              تفعيل المشتري التجريبي
+              {isEn ? "Use Demo Customer" : "تفعيل المشتري التجريبي"}
             </button>
             <Link
               href="/auth"
               className="px-4 py-2 rounded-full bg-white border border-stone-300 text-xs font-bold"
             >
-              تسجيل الدخول
+              {isEn ? "Sign In" : "تسجيل الدخول"}
             </Link>
           </div>
         </div>
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-        {/* Form */}
         <form
           onSubmit={handlePlaceOrder}
           className="lg:col-span-7 bg-white rounded-3xl border border-[#E6E0D6] p-6 sm:p-8 space-y-6"
         >
           <h2 className="text-lg font-extrabold border-b border-stone-100 pb-3">
-            ١. بيانات التوصيل في مصر
+            {isEn ? "1. Egypt Delivery Details" : "١. بيانات التوصيل في مصر"}
           </h2>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="space-y-1.5">
               <label className="text-xs font-bold text-stone-600 block">
-                الاسم بالكامل
+                {isEn ? "Full Name" : "الاسم بالكامل"}
               </label>
-              <input suppressHydrationWarning
+              <input
+                suppressHydrationWarning
                 type="text"
                 required
                 value={customerName}
                 onChange={(e) => setCustomerNameInput(e.target.value)}
-                placeholder="مثال: سارة المنصور"
+                placeholder={isEn ? "e.g., Sara El-Mansour" : "مثال: سارة المنصور"}
                 className="w-full rounded-xl border border-[#E6E0D6] bg-[#FAF8F5] px-4 py-3 text-sm focus:outline-none focus:border-[#141414]"
               />
             </div>
 
             <div className="space-y-1.5">
               <label className="text-xs font-bold text-stone-600 block">
-                رقم الموبايل (للتواصل مع المندوب)
+                {isEn
+                  ? "Mobile Number (for courier)"
+                  : "رقم الموبايل (للتواصل مع المندوب)"}
               </label>
-              <input suppressHydrationWarning
+              <input
+                suppressHydrationWarning
                 type="tel"
                 required
+                dir="ltr"
                 value={customerPhone}
                 onChange={(e) => setCustomerPhoneInput(e.target.value)}
                 placeholder="01012345678"
-                className="w-full rounded-xl border border-[#E6E0D6] bg-[#FAF8F5] px-4 py-3 text-sm focus:outline-none focus:border-[#141414]"
+                className="w-full rounded-xl border border-[#E6E0D6] bg-[#FAF8F5] px-4 py-3 text-sm text-start focus:outline-none focus:border-[#141414]"
               />
             </div>
           </div>
 
           <div className="space-y-1.5">
             <label className="text-xs font-bold text-stone-600 block">
-              المحافظة
+              {isEn ? "Governorate" : "المحافظة"}
             </label>
-            <select suppressHydrationWarning
+            <select
+              suppressHydrationWarning
               value={governorate}
               onChange={(e) => {
                 const g = e.target.value as GovernorateKey;
@@ -369,7 +420,10 @@ export default function CheckoutPage() {
             >
               {GOVERNORATES.map((g) => (
                 <option key={g.key} value={g.key}>
-                  {g.label} — الشحن {formatEGP(g.shippingFee)} لكل براند
+                  {getGovernorateLabel(g.key, locale)} —{" "}
+                  {isEn
+                    ? `Shipping ${formatEGP(g.shippingFee, locale)} per store`
+                    : `الشحن ${formatEGP(g.shippingFee, locale)} لكل متجر`}
                 </option>
               ))}
             </select>
@@ -377,48 +431,63 @@ export default function CheckoutPage() {
 
           <div className="space-y-1.5">
             <label className="text-xs font-bold text-stone-600 block">
-              العنوان التفصيلي (الشارع، رقم العمارة، الشقة، علامة مميزة)
+              {isEn
+                ? "Detailed Address (Street, Building, Apartment, Landmark)"
+                : "العنوان التفصيلي (الشارع، رقم العمارة، الشقة، علامة مميزة)"}
             </label>
-            <textarea suppressHydrationWarning
+            <textarea
+              suppressHydrationWarning
               rows={3}
               required
               value={shippingAddress}
               onChange={(e) => setShippingAddress(e.target.value)}
-              placeholder="مثال: ١٤ شارع البرازيل، الزمالك، الدور الثالث"
+              placeholder={
+                isEn
+                  ? "e.g., 14 Brazil St, Zamalek, 3rd Floor"
+                  : "مثال: ١٤ شارع البرازيل، الزمالك، الدور الثالث"
+              }
               className="w-full rounded-xl border border-[#E6E0D6] bg-[#FAF8F5] p-3.5 text-sm focus:outline-none focus:border-[#141414]"
             />
           </div>
 
           <h2 className="text-lg font-extrabold border-b border-stone-100 pb-3 pt-2">
-            ٢. طريقة الدفع
+            {isEn ? "2. Payment Method" : "٢. طريقة الدفع"}
           </h2>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             {[
               {
                 key: "COD" as PaymentMethod,
-                title: "الدفع عند الاستلام (COD)",
-                desc: "كاش للمندوب عند استلام الشحنة",
+                title: isEn ? "Cash on Delivery" : "الدفع عند الاستلام",
+                desc: isEn
+                  ? "Pay cash when your parcel arrives"
+                  : "كاش للمندوب عند استلام الشحنة",
                 icon: Banknote,
               },
               {
                 key: "INSTAPAY" as PaymentMethod,
-                title: "تحويل إنستا باي (InstaPay)",
-                desc: "تحويل لحظي مع إرفاق الإيصال",
+                title: isEn ? "InstaPay Transfer" : "تحويل إنستا باي",
+                desc: isEn
+                  ? "Instant transfer with receipt upload"
+                  : "تحويل لحظي مع إرفاق الإيصال",
                 icon: Smartphone,
               },
               {
                 key: "VODAFONE_CASH" as PaymentMethod,
-                title: "فودافون كاش",
-                desc: "محفظة إلكترونية مع إرفاق الإيصال",
+                title: isEn ? "Vodafone Cash" : "فودافون كاش",
+                desc: isEn
+                  ? "Mobile wallet with receipt upload"
+                  : "محفظة إلكترونية مع إرفاق الإيصال",
                 icon: Wallet,
               },
               ...(paymentConfig.enableOnlineGateways
                 ? [
                     {
                       key: "ONLINE" as PaymentMethod,
-                      title: "بطاقة بنكية (أونلاين)",
-                      desc: "فيزا / ماستركارد / ميزة",
+                      title: isEn ? "Bank Card (Online)" : "بطاقة بنكية (أونلاين)",
+                      desc: isEn
+                        ? "Visa / Mastercard / Meeza"
+                        : "فيزا / ماستركارد / ميزة",
                       icon: CreditCard,
                     },
                   ]
@@ -427,7 +496,8 @@ export default function CheckoutPage() {
               const Icon = pm.icon;
               const active = paymentMethod === pm.key;
               return (
-                <button suppressHydrationWarning
+                <button
+                  suppressHydrationWarning
                   key={pm.key}
                   type="button"
                   onClick={() => {
@@ -440,7 +510,7 @@ export default function CheckoutPage() {
                       setPaymentScope("FULL");
                     }
                   }}
-                  className={`text-right p-4 rounded-2xl border transition cursor-pointer space-y-1.5 ${
+                  className={`text-start p-4 rounded-2xl border transition cursor-pointer space-y-1.5 ${
                     active
                       ? "border-[#141414] bg-[#141414] text-white"
                       : "border-[#E6E0D6] bg-[#FAF8F5] hover:border-stone-400"
@@ -466,16 +536,25 @@ export default function CheckoutPage() {
                 <div>
                   <p className="text-sm font-extrabold text-[#141414]">
                     {paymentMethod === "INSTAPAY"
-                      ? "بيانات التحويل عبر إنستا باي (InstaPay)"
-                      : "بيانات التحويل عبر فودافون كاش"}
+                      ? isEn
+                        ? "InstaPay Transfer Details"
+                        : "بيانات التحويل عبر إنستا باي"
+                      : isEn
+                        ? "Vodafone Cash Transfer Details"
+                        : "بيانات التحويل عبر فودافون كاش"}
                   </p>
                   <p className="text-xs text-stone-500 mt-0.5">
-                    حوّل المبلغ المطلوب ثم ارفع صورة الإيصال ليقوم فريقنا بمراجعتها وتأكيد الطلب
+                    {isEn
+                      ? "Transfer the selected amount, then upload the receipt screenshot for verification."
+                      : "حوّل المبلغ المطلوب ثم ارفع صورة الإيصال ليقوم فريقنا بمراجعتها وتأكيد الطلب"}
                   </p>
                 </div>
 
                 <div className="flex items-center gap-2 bg-white border border-[#E6E0D6] rounded-xl px-3.5 py-2">
-                  <span className="font-mono font-extrabold text-sm text-[#141414]" dir="ltr">
+                  <span
+                    className="font-mono font-extrabold text-sm text-[#141414]"
+                    dir="ltr"
+                  >
                     {paymentMethod === "INSTAPAY"
                       ? paymentConfig.instapayHandle || "khama.store@instapay"
                       : paymentConfig.vodafoneCashNumber || "01001234567"}
@@ -490,20 +569,21 @@ export default function CheckoutPage() {
                             "khama.store@instapay"
                           : paymentConfig.vodafoneCashNumber || "01001234567";
                       navigator.clipboard?.writeText(val);
-                      showToast("تم نسخ بيانات التحويل");
+                      showToast(
+                        isEn ? "Transfer details copied" : "تم نسخ بيانات التحويل"
+                      );
                     }}
                     className="text-stone-500 hover:text-[#141414] cursor-pointer"
-                    title="نسخ"
+                    title={isEn ? "Copy" : "نسخ"}
                   >
                     <Copy className="w-3.5 h-3.5" />
                   </button>
                 </div>
               </div>
 
-              {/* Payment Scope */}
               <div className="space-y-2">
                 <label className="text-xs font-extrabold text-stone-700 block">
-                  اختر مبلغ التحويل:
+                  {isEn ? "Choose Transfer Amount:" : "اختر مبلغ التحويل:"}
                 </label>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <button
@@ -511,7 +591,7 @@ export default function CheckoutPage() {
                     type="button"
                     disabled={quote.shippingTotal <= 0}
                     onClick={() => setPaymentScope("SHIPPING_DEPOSIT")}
-                    className={`p-3.5 rounded-xl border text-right transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+                    className={`p-3.5 rounded-xl border text-start transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
                       paymentScope === "SHIPPING_DEPOSIT" &&
                       quote.shippingTotal > 0
                         ? "border-[#141414] bg-white ring-2 ring-[#141414]/10"
@@ -519,20 +599,27 @@ export default function CheckoutPage() {
                     }`}
                   >
                     <div className="text-xs font-extrabold text-[#141414]">
-                      دفع عربون الشحن فقط والباقي عند الاستلام
+                      {isEn
+                        ? "Pay shipping deposit now, balance on delivery"
+                        : "دفع عربون الشحن فقط والباقي عند الاستلام"}
                     </div>
                     <div className="text-[11px] text-stone-500 mt-1">
                       {quote.shippingTotal > 0 ? (
                         <>
-                          تحويل الآن:{" "}
+                          {isEn ? "Transfer now: " : "تحويل الآن: "}
                           <strong className="text-[#A45A45]">
-                            {formatEGP(quote.shippingTotal)}
+                            {formatEGP(quote.shippingTotal, locale)}
                           </strong>{" "}
-                          · المتبقي عند الاستلام:{" "}
+                          · {isEn ? "Due on delivery: " : "المتبقي عند الاستلام: "}
                           <strong>
-                            {formatEGP(quote.totalAmount - quote.shippingTotal)}
+                            {formatEGP(
+                              quote.totalAmount - quote.shippingTotal,
+                              locale
+                            )}
                           </strong>
                         </>
+                      ) : isEn ? (
+                        "Shipping is free for this order"
                       ) : (
                         "الشحن مجاني لهذا الطلب"
                       )}
@@ -543,39 +630,47 @@ export default function CheckoutPage() {
                     suppressHydrationWarning
                     type="button"
                     onClick={() => setPaymentScope("FULL")}
-                    className={`p-3.5 rounded-xl border text-right transition cursor-pointer ${
+                    className={`p-3.5 rounded-xl border text-start transition cursor-pointer ${
                       paymentScope === "FULL" || quote.shippingTotal <= 0
                         ? "border-[#141414] bg-white ring-2 ring-[#141414]/10"
                         : "border-[#E6E0D6] bg-white/60 hover:border-stone-400"
                     }`}
                   >
                     <div className="text-xs font-extrabold text-[#141414]">
-                      دفع كامل قيمة الطلب
+                      {isEn ? "Pay Full Order Amount" : "دفع كامل قيمة الطلب"}
                     </div>
                     <div className="text-[11px] text-stone-500 mt-1">
-                      تحويل الآن:{" "}
+                      {isEn ? "Transfer now: " : "تحويل الآن: "}
                       <strong className="text-emerald-700">
-                        {formatEGP(quote.totalAmount)}
+                        {formatEGP(quote.totalAmount, locale)}
                       </strong>{" "}
-                      · المتبقي عند الاستلام: <strong>0 ج.م</strong>
+                      · {isEn ? "Due on delivery: " : "المتبقي عند الاستلام: "}
+                      <strong>{formatEGP(0, locale)}</strong>
                     </div>
                   </button>
                 </div>
               </div>
 
-              {/* Receipt Upload + Sender Reference */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
                 <div className="space-y-1.5">
                   <label className="text-xs font-extrabold text-stone-700 block">
-                    صورة إيصال التحويل (إجباري — JPG/PNG/WEBP، حتى 5MB)
+                    {isEn
+                      ? "Transfer Receipt Image (Required — JPG/PNG/WEBP, max 5MB)"
+                      : "صورة إيصال التحويل (إجباري — JPG/PNG/WEBP، حتى 5MB)"}
                   </label>
                   <label className="flex items-center justify-center gap-2 rounded-xl border border-dashed border-stone-400 bg-white px-4 py-3 text-xs font-bold hover:border-[#141414] cursor-pointer">
                     <Upload className="w-4 h-4 text-[#A45A45]" />
                     <span>
                       {uploadingReceipt
-                        ? "جاري رفع الإيصال..."
+                        ? isEn
+                          ? "Uploading receipt..."
+                          : "جاري رفع الإيصال..."
                         : paymentReceiptUrl
-                        ? "تغيير صورة الإيصال"
+                        ? isEn
+                          ? "Change Receipt Image"
+                          : "تغيير صورة الإيصال"
+                        : isEn
+                        ? "Choose Receipt Image"
                         : "اختر صورة إيصال التحويل"}
                     </span>
                     <input
@@ -588,7 +683,11 @@ export default function CheckoutPage() {
                   </label>
                   {paymentReceiptUrl && (
                     <div className="flex items-center justify-between gap-2 bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2 text-[11px] text-emerald-800 font-bold">
-                      <span>✓ تم رفع الإيصال بنجاح</span>
+                      <span>
+                        {isEn
+                          ? "✓ Receipt uploaded"
+                          : "✓ تم رفع الإيصال بنجاح"}
+                      </span>
                       <button
                         suppressHydrationWarning
                         type="button"
@@ -596,7 +695,7 @@ export default function CheckoutPage() {
                         className="text-red-600 hover:underline inline-flex items-center gap-0.5 cursor-pointer"
                       >
                         <X className="w-3 h-3" />
-                        حذف
+                        {isEn ? "Remove" : "حذف"}
                       </button>
                     </div>
                   )}
@@ -604,15 +703,22 @@ export default function CheckoutPage() {
 
                 <div className="space-y-1.5">
                   <label className="text-xs font-bold text-stone-600 block">
-                    رقم الهاتف المحوّل منه / رقم المرجع (اختياري)
+                    {isEn
+                      ? "Sender Phone / Reference Number (Optional)"
+                      : "رقم الهاتف المحوّل منه / رقم المرجع (اختياري)"}
                   </label>
                   <input
                     suppressHydrationWarning
                     type="text"
+                    dir="ltr"
                     value={senderReference}
                     onChange={(e) => setSenderReference(e.target.value)}
-                    placeholder="مثال: 010xxxxxxxx أو IPA-9921"
-                    className="w-full rounded-xl border border-[#E6E0D6] bg-white px-3.5 py-3 text-xs font-mono"
+                    placeholder={
+                      isEn
+                        ? "e.g., 010xxxxxxxx or IPA-9921"
+                        : "مثال: 010xxxxxxxx أو IPA-9921"
+                    }
+                    className="w-full rounded-xl border border-[#E6E0D6] bg-white px-3.5 py-3 text-xs font-mono text-start"
                   />
                 </div>
               </div>
@@ -625,7 +731,8 @@ export default function CheckoutPage() {
             </div>
           )}
 
-          <button suppressHydrationWarning
+          <button
+            suppressHydrationWarning
             type="submit"
             disabled={submitting || quote?.hasStockIssues}
             className="w-full py-4 rounded-full bg-[#141414] text-white font-extrabold text-sm hover:bg-[#A45A45] disabled:bg-stone-300 transition flex items-center justify-center gap-2 cursor-pointer"
@@ -633,86 +740,112 @@ export default function CheckoutPage() {
             <CheckCircle2 className="w-4 h-4" />
             <span>
               {submitting
-                ? "جاري تأكيد وتقسيم الطلب..."
-                : `تأكيد الطلب (${formatEGP(quote?.totalAmount ?? 0)})`}
+                ? isEn
+                  ? "Confirming & Splitting Order..."
+                  : "جاري تأكيد وتقسيم الطلب..."
+                : isEn
+                ? `Place Order (${formatEGP(quote?.totalAmount ?? 0, locale)})`
+                : `تأكيد الطلب (${formatEGP(quote?.totalAmount ?? 0, locale)})`}
             </span>
           </button>
         </form>
 
-        {/* Order Split Preview Sidebar */}
         {quote && (
           <aside className="lg:col-span-5 space-y-5 sticky top-28">
             <div className="bg-white rounded-3xl border border-[#E6E0D6] p-6 space-y-4">
               <h2 className="text-lg font-extrabold">
-                تقسيم الطلب على البراندات ({quote.vendorGroups.length})
+                {isEn
+                  ? `Order Split by Store (${quote.vendorGroups.length})`
+                  : `تقسيم الطلب على المتاجر (${quote.vendorGroups.length})`}
               </h2>
 
               <div className="space-y-3">
-                {quote.vendorGroups.map((group) => (
-                  <div
-                    key={group.vendor.id}
-                    className="rounded-2xl bg-[#FAF8F5] border border-[#E6E0D6] p-4 space-y-2.5"
-                  >
-                    <div className="flex items-center justify-between text-xs font-extrabold">
-                      <span>{group.vendor.storeName}</span>
-                      <span
-                        className={
-                          group.shippingFee === 0
-                            ? "text-emerald-700"
-                            : "text-stone-700"
-                        }
-                      >
-                        <Truck className="w-3.5 h-3.5 inline ml-1" />
-                        {group.shippingFee === 0
-                          ? "شحن مجاني"
-                          : `شحن ${formatEGP(group.shippingFee)}`}
-                      </span>
-                    </div>
-                    <div className="space-y-1.5 text-xs text-stone-600">
-                      {group.items.map((item) => (
-                        <div
-                          key={item.variantId}
-                          className="flex items-center justify-between gap-2"
+                {quote.vendorGroups.map((group) => {
+                  const storeName = localize(
+                    group.vendor.storeName,
+                    group.vendor.storeNameEn
+                  );
+                  return (
+                    <div
+                      key={group.vendor.id}
+                      className="rounded-2xl bg-[#FAF8F5] border border-[#E6E0D6] p-4 space-y-2.5"
+                    >
+                      <div className="flex items-center justify-between text-xs font-extrabold">
+                        <span>{storeName}</span>
+                        <span
+                          className={
+                            group.shippingFee === 0
+                              ? "text-emerald-700"
+                              : "text-stone-700"
+                          }
                         >
-                          <span className="truncate">
-                            {item.quantity}× {item.productTitle} ({item.size})
+                          <Truck className="w-3.5 h-3.5 inline me-1" />
+                          {group.shippingFee === 0
+                            ? isEn
+                              ? "Free Shipping"
+                              : "شحن مجاني"
+                            : isEn
+                            ? `Shipping ${formatEGP(group.shippingFee, locale)}`
+                            : `شحن ${formatEGP(group.shippingFee, locale)}`}
+                        </span>
+                      </div>
+                      <div className="space-y-1.5 text-xs text-stone-600">
+                        {group.items.map((item) => (
+                          <div
+                            key={item.variantId}
+                            className="flex items-center justify-between gap-2"
+                          >
+                            <span className="truncate">
+                              {item.quantity}×{" "}
+                              {localize(item.productTitle, item.productTitleEn)}{" "}
+                              ({item.size})
+                            </span>
+                            <span className="font-bold text-[#141414] shrink-0">
+                              {formatEGP(item.lineTotal, locale)}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                      {group.discountAllocated > 0 && (
+                        <div className="text-[11px] font-bold text-emerald-700 flex justify-between pt-1 border-t border-stone-200">
+                          <span>
+                            {isEn ? "Allocated Store Discount" : "خصم مخصص للمتجر"}
                           </span>
-                          <span className="font-bold text-[#141414] shrink-0">
-                            {formatEGP(item.lineTotal)}
+                          <span>
+                            - {formatEGP(group.discountAllocated, locale)}
                           </span>
                         </div>
-                      ))}
+                      )}
                     </div>
-                    {group.discountAllocated > 0 && (
-                      <div className="text-[11px] font-bold text-emerald-700 flex justify-between pt-1 border-t border-stone-200">
-                        <span>خصم مخصص للبراند</span>
-                        <span>- {formatEGP(group.discountAllocated)}</span>
-                      </div>
-                    )}
-                  </div>
-                ))}
+                  );
+                })}
               </div>
 
-              {/* Promo Code inside Checkout */}
               <form onSubmit={handleApplyPromo} className="pt-2">
                 <div className="flex gap-2">
                   <div className="relative flex-1">
-                    <Tag className="w-4 h-4 text-stone-400 absolute right-3 top-1/2 -translate-y-1/2" />
-                    <input suppressHydrationWarning
+                    <Tag className="w-4 h-4 text-stone-400 absolute start-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      suppressHydrationWarning
                       type="text"
                       value={promoInput}
                       onChange={(e) =>
                         setPromoInput(e.target.value.toUpperCase())
                       }
-                      placeholder="كود الخصم (KHAMA10 / CAIRO15)"
-                      className="w-full rounded-xl border border-[#E6E0D6] bg-[#FAF8F5] pr-9 pl-3 py-2 text-xs font-bold uppercase focus:outline-none"
+                      placeholder={
+                        isEn
+                          ? "Promo code (KHAMA10 / CAIRO15)"
+                          : "كود الخصم (KHAMA10 / CAIRO15)"
+                      }
+                      className="w-full rounded-xl border border-[#E6E0D6] bg-[#FAF8F5] ps-9 pe-3 py-2 text-xs font-bold uppercase focus:outline-none"
                     />
                   </div>
-                  <button suppressHydrationWarning
+                  <button
+                    suppressHydrationWarning
                     type="submit"
                     className="px-4 py-2 rounded-xl bg-[#141414] text-white text-xs font-bold cursor-pointer"
                   >
-                    تفعيل
+                    {isEn ? "Apply" : "تفعيل"}
                   </button>
                 </div>
                 {quote.promoError && (
@@ -724,48 +857,62 @@ export default function CheckoutPage() {
 
               <div className="space-y-2 pt-3 border-t border-[#E6E0D6] text-sm">
                 <div className="flex justify-between text-stone-600">
-                  <span>قيمة المنتجات</span>
+                  <span>{isEn ? "Items Subtotal" : "قيمة المنتجات"}</span>
                   <span className="font-bold text-[#141414]">
-                    {formatEGP(quote.subtotalAmount)}
+                    {formatEGP(quote.subtotalAmount, locale)}
                   </span>
                 </div>
                 <div className="flex justify-between text-stone-600">
-                  <span>إجمالي مصاريف الشحن</span>
+                  <span>{isEn ? "Total Shipping" : "إجمالي مصاريف الشحن"}</span>
                   <span className="font-bold text-[#141414]">
                     {quote.shippingTotal === 0
-                      ? "مجاني"
-                      : formatEGP(quote.shippingTotal)}
+                      ? isEn
+                        ? "Free"
+                        : "مجاني"
+                      : formatEGP(quote.shippingTotal, locale)}
                   </span>
                 </div>
                 {quote.discountAmount > 0 && (
                   <div className="flex justify-between text-emerald-700 font-bold">
-                    <span>الخصم ({quote.promoApplied?.code})</span>
-                    <span>- {formatEGP(quote.discountAmount)}</span>
+                    <span>
+                      {isEn
+                        ? `Discount (${quote.promoApplied?.code})`
+                        : `الخصم (${quote.promoApplied?.code})`}
+                    </span>
+                    <span>- {formatEGP(quote.discountAmount, locale)}</span>
                   </div>
                 )}
                 <div className="flex justify-between pt-3 border-t border-stone-200 text-base font-extrabold">
-                  <span>الإجمالي المستحق</span>
-                  <span>{formatEGP(quote.totalAmount)}</span>
+                  <span>{isEn ? "Total Due" : "الإجمالي المستحق"}</span>
+                  <span>{formatEGP(quote.totalAmount, locale)}</span>
                 </div>
                 {isTransferMethod && (
                   <div className="space-y-1.5 pt-2 border-t border-stone-200 text-xs">
                     <div className="flex justify-between font-extrabold text-emerald-700">
-                      <span>المطلوب تحويله الآن:</span>
+                      <span>
+                        {isEn ? "Transfer due now:" : "المطلوب تحويله الآن:"}
+                      </span>
                       <span>
                         {formatEGP(
                           quote.shippingTotal <= 0 || paymentScope === "FULL"
                             ? quote.totalAmount
-                            : quote.shippingTotal
+                            : quote.shippingTotal,
+                          locale
                         )}
                       </span>
                     </div>
                     <div className="flex justify-between font-bold text-[#A45A45]">
-                      <span>المتبقي عند الاستلام (COD):</span>
+                      <span>
+                        {isEn
+                          ? "Remaining due on delivery:"
+                          : "المتبقي عند الاستلام:"}
+                      </span>
                       <span>
                         {formatEGP(
                           quote.shippingTotal <= 0 || paymentScope === "FULL"
                             ? 0
-                            : quote.totalAmount - quote.shippingTotal
+                            : quote.totalAmount - quote.shippingTotal,
+                          locale
                         )}
                       </span>
                     </div>
@@ -776,7 +923,9 @@ export default function CheckoutPage() {
               <div className="flex items-center gap-2 text-[11px] text-stone-500 pt-1">
                 <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0" />
                 <span>
-                  يتم حجز المخزون فور الطلب ويبدأ التجهيز والشحن بمجرد تأكيد الإدارة.
+                  {isEn
+                    ? "Inventory is reserved immediately upon placing your order; fulfillment begins once payment/order is confirmed."
+                    : "يتم حجز المخزون فور الطلب ويبدأ التجهيز والشحن بمجرد تأكيد الإدارة."}
                 </span>
               </div>
             </div>

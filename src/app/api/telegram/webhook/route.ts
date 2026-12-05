@@ -52,7 +52,7 @@ export async function POST(request: NextRequest) {
 
       await TelegramService.sendRawMessage(
         chatIdStr,
-        `👋 أهلاً بك في بوت إشعارات <b>خامة (KHAMA)</b>.\nمعرف محادثتك هو:\n<code>${chatIdStr}</code>\nيمكنك نسخه ولصقه في إعدادات التاجر في لوحة التحكم أو إرسال /start مع رمز الربط الخاص بمتجرك.`
+        `👋 أهلاً بك في بوت إشعارات <b>مرسال (MERSAL)</b>.\nمعرف محادثتك هو:\n<code>${chatIdStr}</code>\nيمكنك نسخه ولصقه في إعدادات التاجر في لوحة التحكم أو إرسال /start مع رمز الربط الخاص بمتجرك.`
       );
     }
 

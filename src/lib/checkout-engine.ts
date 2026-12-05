@@ -16,6 +16,7 @@ export interface QuotedLineItem {
   variantId: string;
   productId: string;
   productTitle: string;
+  productTitleEn: string | null;
   productSlug: string;
   size: string;
   colorName: string;
@@ -33,6 +34,7 @@ export interface QuotedVendorGroup {
   vendor: {
     id: string;
     storeName: string;
+    storeNameEn: string | null;
     slug: string;
     logoUrl: string;
     commissionRate: number;
@@ -84,9 +86,11 @@ export async function computeCartQuote(
     governorate: GovernorateKey;
     promoCode?: string;
     strict?: boolean;
+    locale?: "ar" | "en";
   }
 ): Promise<CartQuoteResult> {
   const strict = params.strict ?? false;
+  const isEn = params.locale === "en";
 
   // Merge duplicate variantIds safely
   const qtyByVariant = new Map<string, number>();
@@ -144,8 +148,11 @@ export async function computeCartQuote(
 
   for (const [variantId, quantity] of qtyByVariant.entries()) {
     const variant = variantMap.get(variantId);
+
     if (!variant) {
-      const msg = "أحد المنتجات المختارة لم يعد متوفراً في المتجر";
+      const msg = isEn
+        ? "One of the selected items is no longer available"
+        : "أحد المنتجات المختارة لم يعد متوفراً في المتجر";
       if (strict) throw new CheckoutBusinessError(msg, 400);
       stockIssues.push(msg);
       missingVariantIds.push(variantId);
@@ -154,9 +161,14 @@ export async function computeCartQuote(
 
     const { product } = variant;
     const { vendor } = product;
+    const prodName = isEn
+      ? product.titleEn?.trim() || product.title
+      : product.title;
 
     if (!product.isActive || vendor.status !== "APPROVED") {
-      const msg = `المنتج "${product.title}" غير متاح حالياً للطلب`;
+      const msg = isEn
+        ? `"${prodName}" is currently unavailable`
+        : `المنتج "${product.title}" غير متاح حالياً للطلب`;
       if (strict) throw new CheckoutBusinessError(msg, 400);
       stockIssues.push(msg);
       missingVariantIds.push(variantId);
@@ -165,8 +177,11 @@ export async function computeCartQuote(
 
     const inStock = variant.stockQuantity >= quantity;
     if (!inStock) {
-      const msg =
-        variant.stockQuantity === 0
+      const msg = isEn
+        ? variant.stockQuantity === 0
+          ? `"${prodName}" (${variant.colorName} - ${variant.size}) is out of stock`
+          : `Requested quantity for "${prodName}" (${variant.colorName} - ${variant.size}) is unavailable. Available: ${variant.stockQuantity}`
+        : variant.stockQuantity === 0
           ? `نفدت كمية المنتج "${product.title}" (${variant.colorName} - ${variant.size})`
           : `الكمية المطلوبة من "${product.title}" (${variant.colorName} - ${variant.size}) غير متوفرة. المتاح حالياً: ${variant.stockQuantity}`;
       if (strict) throw new CheckoutBusinessError(msg, 400);
@@ -184,6 +199,7 @@ export async function computeCartQuote(
       variantId: variant.id,
       productId: product.id,
       productTitle: product.title,
+      productTitleEn: product.titleEn ?? null,
       productSlug: product.slug,
       size: variant.size,
       colorName: variant.colorName,
@@ -230,6 +246,7 @@ export async function computeCartQuote(
       vendor: {
         id: g.vendor.id,
         storeName: g.vendor.storeName,
+        storeNameEn: g.vendor.storeNameEn ?? null,
         slug: g.vendor.slug,
         logoUrl: g.vendor.logoUrl,
         commissionRate: g.vendor.commissionRate,
@@ -268,11 +285,15 @@ export async function computeCartQuote(
       });
 
     if (!promo || !promo.isActive) {
-      promoError = "كود الخصم غير صالح أو منتهي الصلاحية";
+      promoError = isEn
+        ? "Promo code is invalid or expired"
+        : "كود الخصم غير صالح أو منتهي الصلاحية";
       if (strict) throw new CheckoutBusinessError(promoError, 400);
     } else if (promo.vendorId === null) {
       if (subtotalAmount < promo.minOrderValue) {
-        promoError = `الحد الأدنى لتفعيل الكود ${promo.code} هو ${promo.minOrderValue} ج.م`;
+        promoError = isEn
+          ? `Minimum order for code ${promo.code} is ${promo.minOrderValue} EGP`
+          : `الحد الأدنى لتفعيل الكود ${promo.code} هو ${promo.minOrderValue} ج.م`;
         if (strict) throw new CheckoutBusinessError(promoError, 400);
       } else {
         discountAmount =
@@ -306,11 +327,22 @@ export async function computeCartQuote(
       const targetGroup = vendorGroups.find(
         (g) => g.vendor.id === promo.vendorId
       );
+      const targetStoreName = isEn
+        ? (targetGroup?.vendor.storeNameEn?.trim() ||
+            promo.vendor?.storeNameEn?.trim() ||
+            promo.vendor?.storeName ||
+            "this brand")
+        : (targetGroup?.vendor.storeName || promo.vendor?.storeName || "البراند");
+
       if (!targetGroup) {
-        promoError = `كود ${promo.code} مخصص لمنتجات براند "${promo.vendor?.storeName ?? "البراند"}" فقط`;
+        promoError = isEn
+          ? `Code ${promo.code} only applies to "${targetStoreName}" products`
+          : `كود ${promo.code} مخصص لمنتجات براند "${promo.vendor?.storeName ?? "البراند"}" فقط`;
         if (strict) throw new CheckoutBusinessError(promoError, 400);
       } else if (targetGroup.subtotal < promo.minOrderValue) {
-        promoError = `الحد الأدنى لتفعيل كود ${promo.code} هو ${promo.minOrderValue} ج.م من منتجات ${targetGroup.vendor.storeName}`;
+        promoError = isEn
+          ? `Minimum subtotal for code ${promo.code} is ${promo.minOrderValue} EGP on ${targetStoreName} items`
+          : `الحد الأدنى لتفعيل كود ${promo.code} هو ${promo.minOrderValue} ج.م من منتجات ${targetGroup.vendor.storeName}`;
         if (strict) throw new CheckoutBusinessError(promoError, 400);
       } else {
         const brandDiscount =
@@ -325,7 +357,7 @@ export async function computeCartQuote(
           code: promo.code,
           discountType: promo.discountType,
           discountValue: promo.discountValue,
-          vendorName: targetGroup.vendor.storeName,
+          vendorName: targetStoreName,
         };
       }
     }

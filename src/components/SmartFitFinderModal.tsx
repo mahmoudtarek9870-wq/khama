@@ -9,11 +9,12 @@ import {
   X,
 } from "lucide-react";
 import type { ProductSize } from "@prisma/client";
+import { useLocale } from "@/components/I18nProvider";
 import {
-  BODY_BUILD_OPTIONS,
-  CUT_TYPE_LABELS,
-  FIT_PREFERENCE_OPTIONS,
   calculateSmartFit,
+  getBodyBuildOptions,
+  getCutTypeLabel,
+  getFitPreferenceOptions,
   type BodyBuild,
   type FitFinderProductInput,
   type FitPreference,
@@ -24,9 +25,7 @@ interface SmartFitFinderModalProps {
   onClose: () => void;
   initialProfile: FitProfile | null;
   product: FitFinderProductInput;
-  selectedColorHex: string;
-  selectedColorName: string;
-  onApplySize: (size: ProductSize, nextColorHex?: string) => void;
+  onApplySize: (size: ProductSize) => void;
   onSaveProfile: (profile: FitProfile | null) => void;
 }
 
@@ -34,11 +33,12 @@ export function SmartFitFinderModal({
   onClose,
   initialProfile,
   product,
-  selectedColorHex,
-  selectedColorName,
   onApplySize,
   onSaveProfile,
 }: SmartFitFinderModalProps) {
+  const { locale } = useLocale();
+  const isEn = locale === "en";
+
   const [heightText, setHeightText] = useState<string>(
     String(initialProfile?.heightCm ?? 174)
   );
@@ -63,11 +63,21 @@ export function SmartFitFinderModal({
     () => ({
       heightCm: Math.min(
         210,
-        Math.max(145, Number.isFinite(numericHeight) && numericHeight > 0 ? numericHeight : 174)
+        Math.max(
+          145,
+          Number.isFinite(numericHeight) && numericHeight > 0
+            ? numericHeight
+            : 174
+        )
       ),
       weightKg: Math.min(
         140,
-        Math.max(40, Number.isFinite(numericWeight) && numericWeight > 0 ? numericWeight : 74)
+        Math.max(
+          40,
+          Number.isFinite(numericWeight) && numericWeight > 0
+            ? numericWeight
+            : 74
+        )
       ),
       fitPreference,
       bodyBuild,
@@ -78,10 +88,13 @@ export function SmartFitFinderModal({
   const result = useMemo(
     () =>
       hasCalculated
-        ? calculateSmartFit(currentProfile, product, selectedColorHex)
+        ? calculateSmartFit(currentProfile, product, "", locale)
         : null,
-    [hasCalculated, currentProfile, product, selectedColorHex]
+    [hasCalculated, currentProfile, product, locale]
   );
+
+  const fitOptions = useMemo(() => getFitPreferenceOptions(locale), [locale]);
+  const buildOptions = useMemo(() => getBodyBuildOptions(locale), [locale]);
 
   const handleCalculate = (e: React.FormEvent) => {
     e.preventDefault();
@@ -104,12 +117,7 @@ export function SmartFitFinderModal({
       return;
     }
     const alt = result.alternativeSuggestion;
-    if (alt?.kind === "OTHER_COLOR" && alt.colorHex && alt.size) {
-      onApplySize(alt.size, alt.colorHex);
-      onClose();
-      return;
-    }
-    if (alt?.kind === "CLOSEST_SIZE" && alt.size) {
+    if (alt?.size) {
       onApplySize(alt.size);
       onClose();
     }
@@ -123,21 +131,26 @@ export function SmartFitFinderModal({
           <div className="space-y-1">
             <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#A45A45]/10 text-[#A45A45] text-[11px] font-extrabold">
               <Sparkles className="w-3.5 h-3.5" />
-              <span>حاسبة المقاس الذكية · KHAMA FIT</span>
+              <span>
+                {isEn
+                  ? "Smart Fit Finder · MERSAL FIT"
+                  : "حاسبة المقاس الذكية · MERSAL FIT"}
+              </span>
             </div>
             <h3 className="text-lg sm:text-xl font-extrabold text-[#141414]">
-              اعرف مقاسك بالظبط
+              {isEn ? "Find Your Exact Fit" : "اعرف مقاسك بالظبط"}
             </h3>
             <p className="text-xs text-stone-500">
-              نحسب المقاس الأنسب لك بناءً على قياساتك، قصّة القطعة، وتقييمات
-              المشترين الفعلية.
+              {isEn
+                ? "We recommend the best size based on your measurements, garment cut, and verified buyer fit reviews."
+                : "نحسب المقاس الأنسب لك بناءً على قياساتك، قصّة القطعة، وتقييمات المشترين الفعلية."}
             </p>
           </div>
           <button
             suppressHydrationWarning
             type="button"
             onClick={onClose}
-            aria-label="إغلاق"
+            aria-label={isEn ? "Close" : "إغلاق"}
             className="p-2 rounded-full hover:bg-stone-100 text-stone-500 hover:text-[#141414] cursor-pointer"
           >
             <X className="w-5 h-5" />
@@ -150,7 +163,7 @@ export function SmartFitFinderModal({
             <div className="rounded-2xl bg-[#FAF8F5] border border-[#E6E0D6] p-4 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <label className="text-xs font-extrabold text-[#141414]">
-                  الطول (سم)
+                  {isEn ? "Height (cm)" : "الطول (سم)"}
                 </label>
                 <div className="flex items-center gap-1">
                   <input
@@ -163,7 +176,9 @@ export function SmartFitFinderModal({
                     onBlur={() => setHeightText(String(currentProfile.heightCm))}
                     className="w-16 rounded-lg border border-stone-300 bg-white px-2 py-1 text-center text-sm font-extrabold focus:outline-none focus:border-[#141414]"
                   />
-                  <span className="text-xs text-stone-500 font-bold">سم</span>
+                  <span className="text-xs text-stone-500 font-bold">
+                    {isEn ? "cm" : "سم"}
+                  </span>
                 </div>
               </div>
               <input
@@ -176,15 +191,15 @@ export function SmartFitFinderModal({
                 className="w-full accent-[#141414] cursor-pointer"
               />
               <div className="flex justify-between text-[10px] text-stone-400 font-semibold">
-                <span>145 سم</span>
-                <span>210 سم</span>
+                <span>{isEn ? "145 cm" : "145 سم"}</span>
+                <span>{isEn ? "210 cm" : "210 سم"}</span>
               </div>
             </div>
 
             <div className="rounded-2xl bg-[#FAF8F5] border border-[#E6E0D6] p-4 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <label className="text-xs font-extrabold text-[#141414]">
-                  الوزن (كجم)
+                  {isEn ? "Weight (kg)" : "الوزن (كجم)"}
                 </label>
                 <div className="flex items-center gap-1">
                   <input
@@ -197,7 +212,9 @@ export function SmartFitFinderModal({
                     onBlur={() => setWeightText(String(currentProfile.weightKg))}
                     className="w-16 rounded-lg border border-stone-300 bg-white px-2 py-1 text-center text-sm font-extrabold focus:outline-none focus:border-[#141414]"
                   />
-                  <span className="text-xs text-stone-500 font-bold">كجم</span>
+                  <span className="text-xs text-stone-500 font-bold">
+                    {isEn ? "kg" : "كجم"}
+                  </span>
                 </div>
               </div>
               <input
@@ -210,8 +227,8 @@ export function SmartFitFinderModal({
                 className="w-full accent-[#141414] cursor-pointer"
               />
               <div className="flex justify-between text-[10px] text-stone-400 font-semibold">
-                <span>40 كجم</span>
-                <span>140 كجم</span>
+                <span>{isEn ? "40 kg" : "40 كجم"}</span>
+                <span>{isEn ? "140 kg" : "140 كجم"}</span>
               </div>
             </div>
           </div>
@@ -219,10 +236,10 @@ export function SmartFitFinderModal({
           {/* Fit Preference 3 Visual Cards */}
           <div className="space-y-2">
             <label className="text-xs font-extrabold text-stone-600 block">
-              تفضيل اللبس المفضل لك
+              {isEn ? "Preferred Fit" : "تفضيل اللبس المفضل لك"}
             </label>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-              {FIT_PREFERENCE_OPTIONS.map((opt) => {
+              {fitOptions.map((opt) => {
                 const active = fitPreference === opt.key;
                 return (
                   <button
@@ -230,7 +247,7 @@ export function SmartFitFinderModal({
                     key={opt.key}
                     type="button"
                     onClick={() => setFitPreference(opt.key)}
-                    className={`text-right p-3.5 rounded-2xl border transition cursor-pointer space-y-1 ${
+                    className={`text-start p-3.5 rounded-2xl border transition cursor-pointer space-y-1 ${
                       active
                         ? "bg-[#141414] text-white border-[#141414] shadow-sm"
                         : "bg-[#FAF8F5] text-[#141414] border-[#E6E0D6] hover:border-stone-400"
@@ -255,10 +272,10 @@ export function SmartFitFinderModal({
           {/* Body Build Pills */}
           <div className="space-y-2">
             <label className="text-xs font-extrabold text-stone-600 block">
-              بنية الجسم
+              {isEn ? "Body Build" : "بنية الجسم"}
             </label>
             <div className="grid grid-cols-3 gap-2">
-              {BODY_BUILD_OPTIONS.map((b) => {
+              {buildOptions.map((b) => {
                 const active = bodyBuild === b.key;
                 return (
                   <button
@@ -289,7 +306,9 @@ export function SmartFitFinderModal({
               className="w-4 h-4 accent-[#141414] rounded cursor-pointer"
             />
             <span>
-              حفظ قياساتي للاقتراح التلقائي على كل المنتجات في خامة
+              {isEn
+                ? "Save my measurements for automatic fit recommendations across MERSAL"
+                : "حفظ قياساتي للاقتراح التلقائي على كل المنتجات في مرسال"}
             </span>
           </label>
 
@@ -299,7 +318,7 @@ export function SmartFitFinderModal({
             className="w-full py-3.5 rounded-full bg-[#A45A45] text-white font-extrabold text-sm hover:bg-[#8d4a37] transition inline-flex items-center justify-center gap-2 cursor-pointer"
           >
             <Ruler className="w-4 h-4" />
-            <span>احسب مقاسي</span>
+            <span>{isEn ? "Calculate My Size" : "احسب مقاسي"}</span>
           </button>
         </form>
 
@@ -310,7 +329,7 @@ export function SmartFitFinderModal({
               <div className="flex items-center gap-3.5">
                 <div className="w-16 h-16 rounded-2xl bg-[#141414] text-white flex flex-col items-center justify-center shrink-0">
                   <span className="text-[10px] text-stone-300 font-bold">
-                    المقاس
+                    {isEn ? "SIZE" : "المقاس"}
                   </span>
                   <span className="text-2xl font-extrabold leading-none mt-0.5">
                     {result.recommendedSize}
@@ -319,15 +338,24 @@ export function SmartFitFinderModal({
                 <div className="space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-sm font-extrabold text-[#141414]">
-                      نوصي بمقاس {result.recommendedSize}
+                      {isEn
+                        ? `Recommended Size: ${result.recommendedSize}`
+                        : `نوصي بمقاس ${result.recommendedSize}`}
                     </span>
                     <span className="px-2 py-0.5 rounded-full bg-white border border-[#E6E0D6] text-[10px] font-bold text-stone-600">
-                      قصّة القطعة: {CUT_TYPE_LABELS[result.garmentCut]}
+                      {isEn
+                        ? getCutTypeLabel(result.garmentCut, locale)
+                        : `قصّة القطعة: ${getCutTypeLabel(
+                            result.garmentCut,
+                            locale
+                          )}`}
                     </span>
                   </div>
                   <div className="flex items-center gap-2 text-xs">
                     <span className="font-bold text-emerald-800">
-                      نسبة التطابق {result.confidence}%
+                      {isEn
+                        ? `${result.confidence}% Match`
+                        : `نسبة التطابق ${result.confidence}%`}
                     </span>
                     <div className="w-24 h-2 rounded-full bg-stone-200 overflow-hidden">
                       <div
@@ -343,18 +371,20 @@ export function SmartFitFinderModal({
                 <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-emerald-100 text-emerald-900 text-[11px] font-extrabold">
                   <CheckCircle2 className="w-3.5 h-3.5" />
                   <span>
-                    متوفر بلون {selectedColorName} ({result.selectedColorStock})
+                    {isEn
+                      ? `In Stock (${result.selectedColorStock})`
+                      : `متوفر بالمقاس (${result.selectedColorStock})`}
                   </span>
                 </span>
               ) : (
                 <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-amber-100 text-amber-900 text-[11px] font-extrabold">
                   <AlertTriangle className="w-3.5 h-3.5" />
-                  <span>نفد في لون {selectedColorName}</span>
+                  <span>{isEn ? "Out of Stock" : "نفد حالياً"}</span>
                 </span>
               )}
             </div>
 
-            {/* Arabic Explanation Bullets */}
+            {/* Dynamic Locale Explanation Bullets */}
             <ul className="space-y-1.5 text-xs text-stone-700 pt-2 border-t border-[#E6E0D6]">
               {result.reasons.map((reason, idx) => (
                 <li key={idx} className="flex items-start gap-2 leading-relaxed">
@@ -364,7 +394,7 @@ export function SmartFitFinderModal({
               ))}
             </ul>
 
-            {/* Alternative Stock Alert if Out of Stock in Selected Color */}
+            {/* Alternative Stock Alert if Out of Stock */}
             {!result.isAvailableInSelectedColor &&
               result.alternativeSuggestion && (
                 <div className="rounded-2xl bg-amber-50 border border-amber-200 p-3.5 text-xs text-amber-950 space-y-2">
@@ -385,9 +415,11 @@ export function SmartFitFinderModal({
                 className="w-full py-3.5 rounded-full bg-[#141414] text-white font-extrabold text-sm hover:bg-emerald-800 transition cursor-pointer"
               >
                 {result.isAvailableInSelectedColor
-                  ? `اختيار مقاس ${result.recommendedSize} وإغلاق`
-                  : result.alternativeSuggestion?.kind === "OTHER_COLOR"
-                  ? `التبديل إلى «${result.alternativeSuggestion.colorName}» بمقاس ${result.alternativeSuggestion.size} وإغلاق`
+                  ? isEn
+                    ? `Select Size ${result.recommendedSize} & Close`
+                    : `اختيار مقاس ${result.recommendedSize} وإغلاق`
+                  : isEn
+                  ? `Select Closest Size ${result.alternativeSuggestion?.size} & Close`
                   : `اختيار المقاس البديل ${result.alternativeSuggestion?.size} وإغلاق`}
               </button>
             )}

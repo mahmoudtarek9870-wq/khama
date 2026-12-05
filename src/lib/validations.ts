@@ -30,6 +30,7 @@ export const cartQuoteSchema = z.object({
     .enum(["Cairo", "Giza", "Alexandria", "Delta", "UpperEgypt"])
     .default("Cairo"),
   promoCode: z.string().trim().optional(),
+  locale: z.enum(["ar", "en"]).optional(),
 });
 
 export const checkoutSchema = z.object({
@@ -128,10 +129,23 @@ export const adminVendorSettlementSchema = z.object({
   notes: z.string().trim().max(400).optional(),
 });
 
+const optionalEnText = (maxLen = 2000) =>
+  z
+    .string()
+    .max(maxLen, "النص الإنجليزي أطول من الحد المسموح")
+    .optional()
+    .nullable()
+    .transform((v) => {
+      const trimmed = v?.trim();
+      return trimmed && trimmed.length > 0 ? trimmed : null;
+    });
+
 export const vendorProductCreateSchema = z.object({
   title: z.string().trim().min(3, "اسم المنتج مطلوب"),
+  titleEn: optionalEnText(160),
   categoryId: z.string().min(1, "القسم مطلوب"),
   description: z.string().trim().min(10, "وصف المنتج مطلوب"),
+  descriptionEn: optionalEnText(2000),
   basePrice: z.number().positive("السعر يجب أن يكون أكبر من صفر"),
   cutType: z.enum(["SLIM", "REGULAR", "OVERSIZED"]).optional(),
   sizeChartJson: z.string().min(2).optional(),
@@ -160,7 +174,10 @@ export const vendorVariantUpdateSchema = z.object({
 
 export const vendorSettingsSchema = z.object({
   bio: z.string().trim().min(10),
+  bioEn: optionalEnText(1500),
   returnPolicy: z.string().trim().min(5),
+  returnPolicyEn: optionalEnText(1000),
+  storeNameEn: optionalEnText(120),
   freeShippingThreshold: z.number().min(0).optional().nullable(),
   telegramChatId: z.string().trim().max(64).optional().nullable(),
   telegramNotificationsEnabled: z.boolean().optional(),

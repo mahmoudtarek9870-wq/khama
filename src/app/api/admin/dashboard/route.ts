@@ -37,13 +37,20 @@ export async function GET() {
         prisma.promoCode.findMany({
           orderBy: { code: "asc" },
           include: {
-            vendor: { select: { id: true, storeName: true, slug: true } },
+            vendor: {
+              select: {
+                id: true,
+                storeName: true,
+                storeNameEn: true,
+                slug: true,
+              },
+            },
           },
         }),
         prisma.category.findMany({
           orderBy: [{ parentId: "asc" }, { name: "asc" }],
           include: {
-            parent: { select: { id: true, name: true } },
+            parent: { select: { id: true, name: true, nameEn: true } },
             _count: { select: { products: true } },
           },
         }),
@@ -74,6 +81,7 @@ export async function GET() {
       return {
         vendorId: v.id,
         storeName: v.storeName,
+        storeNameEn: v.storeNameEn ?? null,
         slug: v.slug,
         status: v.status,
         commissionRate: v.commissionRate,

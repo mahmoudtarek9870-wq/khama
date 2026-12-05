@@ -14,6 +14,7 @@ import type {
   VendorOrderStatus,
   VendorStatus,
 } from "@prisma/client";
+import type { Locale } from "@/lib/i18n/types";
 
 export type GovernorateKey =
   | "Cairo"
@@ -25,32 +26,49 @@ export type GovernorateKey =
 export const GOVERNORATES: ReadonlyArray<{
   key: GovernorateKey;
   label: string;
+  labelEn: string;
   shippingFee: number;
 }> = [
-  { key: "Cairo", label: "القاهرة", shippingFee: 60 },
-  { key: "Giza", label: "الجيزة", shippingFee: 60 },
-  { key: "Alexandria", label: "الإسكندرية", shippingFee: 70 },
-  { key: "Delta", label: "محافظات الدلتا والقناة", shippingFee: 80 },
+  { key: "Cairo", label: "القاهرة", labelEn: "Cairo", shippingFee: 60 },
+  { key: "Giza", label: "الجيزة", labelEn: "Giza", shippingFee: 60 },
+  {
+    key: "Alexandria",
+    label: "الإسكندرية",
+    labelEn: "Alexandria",
+    shippingFee: 70,
+  },
+  {
+    key: "Delta",
+    label: "محافظات الدلتا والقناة",
+    labelEn: "Delta & Canal Governorates",
+    shippingFee: 80,
+  },
   {
     key: "UpperEgypt",
     label: "محافظات الصعيد والبحر الأحمر",
+    labelEn: "Upper Egypt & Red Sea",
     shippingFee: 95,
   },
 ];
 
 export const GOVERNORATE_RATES: Record<
   string,
-  { label: string; shippingFee: number }
+  { label: string; labelEn: string; shippingFee: number }
 > = Object.fromEntries(
-  GOVERNORATES.map((g) => [g.key, { label: g.label, shippingFee: g.shippingFee }])
+  GOVERNORATES.map((g) => [
+    g.key,
+    { label: g.label, labelEn: g.labelEn, shippingFee: g.shippingFee },
+  ])
 );
 
 export function getShippingFeeForGovernorate(gov: string): number {
   return GOVERNORATE_RATES[gov]?.shippingFee ?? 80;
 }
 
-export function getGovernorateLabel(gov: string): string {
-  return GOVERNORATE_RATES[gov]?.label ?? gov;
+export function getGovernorateLabel(gov: string, locale: Locale = "ar"): string {
+  const entry = GOVERNORATE_RATES[gov];
+  if (!entry) return gov;
+  return locale === "en" ? entry.labelEn : entry.label;
 }
 
 export const PRODUCT_SIZES: ProductSize[] = [
@@ -64,7 +82,7 @@ export const PRODUCT_SIZES: ProductSize[] = [
 
 export const VENDOR_STATUS_LABELS: Record<VendorStatus, string> = {
   PENDING: "قيد المراجعة",
-  APPROVED: "براند معتمد",
+  APPROVED: "متجر معتمد",
   SUSPENDED: "موقوف مؤقتاً",
 };
 
@@ -153,7 +171,7 @@ export const RETURN_TYPE_LABELS: Record<ReturnType, string> = {
 };
 
 export const RETURN_STATUS_LABELS: Record<ReturnStatus, string> = {
-  PENDING: "قيد مراجعة البراند",
+  PENDING: "قيد مراجعة المتجر",
   APPROVED: "تمت الموافقة",
   REJECTED: "مرفوض",
   COMPLETED: "مكتمل",
@@ -165,12 +183,111 @@ export const BODY_SHAPE_LABELS: Record<string, string> = {
   broad: "عريض الأكتاف / ممتلئ",
 };
 
-export function formatEGP(amount: number): string {
+export const VENDOR_STATUS_LABELS_EN: Record<VendorStatus, string> = {
+  PENDING: "Under Review",
+  APPROVED: "Approved Store",
+  SUSPENDED: "Temporarily Suspended",
+};
+
+export const VENDOR_ORDER_STATUS_LABELS_EN: Record<VendorOrderStatus, string> = {
+  PENDING_CONFIRMATION: "Pending Confirmation",
+  CONFIRMED: "Confirmed - Preparing",
+  READY_FOR_PICKUP: "Ready for Pickup",
+  SHIPPED: "Shipped",
+  DELIVERED: "Delivered",
+  CANCELLED: "Cancelled",
+  RETURNED: "Returned",
+};
+
+export const ORDER_STATUS_LABELS_EN: Record<OrderStatus, string> = {
+  PENDING_CONFIRMATION: "Pending Confirmation",
+  CONFIRMED: "Confirmed - Preparing",
+  COMPLETED: "Completed",
+  CANCELLED: "Cancelled",
+};
+
+export const PAYMENT_METHOD_LABELS_EN: Record<PaymentMethod, string> = {
+  COD: "Cash on Delivery (COD)",
+  INSTAPAY: "InstaPay Transfer",
+  VODAFONE_CASH: "Vodafone Cash",
+  ONLINE: "Card / Online (Disabled)",
+};
+
+export const PAYMENT_SCOPE_LABELS_EN: Record<PaymentScope, string> = {
+  NONE: "No Upfront Payment (Full COD)",
+  SHIPPING_DEPOSIT: "Shipping Deposit Upfront + COD Remainder",
+  FULL: "Full Order Paid Upfront",
+};
+
+export const PAYMENT_VERIFICATION_LABELS_EN: Record<
+  PaymentVerificationStatus,
+  string
+> = {
+  NOT_REQUIRED: "Not Required",
+  PENDING_REVIEW: "Awaiting Receipt Review",
+  APPROVED: "Transfer Verified",
+  REJECTED: "Receipt Rejected",
+};
+
+export const COURIER_LABELS_EN: Record<CourierName, string> = {
+  BOSTA: "Bosta",
+  TURBO: "Turbo",
+  MYLERZ: "Mylerz",
+  SIDEUP: "SideUp",
+  OTHER: "Other Courier",
+};
+
+export const PAYOUT_METHOD_LABELS_EN: Record<PayoutMethod, string> = {
+  INSTAPAY: "InstaPay Transfer",
+  BANK_TRANSFER: "Bank Transfer",
+  VODAFONE_CASH: "Vodafone Cash",
+  CASH: "Cash",
+};
+
+export const LEDGER_STATUS_LABELS_EN: Record<LedgerStatus, string> = {
+  UNSETTLED: "Due to Vendor",
+  SETTLED: "Settled",
+};
+
+export const LEDGER_ENTRY_TYPE_LABELS_EN: Record<LedgerEntryType, string> = {
+  ORDER_DELIVERY: "Delivered Order Payout",
+  ADJUSTMENT: "Adjustment / Fee",
+};
+
+export const FIT_FEEDBACK_LABELS_EN: Record<FitFeedback, string> = {
+  RUNS_SMALL: "Runs Small — Size Up Recommended",
+  TRUE_TO_SIZE: "True to Size",
+  RUNS_LARGE: "Runs Large — Size Down Recommended",
+};
+
+export const RETURN_TYPE_LABELS_EN: Record<ReturnType, string> = {
+  EXCHANGE: "Size / Variant Exchange",
+  REFUND: "Return & Refund",
+};
+
+export const RETURN_STATUS_LABELS_EN: Record<ReturnStatus, string> = {
+  PENDING: "Under Store Review",
+  APPROVED: "Approved",
+  REJECTED: "Rejected",
+  COMPLETED: "Completed",
+};
+
+export function localizeRecordLabel<T extends string>(
+  arMap: Record<T, string>,
+  enMap: Record<T, string>,
+  key: T,
+  locale: Locale = "ar"
+): string {
+  return locale === "en" ? enMap[key] ?? arMap[key] : arMap[key];
+}
+
+export function formatEGP(amount: number, locale: Locale = "ar"): string {
   const rounded = Math.round(amount * 100) / 100;
-  return `${rounded.toLocaleString("en-US", {
+  const num = rounded.toLocaleString("en-US", {
     minimumFractionDigits: rounded % 1 === 0 ? 0 : 2,
     maximumFractionDigits: 2,
-  })} ج.م`;
+  });
+  return locale === "en" ? `EGP ${num}` : `${num} ج.م`;
 }
 
 export function roundMoney(n: number): number {

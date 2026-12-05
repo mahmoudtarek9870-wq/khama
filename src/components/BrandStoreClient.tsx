@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   BadgeCheck,
   ShieldCheck,
@@ -11,39 +11,67 @@ import {
 import type { ProductCardDTO } from "@/lib/catalog";
 import { PRODUCT_SIZES, formatEGP } from "@/lib/constants";
 import { ProductCard } from "@/components/ProductCard";
+import { useLocale } from "@/components/I18nProvider";
+import { VisitorAffinityTracker } from "@/lib/ranking/VisitorAffinityTracker";
+import type { StorePriceTier } from "@/lib/ranking/ranking_config";
 
 interface BrandStoreProps {
   brand: {
     id: string;
     storeName: string;
+    storeNameEn?: string | null;
     slug: string;
     logoUrl: string;
     coverUrl: string;
     bio: string;
+    bioEn?: string | null;
     returnPolicy: string;
+    returnPolicyEn?: string | null;
     socialHandle: string | null;
     freeShippingThreshold: number | null;
     isVerified: boolean;
     averageRating: number;
     reviewCount: number;
+    primaryStyleTag?: string;
+    styleTags?: string[];
+    priceTier?: StorePriceTier;
   };
   products: ProductCardDTO[];
 }
 
 export function BrandStoreClient({ brand, products }: BrandStoreProps) {
+  const { locale, localize } = useLocale();
+  const isEn = locale === "en";
+
   const [selectedCategory, setSelectedCategory] = useState<string>("ALL");
   const [selectedSize, setSelectedSize] = useState<string>("ALL");
   const [sort, setSort] = useState<"newest" | "price_asc" | "price_desc">(
     "newest"
   );
+  const trackedStoreRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (trackedStoreRef.current === brand.id) return;
+    trackedStoreRef.current = brand.id;
+    const tags = brand.styleTags?.length
+      ? brand.styleTags
+      : [brand.primaryStyleTag ?? "basic"];
+    VisitorAffinityTracker.recordStoreView(tags, brand.priceTier);
+  }, [brand.id, brand.styleTags, brand.primaryStyleTag, brand.priceTier]);
 
   const categories = useMemo(() => {
-    const map = new Map<string, string>();
+    const map = new Map<string, { name: string; nameEn: string | null }>();
     for (const p of products) {
-      map.set(p.category.slug, p.category.name);
+      map.set(p.category.slug, {
+        name: p.category.name,
+        nameEn: p.category.nameEn ?? null,
+      });
     }
-    return Array.from(map.entries()).map(([slug, name]) => ({ slug, name }));
-  }, [products]);
+    return Array.from(map.entries()).map(([slug, val]) => ({
+      slug,
+      name: localize(val.name, val.nameEn),
+    }));
+  }, [products, localize]);
 
   const filtered = useMemo(() => {
     let list = [...products];
@@ -65,6 +93,10 @@ export function BrandStoreClient({ brand, products }: BrandStoreProps) {
     return list;
   }, [products, selectedCategory, selectedSize, sort]);
 
+  const storeTitle = localize(brand.storeName, brand.storeNameEn);
+  const storeBio = localize(brand.bio, brand.bioEn);
+  const storePolicy = localize(brand.returnPolicy, brand.returnPolicyEn);
+
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 space-y-10">
       {/* Cover + Brand Identity Card */}
@@ -72,7 +104,7 @@ export function BrandStoreClient({ brand, products }: BrandStoreProps) {
         <div className="h-44 sm:h-60 w-full bg-[#141414] overflow-hidden relative">
           <img
             src={brand.coverUrl}
-            alt={brand.storeName}
+            alt={storeTitle}
             className="w-full h-full object-cover"
           />
         </div>
@@ -81,18 +113,18 @@ export function BrandStoreClient({ brand, products }: BrandStoreProps) {
           <div className="flex flex-col sm:flex-row sm:items-end gap-5">
             <img
               src={brand.logoUrl}
-              alt={brand.storeName}
+              alt={storeTitle}
               className="w-24 h-24 rounded-2xl border-4 border-white shadow-md bg-white object-cover shrink-0"
             />
             <div className="space-y-1.5 pt-2">
               <div className="flex flex-wrap items-center gap-2">
                 <h1 className="text-2xl sm:text-3xl font-extrabold text-[#141414]">
-                  {brand.storeName}
+                  {storeTitle}
                 </h1>
                 {brand.isVerified && (
                   <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#A45A45]/10 text-[#A45A45] text-xs font-bold">
                     <BadgeCheck className="w-4 h-4" />
-                    <span>براند موثق</span>
+                    <span>{isEn ? "Verified Store" : "متجر موثق"}</span>
                   </span>
                 )}
                 {brand.socialHandle && (
@@ -103,7 +135,7 @@ export function BrandStoreClient({ brand, products }: BrandStoreProps) {
                 )}
               </div>
               <p className="text-sm text-stone-600 max-w-2xl leading-relaxed">
-                {brand.bio}
+                {storeBio}
               </p>
             </div>
           </div>
@@ -115,12 +147,16 @@ export function BrandStoreClient({ brand, products }: BrandStoreProps) {
                 <span>{brand.averageRating.toFixed(1)}</span>
               </div>
               <span className="text-[11px] text-stone-500">
-                ({brand.reviewCount} تقييم)
+                {isEn
+                  ? `(${brand.reviewCount} reviews)`
+                  : `(${brand.reviewCount} تقييم)`}
               </span>
             </div>
             <div className="px-4 py-2.5 rounded-2xl bg-[#FAF8F5] border border-[#E6E0D6] text-center">
               <div className="font-extrabold text-base">{products.length}</div>
-              <span className="text-[11px] text-stone-500">قطعة متاحة</span>
+              <span className="text-[11px] text-stone-500">
+                {isEn ? "Items" : "قطعة متاحة"}
+              </span>
             </div>
           </div>
         </div>
@@ -131,15 +167,23 @@ export function BrandStoreClient({ brand, products }: BrandStoreProps) {
             <Truck className="w-4 h-4 text-emerald-700 shrink-0" />
             <span>
               {brand.freeShippingThreshold
-                ? `شحن مجاني عند طلب بقيمة ${formatEGP(
-                    brand.freeShippingThreshold
-                  )} أو أكثر من ${brand.storeName}`
-                : "الشحن محسوب حسب المحافظة من مستودع البراند"}
+                ? isEn
+                  ? `Free shipping on orders of ${formatEGP(
+                      brand.freeShippingThreshold,
+                      locale
+                    )} or more from ${storeTitle}`
+                  : `شحن مجاني عند طلب بقيمة ${formatEGP(
+                      brand.freeShippingThreshold,
+                      locale
+                    )} أو أكثر من ${storeTitle}`
+                : isEn
+                ? "Shipping calculated by governorate directly from this store's warehouse"
+                : "الشحن محسوب حسب المحافظة من مستودع المتجر"}
             </span>
           </div>
           <div className="flex items-center gap-2.5">
             <ShieldCheck className="w-4 h-4 text-[#A45A45] shrink-0" />
-            <span>{brand.returnPolicy}</span>
+            <span>{storePolicy}</span>
           </div>
         </div>
       </section>
@@ -148,7 +192,8 @@ export function BrandStoreClient({ brand, products }: BrandStoreProps) {
       <section className="space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-4 bg-white rounded-2xl border border-[#E6E0D6] p-4">
           <div className="flex flex-wrap items-center gap-2">
-            <button suppressHydrationWarning
+            <button
+              suppressHydrationWarning
               type="button"
               onClick={() => setSelectedCategory("ALL")}
               className={`px-4 py-2 rounded-full text-xs font-bold transition cursor-pointer ${
@@ -157,10 +202,11 @@ export function BrandStoreClient({ brand, products }: BrandStoreProps) {
                   : "bg-[#FAF8F5] text-stone-700 hover:bg-stone-200"
               }`}
             >
-              الكل ({products.length})
+              {isEn ? `All (${products.length})` : `الكل (${products.length})`}
             </button>
             {categories.map((cat) => (
-              <button suppressHydrationWarning
+              <button
+                suppressHydrationWarning
                 key={cat.slug}
                 type="button"
                 onClick={() => setSelectedCategory(cat.slug)}
@@ -176,36 +222,46 @@ export function BrandStoreClient({ brand, products }: BrandStoreProps) {
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
-            <select suppressHydrationWarning
+            <select
+              suppressHydrationWarning
               value={selectedSize}
               onChange={(e) => setSelectedSize(e.target.value)}
               className="rounded-full border border-[#E6E0D6] bg-[#FAF8F5] px-4 py-2 text-xs font-bold focus:outline-none"
             >
-              <option value="ALL">كل المقاسات</option>
+              <option value="ALL">
+                {isEn ? "All Sizes" : "كل المقاسات"}
+              </option>
               {PRODUCT_SIZES.map((sz) => (
                 <option key={sz} value={sz}>
-                  مقاس {sz}
+                  {isEn ? `Size ${sz}` : `مقاس ${sz}`}
                 </option>
               ))}
             </select>
 
-            <select suppressHydrationWarning
+            <select
+              suppressHydrationWarning
               value={sort}
               onChange={(e) =>
                 setSort(e.target.value as "newest" | "price_asc" | "price_desc")
               }
               className="rounded-full border border-[#E6E0D6] bg-[#FAF8F5] px-4 py-2 text-xs font-bold focus:outline-none"
             >
-              <option value="newest">الأحدث</option>
-              <option value="price_asc">الأقل سعراً</option>
-              <option value="price_desc">الأعلى سعراً</option>
+              <option value="newest">{isEn ? "Newest" : "الأحدث"}</option>
+              <option value="price_asc">
+                {isEn ? "Price: Low to High" : "الأقل سعراً"}
+              </option>
+              <option value="price_desc">
+                {isEn ? "Price: High to Low" : "الأعلى سعراً"}
+              </option>
             </select>
           </div>
         </div>
 
         {filtered.length === 0 ? (
-          <div className="bg-white rounded-2xl border border-[#E6E0D6] p-10 text-center text-sm text-stone-500">
-            لا توجد قطع مطابقة للتصفية داخل هذا البراند.
+          <div className="bg-white rounded-3xl border border-[#E6E0D6] p-12 text-center text-sm text-stone-500">
+            {isEn
+              ? "No products match the selected filter inside this store."
+              : "لا توجد قطع متاحة بهذا التحديد داخل المتجر حالياً."}
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">

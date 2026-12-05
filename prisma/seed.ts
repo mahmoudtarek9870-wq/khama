@@ -21,6 +21,9 @@ import {
   buildGarmentImageUrl,
   type GarmentType,
 } from "../src/lib/garment-svg";
+import { seedExtraStoresAndProducts } from "./seed-extra-stores";
+import { seedEnglishTranslations } from "./seed-en-translations";
+import { seedStoreRankingSignals } from "./seed-ranking-signals";
 
 const prisma = new PrismaClient();
 
@@ -74,6 +77,7 @@ const DENIM_CHART = JSON.stringify({
 
 async function main() {
   console.log("🧹 Cleaning existing KHAMA data...");
+  await prisma.storeMetricEvent.deleteMany();
   await prisma.vendorLedgerEntry.deleteMany();
   await prisma.vendorPayout.deleteMany();
   await prisma.wishlistItem.deleteMany();
@@ -1416,6 +1420,25 @@ async function main() {
       { userId: customerSara.id, productId: kimono.id },
       { userId: customerSara.id, productId: jacket.id },
     ],
+  });
+
+  await seedExtraStoresAndProducts({
+    prisma,
+    defaultPasswordHash: defaultPass,
+    categoriesBySlug: {
+      men: catMen.id,
+      women: catWomen.id,
+      streetwear: catStreetwear.id,
+      basics: catBasics.id,
+    },
+    reviewerCustomerIds: [customerSara.id, customerYoussef.id],
+  });
+
+  await seedEnglishTranslations(prisma);
+
+  await seedStoreRankingSignals({
+    prisma,
+    defaultPasswordHash: defaultPass,
   });
 
   console.log("✅ Seed completed successfully!");

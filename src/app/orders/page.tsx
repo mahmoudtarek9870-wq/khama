@@ -4,38 +4,49 @@ import React, { Suspense, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
+  ArrowLeft,
+  ArrowRight,
   CheckCircle2,
   Package,
   RefreshCw,
   Truck,
   X,
-  ArrowLeft,
 } from "lucide-react";
 import type {
   CourierName,
   OrderStatus,
   PaymentMethod,
   PaymentScope,
-  ProductSize,
   PaymentVerificationStatus,
+  ProductSize,
   ReturnStatus,
   ReturnType,
   VendorOrderStatus,
 } from "@prisma/client";
 import { useAuthCart } from "@/components/AuthCartProvider";
+import { useLocale } from "@/components/I18nProvider";
 import {
   COURIER_LABELS,
+  COURIER_LABELS_EN,
   ORDER_STATUS_LABELS,
+  ORDER_STATUS_LABELS_EN,
   PAYMENT_METHOD_LABELS,
+  PAYMENT_METHOD_LABELS_EN,
   PAYMENT_SCOPE_LABELS,
+  PAYMENT_SCOPE_LABELS_EN,
   PAYMENT_VERIFICATION_LABELS,
+  PAYMENT_VERIFICATION_LABELS_EN,
   PRODUCT_SIZES,
   RETURN_STATUS_LABELS,
+  RETURN_STATUS_LABELS_EN,
   RETURN_TYPE_LABELS,
+  RETURN_TYPE_LABELS_EN,
   VENDOR_ORDER_STATUS_LABELS,
+  VENDOR_ORDER_STATUS_LABELS_EN,
   VENDOR_ORDER_STEPS,
   formatEGP,
   getGovernorateLabel,
+  localizeRecordLabel,
 } from "@/lib/constants";
 
 interface OrderReturnRequest {
@@ -60,6 +71,7 @@ interface OrderItemDTO {
     product: {
       id: string;
       title: string;
+      titleEn: string | null;
       slug: string;
       images: { imageUrl: string }[];
     };
@@ -78,9 +90,11 @@ interface VendorOrderDTO {
   vendor: {
     id: string;
     storeName: string;
+    storeNameEn: string | null;
     slug: string;
     logoUrl: string;
     returnPolicy: string;
+    returnPolicyEn: string | null;
   };
   items: OrderItemDTO[];
 }
@@ -110,13 +124,15 @@ interface MasterOrderDTO {
 
 function OrdersContent() {
   const { user, switchDemoRole, showToast } = useAuthCart();
+  const { locale, localize } = useLocale();
+  const isEn = locale === "en";
+  const ForwardArrow = isEn ? ArrowRight : ArrowLeft;
   const searchParams = useSearchParams();
   const newlyPlacedOrder = searchParams.get("new");
 
   const [orders, setOrders] = useState<MasterOrderDTO[]>([]);
   const [loading, setLoading] = useState(true);
 
-  // Return/Exchange modal state
   const [modalTarget, setModalTarget] = useState<{
     vendorOrderId: string;
     orderItem: OrderItemDTO;
@@ -149,10 +165,10 @@ function OrdersContent() {
   }, [user]);
 
   useEffect(() => {
-    const t = setTimeout(() => {
+    const timer = setTimeout(() => {
       void loadOrders();
     }, 0);
-    return () => clearTimeout(t);
+    return () => clearTimeout(timer);
   }, [loadOrders]);
 
   const openReturnModal = (
@@ -186,15 +202,28 @@ function OrdersContent() {
       });
       const data = await res.json();
       if (!res.ok) {
-        showToast(data.error || "تعذر إرسال الطلب", "error");
+        showToast(
+          data.error ||
+            (isEn ? "Unable to submit request" : "تعذر إرسال الطلب"),
+          "error"
+        );
         return;
       }
 
-      showToast("تم إرسال طلب الاستبدال/الاسترجاع إلى البراند بنجاح");
+      showToast(
+        isEn
+          ? "Return/exchange request sent to the store"
+          : "تم إرسال طلب الاستبدال/الاسترجاع إلى المتجر بنجاح"
+      );
       setModalTarget(null);
       await loadOrders();
     } catch {
-      showToast("حدث خطأ أثناء إرسال الطلب", "error");
+      showToast(
+        isEn
+          ? "An error occurred while sending request"
+          : "حدث خطأ أثناء إرسال الطلب",
+        "error"
+      );
     } finally {
       setSubmittingReturn(false);
     }
@@ -204,24 +233,30 @@ function OrdersContent() {
     return (
       <div className="max-w-3xl mx-auto px-4 sm:px-6 py-16">
         <div className="bg-white rounded-3xl border border-[#E6E0D6] p-10 text-center space-y-4">
-          <h1 className="text-2xl font-extrabold">سجّل دخولك لمتابعة طلباتك</h1>
+          <h1 className="text-2xl font-extrabold">
+            {isEn
+              ? "Sign in to track your orders"
+              : "سجّل دخولك لمتابعة طلباتك"}
+          </h1>
           <p className="text-sm text-stone-500">
-            يمكنك الدخول بحسابك أو تفعيل حساب المشتري التجريبي لاستعراض
-            الطلبات الجاهزة.
+            {isEn
+              ? "Sign in to your account or activate the demo buyer account to view existing orders."
+              : "يمكنك الدخول بحسابك أو تفعيل حساب المشتري التجريبي لاستعراض الطلبات الجاهزة."}
           </p>
           <div className="flex flex-wrap justify-center gap-3">
-            <button suppressHydrationWarning
+            <button
+              suppressHydrationWarning
               type="button"
               onClick={() => switchDemoRole("CUSTOMER")}
               className="px-6 py-3 rounded-full bg-[#141414] text-white text-sm font-bold cursor-pointer"
             >
-              تفعيل المشتري التجريبي
+              {isEn ? "Use Demo Customer" : "تفعيل المشتري التجريبي"}
             </button>
             <Link
               href="/auth"
               className="px-6 py-3 rounded-full border border-[#E6E0D6] text-sm font-bold"
             >
-              تسجيل الدخول
+              {isEn ? "Sign In" : "تسجيل الدخول"}
             </Link>
           </div>
         </div>
@@ -234,19 +269,20 @@ function OrdersContent() {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl sm:text-3xl font-extrabold">
-            طلباتي وتتبع الشحنات
+            {isEn ? "My Orders & Shipment Tracking" : "طلباتي وتتبع الشحنات"}
           </h1>
           <p className="text-sm text-stone-500 mt-1">
-            يظهر كل طلب مقسماً حسب البراند مع حالة شحن مستقلة وإمكانية الاستبدال
-            بعد التوصيل
+            {isEn
+              ? "Each order is split by brand with independent shipping tracking and post-delivery exchange requests"
+              : "يظهر كل طلب مقسماً حسب المتجر مع حالة شحن مستقلة وإمكانية الاستبدال بعد التوصيل"}
           </p>
         </div>
         <Link
           href="/shop"
           className="text-sm font-bold text-[#A45A45] hover:underline inline-flex items-center gap-1"
         >
-          <span>مواصلة التسوق</span>
-          <ArrowLeft className="w-4 h-4" />
+          <span>{isEn ? "Continue Shopping" : "مواصلة التسوق"}</span>
+          <ForwardArrow className="w-4 h-4" />
         </Link>
       </div>
 
@@ -255,10 +291,14 @@ function OrdersContent() {
           <CheckCircle2 className="w-6 h-6 text-emerald-700 shrink-0" />
           <div>
             <p className="font-extrabold text-sm">
-              تم تأكيد طلبك رقم {newlyPlacedOrder} وتوزيعه على البراندات!
+              {isEn
+                ? `Order #${newlyPlacedOrder} confirmed and routed to stores!`
+                : `تم تأكيد طلبك رقم ${newlyPlacedOrder} وتوزيعه على المتاجر!`}
             </p>
             <p className="text-xs mt-0.5">
-              يمكنك متابعة تجهيز وشحن كل براند بشكل مستقل من هنا.
+              {isEn
+                ? "You can track preparation and shipping per store right here."
+                : "يمكنك متابعة تجهيز وشحن كل متجر بشكل مستقل من هنا."}
             </p>
           </div>
         </div>
@@ -272,15 +312,19 @@ function OrdersContent() {
       ) : orders.length === 0 ? (
         <div className="bg-white rounded-3xl border border-[#E6E0D6] p-12 text-center space-y-4">
           <Package className="w-10 h-10 text-stone-400 mx-auto" />
-          <h2 className="text-xl font-extrabold">لا توجد طلبات حتى الآن</h2>
+          <h2 className="text-xl font-extrabold">
+            {isEn ? "No orders yet" : "لا توجد طلبات حتى الآن"}
+          </h2>
           <p className="text-sm text-stone-500">
-            ابدأ باكتشاف أحدث قطع البراندات المصرية في الكتالوج.
+            {isEn
+              ? "Start exploring the latest collections from Egyptian brands."
+              : "ابدأ باكتشاف أحدث قطع المتاجر المصرية في الكتالوج."}
           </p>
           <Link
             href="/shop"
             className="inline-block px-6 py-3 rounded-full bg-[#141414] text-white text-sm font-bold"
           >
-            تصفح المتجر
+            {isEn ? "Browse Catalog" : "تصفح المتاجر"}
           </Link>
         </div>
       ) : (
@@ -290,31 +334,44 @@ function OrdersContent() {
               key={order.id}
               className="bg-white rounded-3xl border border-[#E6E0D6] overflow-hidden shadow-sm"
             >
-              {/* Master Order Header */}
               <div className="px-6 py-5 bg-[#FAF8F5] border-b border-[#E6E0D6] flex flex-wrap items-center justify-between gap-4">
                 <div className="space-y-1">
                   <div className="flex flex-wrap items-center gap-2.5">
                     <span className="font-extrabold text-base text-[#141414]">
-                      طلب #{order.orderNumber}
+                      {isEn
+                        ? `Order #${order.orderNumber}`
+                        : `طلب #${order.orderNumber}`}
                     </span>
                     <span className="px-2.5 py-0.5 rounded-full bg-white border border-stone-200 text-xs font-bold">
-                      {order.vendorOrders.length} شحنات براند
+                      {isEn
+                        ? `${order.vendorOrders.length} store ${order.vendorOrders.length === 1 ? "shipment" : "shipments"}`
+                        : `${order.vendorOrders.length} شحنات متجر`}
                     </span>
                     {order.promoCodeUsed && (
                       <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-xs font-bold">
-                        كود {order.promoCodeUsed}
+                        {isEn
+                          ? `Code ${order.promoCodeUsed}`
+                          : `كود ${order.promoCodeUsed}`}
                       </span>
                     )}
                   </div>
                   <p className="text-xs text-stone-500">
-                    {new Date(order.createdAt).toLocaleDateString("ar-EG", {
-                      year: "numeric",
-                      month: "long",
-                      day: "numeric",
-                    })}{" "}
-                    · {getGovernorateLabel(order.governorate)} —{" "}
+                    {new Date(order.createdAt).toLocaleDateString(
+                      isEn ? "en-US" : "ar-EG",
+                      {
+                        year: "numeric",
+                        month: "long",
+                        day: "numeric",
+                      }
+                    )}{" "}
+                    · {getGovernorateLabel(order.governorate, locale)} —{" "}
                     {order.shippingAddress} ·{" "}
-                    {PAYMENT_METHOD_LABELS[order.paymentMethod]}
+                    {localizeRecordLabel(
+                      PAYMENT_METHOD_LABELS,
+                      PAYMENT_METHOD_LABELS_EN,
+                      order.paymentMethod,
+                      locale
+                    )}
                   </p>
                   <div className="flex flex-wrap items-center gap-2 pt-1.5 text-[11px]">
                     <span
@@ -328,7 +385,12 @@ function OrdersContent() {
                           : "bg-amber-100 text-amber-800"
                       }`}
                     >
-                      {ORDER_STATUS_LABELS[order.status]}
+                      {localizeRecordLabel(
+                        ORDER_STATUS_LABELS,
+                        ORDER_STATUS_LABELS_EN,
+                        order.status,
+                        locale
+                      )}
                     </span>
                     {order.paymentMethod !== "COD" && (
                       <span
@@ -340,45 +402,64 @@ function OrdersContent() {
                             : "bg-amber-100 text-amber-800"
                         }`}
                       >
-                        {PAYMENT_VERIFICATION_LABELS[order.paymentVerificationStatus]}
+                        {localizeRecordLabel(
+                          PAYMENT_VERIFICATION_LABELS,
+                          PAYMENT_VERIFICATION_LABELS_EN,
+                          order.paymentVerificationStatus,
+                          locale
+                        )}
                       </span>
                     )}
                     {order.paymentScope !== "NONE" && (
                       <span className="text-stone-600 font-bold">
-                        ({PAYMENT_SCOPE_LABELS[order.paymentScope]})
+                        (
+                        {localizeRecordLabel(
+                          PAYMENT_SCOPE_LABELS,
+                          PAYMENT_SCOPE_LABELS_EN,
+                          order.paymentScope,
+                          locale
+                        )}
+                        )
                       </span>
                     )}
                   </div>
                   {order.paymentVerificationStatus === "REJECTED" &&
                     order.paymentRejectionReason && (
                       <p className="text-xs font-bold text-red-700 mt-1">
-                        سبب رفض الإيصال: {order.paymentRejectionReason}
+                        {isEn
+                          ? `Receipt rejection reason: ${order.paymentRejectionReason}`
+                          : `سبب رفض الإيصال: ${order.paymentRejectionReason}`}
                       </p>
                     )}
                 </div>
 
-                <div className="text-left space-y-0.5">
+                <div className="text-end space-y-0.5">
                   <span className="text-xs text-stone-500 block">
-                    إجمالي الطلب
+                    {isEn ? "Order Total" : "إجمالي الطلب"}
                   </span>
                   <span className="text-lg font-extrabold text-[#141414] block">
-                    {formatEGP(order.totalAmount)}
+                    {formatEGP(order.totalAmount, locale)}
                   </span>
                   {order.paidAmount > 0 && (
                     <span className="text-[11px] font-bold text-emerald-700 block">
-                      مدفوع بالتحويل: {formatEGP(order.paidAmount)}
+                      {isEn ? "Paid by transfer: " : "مدفوع بالتحويل: "}
+                      {formatEGP(order.paidAmount, locale)}
                     </span>
                   )}
                   <span className="text-[11px] font-bold text-stone-600 block">
-                    المطلوب عند الاستلام: {formatEGP(order.remainingCodAmount)}
+                    {isEn ? "Due on delivery: " : "المطلوب عند الاستلام: "}
+                    {formatEGP(order.remainingCodAmount, locale)}
                   </span>
                 </div>
               </div>
 
-              {/* Split Brand Sub-Orders */}
               <div className="divide-y divide-[#E6E0D6]">
                 {order.vendorOrders.map((vo) => {
                   const currentStepIdx = VENDOR_ORDER_STEPS.indexOf(vo.status);
+                  const storeName = localize(
+                    vo.vendor.storeName,
+                    vo.vendor.storeNameEn
+                  );
 
                   return (
                     <div key={vo.id} className="p-6 space-y-5">
@@ -389,18 +470,22 @@ function OrdersContent() {
                         >
                           <img
                             src={vo.vendor.logoUrl}
-                            alt={vo.vendor.storeName}
+                            alt={storeName}
                             className="w-10 h-10 rounded-xl border border-stone-200"
                           />
                           <div>
                             <h3 className="font-extrabold text-sm group-hover:text-[#A45A45]">
-                              {vo.vendor.storeName}
+                              {storeName}
                             </h3>
                             <span className="text-xs text-stone-500">
-                              المنتجات: {formatEGP(vo.subtotal)} · الشحن:{" "}
+                              {isEn ? "Items: " : "المنتجات: "}
+                              {formatEGP(vo.subtotal, locale)} ·{" "}
+                              {isEn ? "Shipping: " : "الشحن: "}
                               {vo.shippingFee === 0
-                                ? "مجاني"
-                                : formatEGP(vo.shippingFee)}
+                                ? isEn
+                                  ? "Free"
+                                  : "مجاني"
+                                : formatEGP(vo.shippingFee, locale)}
                             </span>
                           </div>
                         </Link>
@@ -410,7 +495,7 @@ function OrdersContent() {
                             <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-stone-100 text-xs font-mono font-bold text-stone-700">
                               <Truck className="w-3.5 h-3.5 text-[#A45A45]" />
                               {vo.courierName
-                                ? `${COURIER_LABELS[vo.courierName]} · `
+                                ? `${localizeRecordLabel(COURIER_LABELS, COURIER_LABELS_EN, vo.courierName, locale)} · `
                                 : ""}
                               {vo.trackingNumber ?? ""}
                             </span>
@@ -425,12 +510,16 @@ function OrdersContent() {
                                 : "bg-amber-100 text-amber-900"
                             }`}
                           >
-                            {VENDOR_ORDER_STATUS_LABELS[vo.status]}
+                            {localizeRecordLabel(
+                              VENDOR_ORDER_STATUS_LABELS,
+                              VENDOR_ORDER_STATUS_LABELS_EN,
+                              vo.status,
+                              locale
+                            )}
                           </span>
                         </div>
                       </div>
 
-                      {/* Independent Status Stepper */}
                       {vo.status !== "CANCELLED" && vo.status !== "RETURNED" && (
                         <div className="grid grid-cols-5 gap-2 pt-1">
                           {VENDOR_ORDER_STEPS.map((step, idx) => {
@@ -447,7 +536,12 @@ function OrdersContent() {
                                     done ? "text-[#141414]" : "text-stone-400"
                                   }`}
                                 >
-                                  {VENDOR_ORDER_STATUS_LABELS[step]}
+                                  {localizeRecordLabel(
+                                    VENDOR_ORDER_STATUS_LABELS,
+                                    VENDOR_ORDER_STATUS_LABELS_EN,
+                                    step,
+                                    locale
+                                  )}
                                 </span>
                               </div>
                             );
@@ -455,9 +549,12 @@ function OrdersContent() {
                         </div>
                       )}
 
-                      {/* Sub-Order Items */}
                       <div className="space-y-3 pt-2">
                         {vo.items.map((item) => {
+                          const productTitle = localize(
+                            item.variant.product.title,
+                            item.variant.product.titleEn
+                          );
                           const img =
                             item.variant.images[0]?.imageUrl ??
                             item.variant.product.images[0]?.imageUrl ??
@@ -472,7 +569,7 @@ function OrdersContent() {
                               <div className="flex items-center gap-3.5 min-w-0">
                                 <img
                                   src={img}
-                                  alt={item.variant.product.title}
+                                  alt={productTitle}
                                   className="w-14 h-16 rounded-xl object-cover border border-stone-200 shrink-0"
                                 />
                                 <div className="min-w-0">
@@ -480,21 +577,28 @@ function OrdersContent() {
                                     href={`/product/${item.variant.product.slug}`}
                                     className="font-bold text-sm hover:text-[#A45A45] line-clamp-1"
                                   >
-                                    {item.variant.product.title}
+                                    {productTitle}
                                   </Link>
                                   <p className="text-xs text-stone-500 mt-0.5">
-                                    {item.variant.colorName} · مقاس{" "}
-                                    {item.variant.size} · الكمية {item.quantity}{" "}
-                                    × {formatEGP(item.unitPrice)}
+                                    {isEn
+                                      ? `Size ${item.variant.size} · Qty ${item.quantity} × ${formatEGP(item.unitPrice, locale)}`
+                                      : `مقاس ${item.variant.size} · الكمية ${item.quantity} × ${formatEGP(item.unitPrice, locale)}`}
                                   </p>
 
                                   {latestReturn && (
                                     <div className="mt-1.5 inline-flex flex-wrap items-center gap-1.5 px-2.5 py-1 rounded-full bg-white border border-stone-200 text-[11px] font-bold">
                                       <RefreshCw className="w-3 h-3 text-[#A45A45]" />
                                       <span>
-                                        {RETURN_TYPE_LABELS[latestReturn.type]}
+                                        {localizeRecordLabel(
+                                          RETURN_TYPE_LABELS,
+                                          RETURN_TYPE_LABELS_EN,
+                                          latestReturn.type,
+                                          locale
+                                        )}
                                         {latestReturn.requestedSize
-                                          ? ` إلى ${latestReturn.requestedSize}`
+                                          ? isEn
+                                            ? ` to ${latestReturn.requestedSize}`
+                                            : ` إلى ${latestReturn.requestedSize}`
                                           : ""}
                                         :
                                       </span>
@@ -508,7 +612,12 @@ function OrdersContent() {
                                             : "text-amber-700"
                                         }
                                       >
-                                        {RETURN_STATUS_LABELS[latestReturn.status]}
+                                        {localizeRecordLabel(
+                                          RETURN_STATUS_LABELS,
+                                          RETURN_STATUS_LABELS_EN,
+                                          latestReturn.status,
+                                          locale
+                                        )}
                                       </span>
                                     </div>
                                   )}
@@ -516,19 +625,20 @@ function OrdersContent() {
                               </div>
 
                               {vo.status === "DELIVERED" && !latestReturn && (
-                                <button suppressHydrationWarning
+                                <button
+                                  suppressHydrationWarning
                                   type="button"
                                   onClick={() =>
-                                    openReturnModal(
-                                      vo.id,
-                                      item,
-                                      vo.vendor.storeName
-                                    )
+                                    openReturnModal(vo.id, item, storeName)
                                   }
                                   className="px-4 py-2 rounded-full bg-white border border-[#141414] text-xs font-extrabold text-[#141414] hover:bg-[#141414] hover:text-white transition inline-flex items-center gap-1.5 cursor-pointer"
                                 >
                                   <RefreshCw className="w-3.5 h-3.5" />
-                                  <span>طلب استبدال أو استرجاع</span>
+                                  <span>
+                                    {isEn
+                                      ? "Request Exchange or Return"
+                                      : "طلب استبدال أو استرجاع"}
+                                  </span>
                                 </button>
                               )}
                             </div>
@@ -544,15 +654,15 @@ function OrdersContent() {
         </div>
       )}
 
-      {/* Return / Exchange Modal */}
       {modalTarget && (
         <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-white rounded-3xl max-w-md w-full p-6 space-y-5 shadow-2xl border border-stone-200">
             <div className="flex items-center justify-between">
               <h3 className="text-lg font-extrabold">
-                طلب استبدال أو استرجاع
+                {isEn ? "Request Exchange or Return" : "طلب استبدال أو استرجاع"}
               </h3>
-              <button suppressHydrationWarning
+              <button
+                suppressHydrationWarning
                 type="button"
                 onClick={() => setModalTarget(null)}
                 className="p-2 rounded-full hover:bg-stone-100 cursor-pointer"
@@ -563,33 +673,42 @@ function OrdersContent() {
 
             <div className="rounded-2xl bg-[#FAF8F5] border border-[#E6E0D6] p-3.5 text-xs space-y-1">
               <p className="font-extrabold text-[#141414]">
-                {modalTarget.orderItem.variant.product.title}
+                {localize(
+                  modalTarget.orderItem.variant.product.title,
+                  modalTarget.orderItem.variant.product.titleEn
+                )}
               </p>
               <p className="text-stone-500">
-                البراند: {modalTarget.brandName} · المقاس الحالي:{" "}
-                {modalTarget.orderItem.variant.size} (
-                {modalTarget.orderItem.variant.colorName})
+                {isEn
+                  ? `Store: ${modalTarget.brandName} · Current size: ${modalTarget.orderItem.variant.size}`
+                  : `المتجر: ${modalTarget.brandName} · المقاس الحالي: ${modalTarget.orderItem.variant.size}`}
               </p>
             </div>
 
             <form onSubmit={handleSubmitReturn} className="space-y-4">
               <div className="space-y-1.5">
                 <label className="text-xs font-bold text-stone-600 block">
-                  نوع الطلب
+                  {isEn ? "Request Type" : "نوع الطلب"}
                 </label>
                 <div className="grid grid-cols-2 gap-2.5">
-                  {(["EXCHANGE", "REFUND"] as ReturnType[]).map((t) => (
-                    <button suppressHydrationWarning
-                      key={t}
+                  {(["EXCHANGE", "REFUND"] as ReturnType[]).map((typeOption) => (
+                    <button
+                      suppressHydrationWarning
+                      key={typeOption}
                       type="button"
-                      onClick={() => setReturnType(t)}
+                      onClick={() => setReturnType(typeOption)}
                       className={`py-2.5 rounded-xl border text-xs font-bold cursor-pointer ${
-                        returnType === t
+                        returnType === typeOption
                           ? "bg-[#141414] text-white border-[#141414]"
                           : "bg-[#FAF8F5] text-stone-700 border-[#E6E0D6]"
                       }`}
                     >
-                      {RETURN_TYPE_LABELS[t]}
+                      {localizeRecordLabel(
+                        RETURN_TYPE_LABELS,
+                        RETURN_TYPE_LABELS_EN,
+                        typeOption,
+                        locale
+                      )}
                     </button>
                   ))}
                 </div>
@@ -598,9 +717,12 @@ function OrdersContent() {
               {returnType === "EXCHANGE" && (
                 <div className="space-y-1.5">
                   <label className="text-xs font-bold text-stone-600 block">
-                    المقاس المطلوب بدلاً من {modalTarget.orderItem.variant.size}
+                    {isEn
+                      ? `Requested Size (replacing ${modalTarget.orderItem.variant.size})`
+                      : `المقاس المطلوب بدلاً من ${modalTarget.orderItem.variant.size}`}
                   </label>
-                  <select suppressHydrationWarning
+                  <select
+                    suppressHydrationWarning
                     value={requestedSize}
                     onChange={(e) =>
                       setRequestedSize(e.target.value as ProductSize)
@@ -618,25 +740,37 @@ function OrdersContent() {
 
               <div className="space-y-1.5">
                 <label className="text-xs font-bold text-stone-600 block">
-                  سبب الطلب
+                  {isEn ? "Reason" : "سبب الطلب"}
                 </label>
-                <textarea suppressHydrationWarning
+                <textarea
+                  suppressHydrationWarning
                   rows={3}
                   required
                   minLength={5}
                   value={reason}
                   onChange={(e) => setReason(e.target.value)}
-                  placeholder="مثال: المقاس ضيق قليلاً وأحتاج مقاس أكبر..."
+                  placeholder={
+                    isEn
+                      ? "e.g., Runs slightly snug and I need a size up..."
+                      : "مثال: المقاس ضيق قليلاً وأحتاج مقاس أكبر..."
+                  }
                   className="w-full rounded-xl border border-[#E6E0D6] bg-[#FAF8F5] p-3 text-sm focus:outline-none focus:border-[#141414]"
                 />
               </div>
 
-              <button suppressHydrationWarning
+              <button
+                suppressHydrationWarning
                 type="submit"
                 disabled={submittingReturn}
                 className="w-full py-3.5 rounded-full bg-[#141414] text-white font-extrabold text-sm hover:bg-[#A45A45] disabled:opacity-50 transition cursor-pointer"
               >
-                {submittingReturn ? "جاري الإرسال..." : "إرسال الطلب للبراند"}
+                {submittingReturn
+                  ? isEn
+                    ? "Sending..."
+                    : "جاري الإرسال..."
+                  : isEn
+                  ? "Submit Request to Store"
+                  : "إرسال الطلب للمتجر"}
               </button>
             </form>
           </div>

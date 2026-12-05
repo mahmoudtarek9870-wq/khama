@@ -6,6 +6,28 @@ import { getCurrentUser } from "@/lib/auth";
 const updateProductSchema = z.object({
   isActive: z.boolean().optional(),
   cutType: z.enum(["SLIM", "REGULAR", "OVERSIZED"]).optional(),
+  title: z.string().trim().min(3).optional(),
+  titleEn: z
+    .string()
+    .max(160)
+    .optional()
+    .nullable()
+    .transform((v) => {
+      if (v === undefined) return undefined;
+      const trimmed = v?.trim();
+      return trimmed && trimmed.length > 0 ? trimmed : null;
+    }),
+  description: z.string().trim().min(10).optional(),
+  descriptionEn: z
+    .string()
+    .max(2000)
+    .optional()
+    .nullable()
+    .transform((v) => {
+      if (v === undefined) return undefined;
+      const trimmed = v?.trim();
+      return trimmed && trimmed.length > 0 ? trimmed : null;
+    }),
 });
 
 export async function PATCH(
@@ -61,6 +83,16 @@ export async function PATCH(
       data: {
         ...(parsed.data.isActive !== undefined
           ? { isActive: parsed.data.isActive }
+          : {}),
+        ...(parsed.data.title !== undefined ? { title: parsed.data.title } : {}),
+        ...(parsed.data.titleEn !== undefined
+          ? { titleEn: parsed.data.titleEn }
+          : {}),
+        ...(parsed.data.description !== undefined
+          ? { description: parsed.data.description }
+          : {}),
+        ...(parsed.data.descriptionEn !== undefined
+          ? { descriptionEn: parsed.data.descriptionEn }
           : {}),
         ...(nextSizeChartJson !== undefined
           ? { sizeChartJson: nextSizeChartJson }

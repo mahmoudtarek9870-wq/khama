@@ -25,15 +25,23 @@ import type {
   VendorOrderStatus,
 } from "@prisma/client";
 import { useAuthCart } from "@/components/AuthCartProvider";
+import { useLocale } from "@/components/I18nProvider";
 import {
   COURIER_LABELS,
+  COURIER_LABELS_EN,
   ORDER_STATUS_LABELS,
+  ORDER_STATUS_LABELS_EN,
   PAYMENT_METHOD_LABELS,
+  PAYMENT_METHOD_LABELS_EN,
   PAYMENT_SCOPE_LABELS,
+  PAYMENT_SCOPE_LABELS_EN,
   PAYMENT_VERIFICATION_LABELS,
+  PAYMENT_VERIFICATION_LABELS_EN,
   VENDOR_ORDER_STATUS_LABELS,
+  VENDOR_ORDER_STATUS_LABELS_EN,
   formatEGP,
   getGovernorateLabel,
+  localizeRecordLabel,
 } from "@/lib/constants";
 
 interface AdminSubOrder {
@@ -55,6 +63,7 @@ interface AdminSubOrder {
   vendor: {
     id: string;
     storeName: string;
+    storeNameEn?: string | null;
     slug: string;
     telegramChatId: string | null;
     telegramNotificationsEnabled: boolean;
@@ -67,7 +76,12 @@ interface AdminSubOrder {
     variant: {
       size: ProductSize;
       colorName: string;
-      product: { id: string; title: string; slug: string };
+      product: {
+        id: string;
+        title: string;
+        titleEn?: string | null;
+        slug: string;
+      };
     };
   }>;
 }
@@ -111,19 +125,20 @@ interface AdminOrdersResponse {
 
 export function AdminOrdersPanel() {
   const { showToast } = useAuthCart();
+  const { locale, localize } = useLocale();
+  const isEn = locale === "en";
+
   const [data, setData] = useState<AdminOrdersResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<
     "PENDING_CONFIRMATION" | "CONFIRMED" | "COMPLETED" | "ALL"
   >("PENDING_CONFIRMATION");
 
-  // Receipt Zoom & Reject Modal
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [rejectOrderId, setRejectOrderId] = useState<string | null>(null);
   const [rejectReason, setRejectReason] = useState("");
   const [busyKey, setBusyKey] = useState<string | null>(null);
 
-  // Per sub-order draft controls
   const [subDrafts, setSubDrafts] = useState<
     Record<
       string,
@@ -171,10 +186,10 @@ export function AdminOrdersPanel() {
   }, [filter]);
 
   useEffect(() => {
-    const t = setTimeout(() => {
+    const timer = setTimeout(() => {
       void loadOrders();
     }, 0);
-    return () => clearTimeout(t);
+    return () => clearTimeout(timer);
   }, [loadOrders]);
 
   const handleVerifyPayment = async (
@@ -194,12 +209,22 @@ export function AdminOrdersPanel() {
       });
       const json = await res.json();
       if (!res.ok) {
-        showToast(json.error || "تعذر تحديث التحقق من الإيصال", "error");
+        showToast(
+          json.error ||
+            (isEn
+              ? "Failed to update receipt verification"
+              : "تعذر تحديث التحقق من الإيصال"),
+          "error"
+        );
         return;
       }
       showToast(
         decision === "APPROVE"
-          ? "تم تأكيد إيصال التحويل بنجاح"
+          ? isEn
+            ? "Transfer receipt approved"
+            : "تم تأكيد إيصال التحويل بنجاح"
+          : isEn
+          ? "Transfer receipt rejected"
           : "تم رفض إيصال التحويل"
       );
       setRejectOrderId(null);
@@ -218,7 +243,11 @@ export function AdminOrdersPanel() {
       });
       const json = await res.json();
       if (!res.ok) {
-        showToast(json.error || "تعذر تأكيد الطلب", "error");
+        showToast(
+          json.error ||
+            (isEn ? "Failed to confirm order" : "تعذر تأكيد الطلب"),
+          "error"
+        );
         return;
       }
       const results = (json.telegramResults ?? []) as Array<{
@@ -230,7 +259,11 @@ export function AdminOrdersPanel() {
       const failCount = results.length - sentCount;
       showToast(
         failCount > 0
-          ? `تم تأكيد الطلب وإرساله للتجار (تليجرام: ${sentCount} نجح، ${failCount} تعذر/غير مربوط)`
+          ? isEn
+            ? `Order confirmed & routed to vendors (Telegram: ${sentCount} sent, ${failCount} failed/unlinked)`
+            : `تم تأكيد الطلب وإرساله للتجار (تليجرام: ${sentCount} نجح، ${failCount} تعذر/غير مربوط)`
+          : isEn
+          ? `Order confirmed & notified (${sentCount}) vendors on Telegram`
           : `تم تأكيد الطلب وإشعار التجار (${sentCount}) عبر تليجرام`
       );
       await loadOrders();
@@ -256,7 +289,13 @@ export function AdminOrdersPanel() {
       );
       const json = await res.json();
       if (!res.ok) {
-        showToast(json.error || "تعذر إعادة إرسال إشعار تليجرام", "error");
+        showToast(
+          json.error ||
+            (isEn
+              ? "Failed to resend Telegram notification"
+              : "تعذر إعادة إرسال إشعار تليجرام"),
+          "error"
+        );
         return;
       }
       const results = (json.results ?? []) as Array<{
@@ -267,11 +306,15 @@ export function AdminOrdersPanel() {
       const firstFail = results.find((r) => !r.ok);
       if (firstFail) {
         showToast(
-          `${firstFail.storeName}: ${firstFail.error || "تعذر الإرسال"}`,
+          `${firstFail.storeName}: ${firstFail.error || (isEn ? "Send failed" : "تعذر الإرسال")}`,
           "error"
         );
       } else {
-        showToast("تم إرسال إشعار تليجرام بنجاح");
+        showToast(
+          isEn
+            ? "Telegram notification sent"
+            : "تم إرسال إشعار تليجرام بنجاح"
+        );
       }
       await loadOrders();
     } finally {
@@ -284,7 +327,12 @@ export function AdminOrdersPanel() {
     if (!draft) return;
 
     if (draft.status === "PENDING_CONFIRMATION") {
-      showToast("يرجى تأكيد الطلب الأم أولاً أو اختيار الحالة التالية", "error");
+      showToast(
+        isEn
+          ? "Please confirm the master order first or choose the next status"
+          : "يرجى تأكيد الطلب الأم أولاً أو اختيار الحالة التالية",
+        "error"
+      );
       return;
     }
 
@@ -307,14 +355,24 @@ export function AdminOrdersPanel() {
       });
       const json = await res.json();
       if (!res.ok) {
-        showToast(json.error || "تعذر تحديث الشحنة", "error");
+        showToast(
+          json.error ||
+            (isEn ? "Failed to update shipment" : "تعذر تحديث الشحنة"),
+          "error"
+        );
         return;
       }
       showToast(
         draft.status === "DELIVERED"
-          ? "تم تأكيد التوصيل وترحيل القيد المالي للتاجر"
+          ? isEn
+            ? "Delivery confirmed & ledger entry posted to vendor"
+            : "تم تأكيد التوصيل وترحيل القيد المالي للتاجر"
           : draft.status === "RETURNED" || draft.status === "CANCELLED"
-          ? "تم تحديث الحالة وإرجاع المخزون تلقائياً"
+          ? isEn
+            ? "Status updated & inventory restored automatically"
+            : "تم تحديث الحالة وإرجاع المخزون تلقائياً"
+          : isEn
+          ? "Shipment details saved"
           : "تم تحديث بيانات الشحنة بنجاح"
       );
       await loadOrders();
@@ -325,23 +383,28 @@ export function AdminOrdersPanel() {
 
   return (
     <div className="space-y-5">
-      {/* Filter Pills */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap gap-2">
           {[
             {
               k: "PENDING_CONFIRMATION" as const,
-              label: `طلبات بانتظار التأكيد (${data?.counts.pendingConfirmationCount ?? 0})`,
+              label: isEn
+                ? `Awaiting Confirmation (${data?.counts.pendingConfirmationCount ?? 0})`
+                : `طلبات بانتظار التأكيد (${data?.counts.pendingConfirmationCount ?? 0})`,
             },
             {
               k: "CONFIRMED" as const,
-              label: `طلبات مؤكدة / شحن (${data?.counts.confirmedCount ?? 0})`,
+              label: isEn
+                ? `Confirmed / In Transit (${data?.counts.confirmedCount ?? 0})`
+                : `طلبات مؤكدة / شحن (${data?.counts.confirmedCount ?? 0})`,
             },
             {
               k: "COMPLETED" as const,
-              label: `مكتملة (${data?.counts.completedCount ?? 0})`,
+              label: isEn
+                ? `Completed (${data?.counts.completedCount ?? 0})`
+                : `مكتملة (${data?.counts.completedCount ?? 0})`,
             },
-            { k: "ALL" as const, label: "كل الطلبات" },
+            { k: "ALL" as const, label: isEn ? "All Orders" : "كل الطلبات" },
           ].map((f) => (
             <button
               suppressHydrationWarning
@@ -366,7 +429,7 @@ export function AdminOrdersPanel() {
           className="px-3.5 py-2 rounded-full bg-white border border-[#E6E0D6] text-xs font-bold hover:border-[#141414] inline-flex items-center gap-1.5 cursor-pointer"
         >
           <RefreshCw className="w-3.5 h-3.5" />
-          <span>تحديث الطلبات</span>
+          <span>{isEn ? "Refresh Orders" : "تحديث الطلبات"}</span>
         </button>
       </div>
 
@@ -381,7 +444,9 @@ export function AdminOrdersPanel() {
         </div>
       ) : !data || data.orders.length === 0 ? (
         <div className="bg-white rounded-3xl border border-[#E6E0D6] p-12 text-center text-sm text-stone-500">
-          لا توجد طلبات ضمن هذه القائمة حالياً.
+          {isEn
+            ? "No orders match this filter right now."
+            : "لا توجد طلبات ضمن هذه القائمة حالياً."}
         </div>
       ) : (
         <div className="space-y-6">
@@ -398,7 +463,6 @@ export function AdminOrdersPanel() {
                 key={order.id}
                 className="bg-white rounded-3xl border border-[#E6E0D6] overflow-hidden"
               >
-                {/* Master Order Top Strip */}
                 <div className="p-5 sm:p-6 bg-[#FAF8F5] border-b border-[#E6E0D6] space-y-4">
                   <div className="flex flex-wrap items-start justify-between gap-4">
                     <div className="space-y-1.5">
@@ -417,10 +481,20 @@ export function AdminOrdersPanel() {
                               : "bg-blue-100 text-blue-800"
                           }`}
                         >
-                          {ORDER_STATUS_LABELS[order.status]}
+                          {localizeRecordLabel(
+                            ORDER_STATUS_LABELS,
+                            ORDER_STATUS_LABELS_EN,
+                            order.status,
+                            locale
+                          )}
                         </span>
                         <span className="px-2.5 py-0.5 rounded-full bg-white border border-stone-200 text-xs font-bold">
-                          {PAYMENT_METHOD_LABELS[order.paymentMethod]}
+                          {localizeRecordLabel(
+                            PAYMENT_METHOD_LABELS,
+                            PAYMENT_METHOD_LABELS_EN,
+                            order.paymentMethod,
+                            locale
+                          )}
                         </span>
                         {isTransfer && (
                           <span
@@ -432,64 +506,74 @@ export function AdminOrdersPanel() {
                                 : "bg-amber-200 text-amber-900"
                             }`}
                           >
-                            {
-                              PAYMENT_VERIFICATION_LABELS[
-                                order.paymentVerificationStatus
-                              ]
-                            }
+                            {localizeRecordLabel(
+                              PAYMENT_VERIFICATION_LABELS,
+                              PAYMENT_VERIFICATION_LABELS_EN,
+                              order.paymentVerificationStatus,
+                              locale
+                            )}
                           </span>
                         )}
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2 text-xs text-stone-700">
                         <span>
-                          العميل: <strong>{order.customerName}</strong>
+                          {isEn ? "Customer: " : "العميل: "}
+                          <strong>{order.customerName}</strong>
                         </span>
                         <a
                           href={`tel:${order.customerPhone}`}
                           className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white border border-[#E6E0D6] font-mono font-bold hover:border-[#141414]"
                         >
                           <Phone className="w-3 h-3 text-[#A45A45]" />
-                          <span>{order.customerPhone}</span>
+                          <span dir="ltr">{order.customerPhone}</span>
                         </a>
                         <button
                           suppressHydrationWarning
                           type="button"
                           onClick={() => {
                             navigator.clipboard?.writeText(order.customerPhone);
-                            showToast("تم نسخ رقم هاتف العميل");
+                            showToast(
+                              isEn
+                                ? "Customer phone copied"
+                                : "تم نسخ رقم هاتف العميل"
+                            );
                           }}
                           className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-white border border-[#E6E0D6] text-[11px] font-bold hover:border-[#141414] cursor-pointer"
                         >
                           <Copy className="w-3 h-3" />
-                          نسخ
+                          <span>{isEn ? "Copy" : "نسخ"}</span>
                         </button>
                       </div>
 
                       <p className="text-xs text-stone-500">
-                        العنوان: {getGovernorateLabel(order.governorate)} —{" "}
-                        {order.shippingAddress} · بتاريخ{" "}
-                        {new Date(order.createdAt).toLocaleString("ar-EG", {
-                          dateStyle: "medium",
-                          timeStyle: "short",
-                        })}
+                        {isEn ? "Address: " : "العنوان: "}
+                        {getGovernorateLabel(order.governorate, locale)} —{" "}
+                        {order.shippingAddress} ·{" "}
+                        {new Date(order.createdAt).toLocaleString(
+                          isEn ? "en-US" : "ar-EG",
+                          {
+                            dateStyle: "medium",
+                            timeStyle: "short",
+                          }
+                        )}
                       </p>
                     </div>
 
-                    {/* Totals + Confirm Action */}
                     <div className="flex flex-col items-end gap-2">
-                      <div className="text-left text-xs space-y-0.5">
+                      <div className="text-end text-xs space-y-0.5">
                         <div className="text-base font-extrabold text-[#141414]">
-                          الإجمالي: {formatEGP(order.totalAmount)}
+                          {isEn ? "Total: " : "الإجمالي: "}
+                          {formatEGP(order.totalAmount, locale)}
                         </div>
                         <div className="text-stone-600">
-                          المدفوع بالتحويل:{" "}
+                          {isEn ? "Paid by transfer: " : "المدفوع بالتحويل: "}
                           <strong className="text-emerald-700">
-                            {formatEGP(order.paidAmount)}
+                            {formatEGP(order.paidAmount, locale)}
                           </strong>{" "}
-                          · المتبقي COD:{" "}
+                          · {isEn ? "Remaining COD: " : "المتبقي COD: "}
                           <strong className="text-[#A45A45]">
-                            {formatEGP(order.remainingCodAmount)}
+                            {formatEGP(order.remainingCodAmount, locale)}
                           </strong>
                         </div>
                       </div>
@@ -509,13 +593,19 @@ export function AdminOrdersPanel() {
                             <CheckCircle2 className="w-4 h-4" />
                             <span>
                               {busyKey === `confirm-${order.id}`
-                                ? "جاري التأكيد والإرسال..."
+                                ? isEn
+                                  ? "Confirming & Dispatching..."
+                                  : "جاري التأكيد والإرسال..."
+                                : isEn
+                                ? "Confirm & Route to Stores"
                                 : "تأكيد الطلب وإرساله للتجار"}
                             </span>
                           </button>
                           {!canConfirmOrder && isTransfer && (
                             <span className="text-[11px] font-bold text-amber-800">
-                              يجب تأكيد إيصال التحويل أولاً لتفعيل زر الإرسال للتجار
+                              {isEn
+                                ? "Verify transfer receipt first to unlock order routing"
+                                : "يجب تأكيد إيصال التحويل أولاً لتفعيل زر الإرسال للتجار"}
                             </span>
                           )}
                         </div>
@@ -523,7 +613,6 @@ export function AdminOrdersPanel() {
                     </div>
                   </div>
 
-                  {/* Receipt Verification Box */}
                   {isTransfer && (
                     <div className="rounded-2xl bg-white border border-[#E6E0D6] p-4 flex flex-wrap items-center justify-between gap-4">
                       <div className="flex items-center gap-3">
@@ -536,24 +625,34 @@ export function AdminOrdersPanel() {
                           >
                             <img
                               src={order.paymentReceiptUrl}
-                              alt="إيصال التحويل"
+                              alt={isEn ? "Transfer receipt" : "إيصال التحويل"}
                               className="w-full h-full object-cover"
                             />
                           </button>
                         )}
                         <div className="text-xs space-y-1">
                           <p className="font-extrabold text-[#141414]">
-                            {PAYMENT_SCOPE_LABELS[order.paymentScope]} — مبلغ
-                            التحويل: {formatEGP(order.paidAmount)}
+                            {localizeRecordLabel(
+                              PAYMENT_SCOPE_LABELS,
+                              PAYMENT_SCOPE_LABELS_EN,
+                              order.paymentScope,
+                              locale
+                            )}{" "}
+                            — {isEn ? "Transfer Amount: " : "مبلغ التحويل: "}
+                            {formatEGP(order.paidAmount, locale)}
                           </p>
                           {order.senderReference && (
                             <p className="text-stone-500 font-mono">
-                              مرجع/هاتف المرسل: {order.senderReference}
+                              {isEn
+                                ? `Sender Ref/Phone: ${order.senderReference}`
+                                : `مرجع/هاتف المرسل: ${order.senderReference}`}
                             </p>
                           )}
                           {order.paymentRejectionReason && (
                             <p className="text-red-600 font-bold">
-                              سبب الرفض: {order.paymentRejectionReason}
+                              {isEn
+                                ? `Rejection Reason: ${order.paymentRejectionReason}`
+                                : `سبب الرفض: ${order.paymentRejectionReason}`}
                             </p>
                           )}
                         </div>
@@ -568,7 +667,9 @@ export function AdminOrdersPanel() {
                             className="px-3.5 py-2 rounded-full bg-[#FAF8F5] border border-[#E6E0D6] text-xs font-bold hover:border-[#141414] inline-flex items-center gap-1 cursor-pointer"
                           >
                             <Eye className="w-3.5 h-3.5" />
-                            <span>عرض وتكبير الإيصال</span>
+                            <span>
+                              {isEn ? "Inspect Receipt" : "عرض وتكبير الإيصال"}
+                            </span>
                           </button>
                         )}
 
@@ -583,7 +684,9 @@ export function AdminOrdersPanel() {
                             className="px-4 py-2 rounded-full bg-[#141414] text-white text-xs font-extrabold hover:bg-emerald-700 transition inline-flex items-center gap-1 cursor-pointer"
                           >
                             <Check className="w-3.5 h-3.5" />
-                            <span>تأكيد التحويل</span>
+                            <span>
+                              {isEn ? "Approve Transfer" : "تأكيد التحويل"}
+                            </span>
                           </button>
                         )}
 
@@ -599,7 +702,9 @@ export function AdminOrdersPanel() {
                             className="px-4 py-2 rounded-full border border-red-200 text-red-700 hover:bg-red-50 text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
                           >
                             <XCircle className="w-3.5 h-3.5" />
-                            <span>رفض التحويل</span>
+                            <span>
+                              {isEn ? "Reject Transfer" : "رفض التحويل"}
+                            </span>
                           </button>
                         )}
                       </div>
@@ -607,7 +712,6 @@ export function AdminOrdersPanel() {
                   )}
                 </div>
 
-                {/* Child Vendor Sub-Orders */}
                 <div className="divide-y divide-[#E6E0D6]">
                   {order.vendorOrders.map((vo) => {
                     const draft = subDrafts[vo.id] ?? {
@@ -623,6 +727,10 @@ export function AdminOrdersPanel() {
                           ? String(vo.codCollectedAmount)
                           : "",
                     };
+                    const storeName = localize(
+                      vo.vendor.storeName,
+                      vo.vendor.storeNameEn
+                    );
 
                     return (
                       <div key={vo.id} className="p-5 sm:p-6 space-y-4">
@@ -630,7 +738,7 @@ export function AdminOrdersPanel() {
                           <div className="space-y-1">
                             <div className="flex flex-wrap items-center gap-2">
                               <span className="font-extrabold text-sm">
-                                براند: {vo.vendor.storeName}
+                                {isEn ? `Store: ${storeName}` : `متجر: ${storeName}`}
                               </span>
                               <span
                                 className={`px-2.5 py-0.5 rounded-full text-[11px] font-extrabold ${
@@ -644,36 +752,40 @@ export function AdminOrdersPanel() {
                                     : "bg-blue-100 text-blue-800"
                                 }`}
                               >
-                                {VENDOR_ORDER_STATUS_LABELS[vo.status]}
+                                {localizeRecordLabel(
+                                  VENDOR_ORDER_STATUS_LABELS,
+                                  VENDOR_ORDER_STATUS_LABELS_EN,
+                                  vo.status,
+                                  locale
+                                )}
                               </span>
                               <span className="text-xs text-stone-500">
-                                منتجات: {formatEGP(vo.subtotal)} · شحن عميل:{" "}
-                                {formatEGP(vo.shippingFee)} · صافي للتاجر:{" "}
+                                {isEn ? "Items: " : "منتجات: "}
+                                {formatEGP(vo.subtotal, locale)} ·{" "}
+                                {isEn ? "Customer Shipping: " : "شحن عميل: "}
+                                {formatEGP(vo.shippingFee, locale)} ·{" "}
+                                {isEn ? "Vendor Net: " : "صافي للتاجر: "}
                                 <strong className="text-emerald-700">
-                                  {formatEGP(vo.netPayout)}
+                                  {formatEGP(vo.netPayout, locale)}
                                 </strong>
                               </span>
                             </div>
 
-                            {/* Telegram Delivery Indicator */}
                             {order.status !== "PENDING_CONFIRMATION" && (
                               <div className="flex flex-wrap items-center gap-2 text-[11px]">
                                 {vo.telegramNotifiedAt && !vo.telegramLastError ? (
                                   <span className="text-emerald-700 font-bold">
-                                    ✓ تم إشعار التاجر على تليجرام (
-                                    {new Date(
-                                      vo.telegramNotifiedAt
-                                    ).toLocaleString("ar-EG", {
-                                      timeStyle: "short",
-                                      dateStyle: "short",
-                                    })}
-                                    )
+                                    {isEn
+                                      ? `✓ Vendor notified on Telegram (${new Date(vo.telegramNotifiedAt).toLocaleString("en-US", { timeStyle: "short", dateStyle: "short" })})`
+                                      : `✓ تم إشعار التاجر على تليجرام (${new Date(vo.telegramNotifiedAt).toLocaleString("ar-EG", { timeStyle: "short", dateStyle: "short" })})`}
                                   </span>
                                 ) : (
                                   <span className="text-amber-800 font-bold inline-flex items-center gap-1">
                                     <AlertTriangle className="w-3.5 h-3.5" />
                                     {vo.telegramLastError ||
-                                      "لم يُرسل إشعار تليجرام بعد"}
+                                      (isEn
+                                        ? "Telegram alert not sent yet"
+                                        : "لم يُرسل إشعار تليجرام بعد")}
                                   </span>
                                 )}
 
@@ -687,37 +799,48 @@ export function AdminOrdersPanel() {
                                   className="px-2.5 py-1 rounded-full bg-[#FAF8F5] border border-[#E6E0D6] font-bold hover:border-[#141414] inline-flex items-center gap-1 cursor-pointer"
                                 >
                                   <Send className="w-3 h-3 text-[#A45A45]" />
-                                  <span>إعادة إرسال إشعار تليجرام</span>
+                                  <span>
+                                    {isEn
+                                      ? "Resend Telegram Alert"
+                                      : "إعادة إرسال إشعار تليجرام"}
+                                  </span>
                                 </button>
                               </div>
                             )}
                           </div>
                         </div>
 
-                        {/* Sub-order Items */}
                         <div className="flex flex-wrap gap-2">
                           {vo.items.map((item) => (
                             <span
                               key={item.id}
                               className="px-3 py-1.5 rounded-xl bg-[#FAF8F5] border border-[#E6E0D6] text-xs"
                             >
-                              <strong>{item.variant.product.title}</strong> ·{" "}
-                              {item.variant.colorName} ({item.variant.size}) ×{" "}
-                              {item.quantity}
+                              <strong>
+                                {localize(
+                                  item.variant.product.title,
+                                  item.variant.product.titleEn
+                                )}
+                              </strong>{" "}
+                              ·{" "}
+                              {isEn
+                                ? `Size (${item.variant.size}) × ${item.quantity}`
+                                : `مقاس (${item.variant.size}) × ${item.quantity}`}
                             </span>
                           ))}
                         </div>
 
-                        {/* Courier, AWB & Status Controls (Unlocked after order confirm) */}
                         {order.status === "PENDING_CONFIRMATION" ? (
                           <div className="rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 text-xs font-bold text-amber-900">
-                            🔒 هذه الشحنة مخفية عن لوحة التاجر حالياً لحين تأكيد الطلب الأم من الأعلى.
+                            {isEn
+                              ? "🔒 This shipment is hidden from the vendor portal until the master order is confirmed above."
+                              : "🔒 هذه الشحنة مخفية عن لوحة التاجر حالياً لحين تأكيد الطلب الأم من الأعلى."}
                           </div>
                         ) : (
                           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5 items-end pt-1">
                             <div className="space-y-1">
                               <label className="text-[11px] font-bold text-stone-500 block">
-                                حالة الشحنة
+                                {isEn ? "Shipment Status" : "حالة الشحنة"}
                               </label>
                               <select
                                 suppressHydrationWarning
@@ -745,7 +868,12 @@ export function AdminOrdersPanel() {
                                   ] as VendorOrderStatus[]
                                 ).map((st) => (
                                   <option key={st} value={st}>
-                                    {VENDOR_ORDER_STATUS_LABELS[st]}
+                                    {localizeRecordLabel(
+                                      VENDOR_ORDER_STATUS_LABELS,
+                                      VENDOR_ORDER_STATUS_LABELS_EN,
+                                      st,
+                                      locale
+                                    )}
                                   </option>
                                 ))}
                               </select>
@@ -753,7 +881,7 @@ export function AdminOrdersPanel() {
 
                             <div className="space-y-1">
                               <label className="text-[11px] font-bold text-stone-500 block">
-                                شركة الشحن
+                                {isEn ? "Courier" : "شركة الشحن"}
                               </label>
                               <select
                                 suppressHydrationWarning
@@ -771,12 +899,19 @@ export function AdminOrdersPanel() {
                                 }
                                 className="w-full rounded-xl border border-[#E6E0D6] bg-[#FAF8F5] px-3 py-2 text-xs font-bold"
                               >
-                                <option value="">اختر الشركة...</option>
+                                <option value="">
+                                  {isEn ? "Select courier..." : "اختر الشركة..."}
+                                </option>
                                 {(
                                   Object.keys(COURIER_LABELS) as CourierName[]
                                 ).map((c) => (
                                   <option key={c} value={c}>
-                                    {COURIER_LABELS[c]}
+                                    {localizeRecordLabel(
+                                      COURIER_LABELS,
+                                      COURIER_LABELS_EN,
+                                      c,
+                                      locale
+                                    )}
                                   </option>
                                 ))}
                               </select>
@@ -784,11 +919,12 @@ export function AdminOrdersPanel() {
 
                             <div className="space-y-1">
                               <label className="text-[11px] font-bold text-stone-500 block">
-                                رقم البوليصة (AWB)
+                                {isEn ? "Tracking # (AWB)" : "رقم البوليصة (AWB)"}
                               </label>
                               <input
                                 suppressHydrationWarning
                                 type="text"
+                                dir="ltr"
                                 value={draft.trackingNumber}
                                 onChange={(e) =>
                                   setSubDrafts((prev) => ({
@@ -800,13 +936,15 @@ export function AdminOrdersPanel() {
                                   }))
                                 }
                                 placeholder="BOSTA-12345"
-                                className="w-full rounded-xl border border-[#E6E0D6] bg-[#FAF8F5] px-3 py-2 text-xs font-mono"
+                                className="w-full rounded-xl border border-[#E6E0D6] bg-[#FAF8F5] px-3 py-2 text-xs font-mono text-start"
                               />
                             </div>
 
                             <div className="space-y-1">
                               <label className="text-[11px] font-bold text-stone-500 block">
-                                تكلفة الشحن الفعلية (ج.م)
+                                {isEn
+                                  ? "Actual Shipping Cost (EGP)"
+                                  : "تكلفة الشحن الفعلية (ج.م)"}
                               </label>
                               <input
                                 suppressHydrationWarning
@@ -830,7 +968,9 @@ export function AdminOrdersPanel() {
 
                             <div className="space-y-1">
                               <label className="text-[11px] font-bold text-stone-500 block">
-                                مبلغ التحصيل (COD)
+                                {isEn
+                                  ? "COD Collected Amount"
+                                  : "مبلغ التحصيل (COD)"}
                               </label>
                               <input
                                 suppressHydrationWarning
@@ -862,7 +1002,11 @@ export function AdminOrdersPanel() {
                               <Truck className="w-3.5 h-3.5" />
                               <span>
                                 {busyKey === `vo-${vo.id}`
-                                  ? "جاري الحفظ..."
+                                  ? isEn
+                                    ? "Saving..."
+                                    : "جاري الحفظ..."
+                                  : isEn
+                                  ? "Save Shipment"
                                   : "حفظ الشحنة"}
                               </span>
                             </button>
@@ -878,7 +1022,6 @@ export function AdminOrdersPanel() {
         </div>
       )}
 
-      {/* Receipt Image Zoom Modal */}
       {previewUrl && (
         <div
           onClick={() => setPreviewUrl(null)}
@@ -889,7 +1032,9 @@ export function AdminOrdersPanel() {
             className="bg-white rounded-3xl max-w-2xl w-full p-4 space-y-3 shadow-2xl"
           >
             <div className="flex items-center justify-between px-2">
-              <h3 className="text-sm font-extrabold">معاينة إيصال التحويل</h3>
+              <h3 className="text-sm font-extrabold">
+                {isEn ? "Transfer Receipt Preview" : "معاينة إيصال التحويل"}
+              </h3>
               <button
                 suppressHydrationWarning
                 type="button"
@@ -902,7 +1047,7 @@ export function AdminOrdersPanel() {
             <div className="max-h-[75vh] overflow-auto rounded-2xl border border-stone-200 bg-stone-50 flex items-center justify-center p-2">
               <img
                 src={previewUrl}
-                alt="إيصال التحويل"
+                alt={isEn ? "Transfer Receipt" : "إيصال التحويل"}
                 className="max-w-full max-h-[70vh] object-contain"
               />
             </div>
@@ -910,13 +1055,14 @@ export function AdminOrdersPanel() {
         </div>
       )}
 
-      {/* Reject Receipt Reason Modal */}
       {rejectOrderId && (
         <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-white rounded-3xl max-w-md w-full p-6 space-y-4 shadow-2xl border border-[#E6E0D6]">
             <div className="flex items-center justify-between">
               <h3 className="text-base font-extrabold text-red-700">
-                رفض إيصال التحويل مع ذكر السبب
+                {isEn
+                  ? "Reject Transfer Receipt with Reason"
+                  : "رفض إيصال التحويل مع ذكر السبب"}
               </h3>
               <button
                 suppressHydrationWarning
@@ -933,7 +1079,11 @@ export function AdminOrdersPanel() {
               required
               value={rejectReason}
               onChange={(e) => setRejectReason(e.target.value)}
-              placeholder="مثال: الصورة غير واضحة أو المبلغ المحوّل أقل من المطلوب..."
+              placeholder={
+                isEn
+                  ? "e.g., Image unclear or transferred amount is short..."
+                  : "مثال: الصورة غير واضحة أو المبلغ المحوّل أقل من المطلوب..."
+              }
               className="w-full rounded-xl border border-[#E6E0D6] bg-[#FAF8F5] p-3 text-sm"
             />
             <button
@@ -945,7 +1095,7 @@ export function AdminOrdersPanel() {
               }
               className="w-full py-3 rounded-full bg-red-600 text-white text-xs font-extrabold hover:bg-red-700 cursor-pointer"
             >
-              تأكيد رفض الإيصال
+              {isEn ? "Confirm Rejection" : "تأكيد رفض الإيصال"}
             </button>
           </div>
         </div>

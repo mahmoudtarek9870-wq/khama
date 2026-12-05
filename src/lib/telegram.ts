@@ -104,7 +104,7 @@ export class TelegramService {
     const itemsLines = params.items
       .map(
         (item, idx) =>
-          `${idx + 1}. <b>${escapeHtml(item.productTitle)}</b>\n   المقاس: ${escapeHtml(item.size)} | اللون: ${escapeHtml(item.color)} | الكمية: ${item.quantity} (${escapeHtml(formatEGP(item.unitPrice * item.quantity))})`
+          `${idx + 1}. <b>${escapeHtml(item.productTitle)}</b>\n   المقاس: ${escapeHtml(item.size)} | الكمية: ${item.quantity} (${escapeHtml(formatEGP(item.unitPrice * item.quantity))})`
       )
       .join("\n");
 
@@ -115,7 +115,7 @@ export class TelegramService {
       `🗓️ التاريخ: ${escapeHtml(dateStr)}`,
       `📍 منطقة التوصيل: ${escapeHtml(govLabel)} — ${escapeHtml(params.shippingAddress)}`,
       ``,
-      `<b>القطع المطلوبة (براند ${escapeHtml(params.storeName)} فقط):</b>`,
+      `<b>القطع المطلوبة (متجر ${escapeHtml(params.storeName)} فقط):</b>`,
       itemsLines,
       ``,
       `💰 <b>إجمالي منتجات المتجر:</b> ${escapeHtml(formatEGP(params.subtotal))}`,

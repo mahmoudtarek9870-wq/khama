@@ -17,15 +17,18 @@ async function ProductLoader({
   const product = await prisma.product.findUnique({
     where: { slug },
     include: {
-      category: { select: { id: true, name: true, slug: true } },
+      category: { select: { id: true, name: true, nameEn: true, slug: true } },
       vendor: {
         select: {
           id: true,
           storeName: true,
+          storeNameEn: true,
           slug: true,
           logoUrl: true,
           bio: true,
+          bioEn: true,
           returnPolicy: true,
+          returnPolicyEn: true,
           freeShippingThreshold: true,
           isVerified: true,
         },
@@ -78,8 +81,10 @@ async function ProductLoader({
   const dto: ProductDetailData = {
     id: product.id,
     title: product.title,
+    titleEn: product.titleEn,
     slug: product.slug,
     description: product.description,
+    descriptionEn: product.descriptionEn,
     basePrice: product.basePrice,
     sizeChartJson: product.sizeChartJson,
     category: product.category,

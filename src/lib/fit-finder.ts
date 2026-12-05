@@ -1,4 +1,5 @@
 import type { FitFeedback, ProductSize } from "@prisma/client";
+import type { Locale } from "@/lib/i18n/types";
 
 export type FitPreference = "FITTED" | "REGULAR" | "OVERSIZED";
 export type BodyBuild = "SLIM" | "AVERAGE" | "BROAD";
@@ -77,10 +78,59 @@ export const BODY_BUILD_OPTIONS: { key: BodyBuild; label: string }[] = [
 ];
 
 export const CUT_TYPE_LABELS: Record<GarmentCutType, string> = {
-  REGULAR: "عادي (Regular)",
-  OVERSIZED: "أوفرسايز (Oversized)",
-  SLIM: "مظبوط (Slim)",
+  REGULAR: "قصّة عادية",
+  OVERSIZED: "قصّة أوفرسايز",
+  SLIM: "قصّة مظبوطة",
 };
+
+export const FIT_PREFERENCE_OPTIONS_EN: {
+  key: FitPreference;
+  label: string;
+  subtitle: string;
+}[] = [
+  {
+    key: "FITTED",
+    label: "Fitted / Tailored",
+    subtitle: "Closer, sharper silhouette",
+  },
+  {
+    key: "REGULAR",
+    label: "Regular & Relaxed",
+    subtitle: "Balanced comfort for everyday movement",
+  },
+  {
+    key: "OVERSIZED",
+    label: "Boxy / Oversized",
+    subtitle: "Roomy streetwear drape",
+  },
+];
+
+export const BODY_BUILD_OPTIONS_EN: { key: BodyBuild; label: string }[] = [
+  { key: "SLIM", label: "Slim" },
+  { key: "AVERAGE", label: "Average" },
+  { key: "BROAD", label: "Broad" },
+];
+
+export const CUT_TYPE_LABELS_EN: Record<GarmentCutType, string> = {
+  REGULAR: "Regular Cut",
+  OVERSIZED: "Oversized Cut",
+  SLIM: "Slim Cut",
+};
+
+export function getFitPreferenceOptions(locale: Locale = "ar") {
+  return locale === "en" ? FIT_PREFERENCE_OPTIONS_EN : FIT_PREFERENCE_OPTIONS;
+}
+
+export function getBodyBuildOptions(locale: Locale = "ar") {
+  return locale === "en" ? BODY_BUILD_OPTIONS_EN : BODY_BUILD_OPTIONS;
+}
+
+export function getCutTypeLabel(
+  cut: GarmentCutType,
+  locale: Locale = "ar"
+): string {
+  return locale === "en" ? CUT_TYPE_LABELS_EN[cut] : CUT_TYPE_LABELS[cut];
+}
 
 function clamp(val: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, val));
@@ -168,12 +218,14 @@ export function detectGarmentCut(
 export function calculateSmartFit(
   profile: FitProfile,
   product: FitFinderProductInput,
-  selectedColorHex: string
+  selectedColorHex = "",
+  locale: Locale = "ar"
 ): FitFinderResult {
   const heightCm = clamp(Math.round(profile.heightCm), 145, 210);
   const weightKg = clamp(Math.round(profile.weightKg), 40, 140);
   const fitPreference = profile.fitPreference;
   const bodyBuild = profile.bodyBuild || "AVERAGE";
+  const isEn = locale === "en";
 
   // 1. Weight-first sizing calibrated to Egyptian apparel sizing (0=XS .. 5=XXL)
   // Midpoints: XS ~50kg, S ~60kg, M ~72kg, L ~84kg, XL ~96kg, XXL ~108kg
@@ -208,13 +260,16 @@ export function calculateSmartFit(
 
   const reasons: string[] = [];
   const buildLabel =
-    BODY_BUILD_OPTIONS.find((b) => b.key === bodyBuild)?.label ?? "متوسط";
+    getBodyBuildOptions(locale).find((b) => b.key === bodyBuild)?.label ??
+    (isEn ? "Average" : "متوسط");
   const prefLabel =
-    FIT_PREFERENCE_OPTIONS.find((p) => p.key === fitPreference)?.label ??
-    "عادي ومريح";
+    getFitPreferenceOptions(locale).find((p) => p.key === fitPreference)
+      ?.label ?? (isEn ? "Regular & Relaxed" : "عادي ومريح");
 
   reasons.push(
-    `بناءً على قياساتك (${heightCm} سم، ${weightKg} كجم، بنية ${buildLabel}) وتفضيل اللبس «${prefLabel}».`
+    isEn
+      ? `Calculated for ${heightCm} cm height, ${weightKg} kg weight, ${buildLabel} build, and «${prefLabel}» fit preference.`
+      : `بناءً على قياساتك (${heightCm} سم، ${weightKg} كجم، بنية ${buildLabel}) وتفضيل اللبس «${prefLabel}».`
   );
 
   if (bodyBuild === "SLIM") {
@@ -230,29 +285,41 @@ export function calculateSmartFit(
     if (fitPreference === "OVERSIZED") {
       // Already cut oversized: keep natural score (never double-size up)
       reasons.push(
-        "القطعة مصممة بقصّة أوفرسايز واسعة أصلاً، لذا مقاسك الأساسي يمنحك الوسع المطلوب بدون مبالغة."
+        isEn
+          ? "This piece already features a naturally oversized drape, so your base size delivers the intended roomy fit without going oversized twice."
+          : "القطعة مصممة بقصّة أوفرسايز واسعة أصلاً، لذا مقاسك الأساسي يمنحك الوسع المطلوب بدون مبالغة."
       );
     } else if (fitPreference === "REGULAR") {
       score -= 0.2;
       reasons.push(
-        "تمت مراعاة أن قصّة القطعة واسعة (Oversized) لتحصل على توازن مريح."
+        isEn
+          ? "Accounted for the relaxed oversized cut to maintain balanced everyday proportions."
+          : "تمت مراعاة أن قصّة القطعة واسعة (Oversized) لتحصل على توازن مريح."
       );
     } else {
       // FITTED preference on an OVERSIZED garment
       score -= 0.6;
       reasons.push(
-        "بما أن القطعة بقصّة أوفرسايز وتفضّل اللبس المظبوط، اقترحنا مقاساً أنسب لمحيط الجسم."
+        isEn
+          ? "Since this garment runs oversized and you prefer a cleaner fit, we adjusted down for a sharper silhouette."
+          : "بما أن القطعة بقصّة أوفرسايز وتفضّل اللبس المظبوط، اقترحنا مقاساً أنسب لمحيط الجسم."
       );
     }
   } else if (garmentCut === "SLIM") {
     if (fitPreference === "FITTED") {
-      reasons.push("قصّة القطعة مظبوطة أصلاً وتناسب تفضيلك بشكل مباشر.");
+      reasons.push(
+        isEn
+          ? "The slim-tailored cut aligns directly with your fitted preference."
+          : "قصّة القطعة مظبوطة أصلاً وتناسب تفضيلك بشكل مباشر."
+      );
     } else if (fitPreference === "REGULAR") {
       score += 0.4;
     } else {
       score += 0.85;
       reasons.push(
-        "القطعة بقصّة Slim، لذلك تم رفع المقاس لتمنحك الإحساس الواسع المطلوب."
+        isEn
+          ? "Because this piece has a slim cut, we sized up so you still achieve a roomy fit."
+          : "القطعة بقصّة Slim، لذلك تم رفع المقاس لتمنحك الإحساس الواسع المطلوب."
       );
     }
   } else {
@@ -284,40 +351,50 @@ export function calculateSmartFit(
       score += 0.55;
       hasClearCrowdSignal = true;
       reasons.push(
-        `أشار ${Math.round(
-          smallRatio * 100
-        )}% من المشترين إلى أن القطعة أضيق من المعتاد، فتمت زيادة المقاس نصف درجة.`
+        isEn
+          ? `${Math.round(smallRatio * 100)}% of buyers noted this piece runs small, so we nudged up by half a size.`
+          : `أشار ${Math.round(
+              smallRatio * 100
+            )}% من المشترين إلى أن القطعة أضيق من المعتاد، فتمت زيادة المقاس نصف درجة.`
       );
     } else if (smallRatio >= 0.5 && smallRatio > largeRatio) {
       score += 0.25;
       hasClearCrowdSignal = true;
       reasons.push(
-        `أشار ${Math.round(
-          smallRatio * 100
-        )}% من المشترين إلى أن القطعة تميل للضيق قليلاً، وتمت مراعاة ذلك في التوصية.`
+        isEn
+          ? `${Math.round(smallRatio * 100)}% of shoppers noted a slightly snug fit, factored into your recommendation.`
+          : `أشار ${Math.round(
+              smallRatio * 100
+            )}% من المشترين إلى أن القطعة تميل للضيق قليلاً، وتمت مراعاة ذلك في التوصية.`
       );
     } else if (largeRatio >= 0.6) {
       score -= 0.55;
       hasClearCrowdSignal = true;
       reasons.push(
-        `أفاد ${Math.round(
-          largeRatio * 100
-        )}% من المشترين بأن القطعة أوسع من المعتاد، فتم ضبط التوصية للأسفل.`
+        isEn
+          ? `${Math.round(largeRatio * 100)}% of buyers reported this piece runs large, so we adjusted the recommendation down.`
+          : `أفاد ${Math.round(
+              largeRatio * 100
+            )}% من المشترين بأن القطعة أوسع من المعتاد، فتم ضبط التوصية للأسفل.`
       );
     } else if (largeRatio >= 0.5 && largeRatio > smallRatio) {
       score -= 0.25;
       hasClearCrowdSignal = true;
       reasons.push(
-        `أفاد ${Math.round(
-          largeRatio * 100
-        )}% من المشترين بأن القطعة تميل للوسع قليلاً، وتمت مراعاة ذلك.`
+        isEn
+          ? `${Math.round(largeRatio * 100)}% of buyers noticed a slightly relaxed fit, reflected in this recommendation.`
+          : `أفاد ${Math.round(
+              largeRatio * 100
+            )}% من المشترين بأن القطعة تميل للوسع قليلاً، وتمت مراعاة ذلك.`
       );
     } else if (trueRatio >= 0.5) {
       hasClearCrowdSignal = true;
       reasons.push(
-        `تؤكد تقييمات المشترين (${Math.round(
-          trueRatio * 100
-        )}%) أن مقاس هذه القطعة مظبوط بالملّي.`
+        isEn
+          ? `Shopper feedback (${Math.round(trueRatio * 100)}%) confirms this piece fits true to size.`
+          : `تؤكد تقييمات المشترين (${Math.round(
+              trueRatio * 100
+            )}%) أن مقاس هذه القطعة مظبوط بالملّي.`
       );
     }
   }
@@ -349,36 +426,49 @@ export function calculateSmartFit(
   }
   confidence = clamp(confidence, 84, 96);
 
-  // 5. Stock-Aware Cross-Check
-  const selectedColorVariants = product.variants.filter(
-    (v) => v.colorHex === selectedColorHex
-  );
-  const matchingVariant = selectedColorVariants.find(
+  // 5. Stock-Aware Cross-Check (color-agnostic when selectedColorHex is empty)
+  const poolVariants = selectedColorHex
+    ? product.variants.filter((v) => v.colorHex === selectedColorHex)
+    : product.variants;
+
+  const matchingVariants = poolVariants.filter(
     (v) => v.size === recommendedSize
   );
-  const selectedColorStock = matchingVariant?.stockQuantity ?? 0;
+  const totalForSize = matchingVariants.reduce(
+    (sum, v) => sum + v.stockQuantity,
+    0
+  );
+  const selectedColorStock = selectedColorHex
+    ? matchingVariants[0]?.stockQuantity ?? 0
+    : totalForSize;
   const isAvailableInSelectedColor = selectedColorStock > 0;
 
   let alternativeSuggestion: FitAlternativeSuggestion | null = null;
 
   if (!isAvailableInSelectedColor) {
-    const otherColorMatch = product.variants.find(
-      (v) =>
-        v.colorHex !== selectedColorHex &&
-        v.size === recommendedSize &&
-        v.stockQuantity > 0
-    );
+    if (selectedColorHex) {
+      const otherColorMatch = product.variants.find(
+        (v) =>
+          v.colorHex !== selectedColorHex &&
+          v.size === recommendedSize &&
+          v.stockQuantity > 0
+      );
 
-    if (otherColorMatch) {
-      alternativeSuggestion = {
-        kind: "OTHER_COLOR",
-        colorHex: otherColorMatch.colorHex,
-        colorName: otherColorMatch.colorName,
-        size: recommendedSize,
-        message: `مقاس ${recommendedSize} نفد من هذا اللون، لكنه متوفر الآن بلون «${otherColorMatch.colorName}» (${otherColorMatch.stockQuantity} قطع متاحة).`,
-      };
-    } else {
-      const inStockSameColor = selectedColorVariants
+      if (otherColorMatch) {
+        alternativeSuggestion = {
+          kind: "OTHER_COLOR",
+          colorHex: otherColorMatch.colorHex,
+          colorName: otherColorMatch.colorName,
+          size: recommendedSize,
+          message: isEn
+            ? `Size ${recommendedSize} is currently unavailable here, but available in another option (${otherColorMatch.stockQuantity} in stock).`
+            : `مقاس ${recommendedSize} غير متوفر حالياً، لكنه متاح بنسخة أخرى (${otherColorMatch.stockQuantity} قطع متاحة).`,
+        };
+      }
+    }
+
+    if (!alternativeSuggestion) {
+      const inStockPool = poolVariants
         .filter((v) => v.stockQuantity > 0)
         .sort((a, b) => {
           const distA = Math.abs(ORDERED_SIZES.indexOf(a.size) - bestIdx);
@@ -387,29 +477,22 @@ export function calculateSmartFit(
           return ORDERED_SIZES.indexOf(b.size) - ORDERED_SIZES.indexOf(a.size);
         });
 
-      const closestInColor = inStockSameColor[0];
-      if (closestInColor) {
+      const closestSize = inStockPool[0];
+      if (closestSize) {
         alternativeSuggestion = {
           kind: "CLOSEST_SIZE",
-          size: closestInColor.size,
-          message: `مقاس ${recommendedSize} نفد من هذا اللون؛ أقرب مقاس متاح حالياً في نفس اللون هو ${closestInColor.size} (${closestInColor.stockQuantity} متاح).`,
+          size: closestSize.size,
+          message: isEn
+            ? `Size ${recommendedSize} is currently out of stock; closest available size is ${closestSize.size} (${closestSize.stockQuantity} left).`
+            : `مقاس ${recommendedSize} نفد حالياً؛ أقرب مقاس متاح الآن هو ${closestSize.size} (${closestSize.stockQuantity} متاح).`,
         };
       } else {
-        const anyAvailable = product.variants.find((v) => v.stockQuantity > 0);
-        if (anyAvailable) {
-          alternativeSuggestion = {
-            kind: "OTHER_COLOR",
-            colorHex: anyAvailable.colorHex,
-            colorName: anyAvailable.colorName,
-            size: anyAvailable.size,
-            message: `هذا اللون غير متاح بمقاس ${recommendedSize}؛ يمكنك اختيار «${anyAvailable.colorName}» بمقاس ${anyAvailable.size}.`,
-          };
-        } else {
-          alternativeSuggestion = {
-            kind: "NONE",
-            message: `مقاس ${recommendedSize} نفدت كميته حالياً من جميع الألوان المتوفرة.`,
-          };
-        }
+        alternativeSuggestion = {
+          kind: "NONE",
+          message: isEn
+            ? `Size ${recommendedSize} is currently out of stock.`
+            : `مقاس ${recommendedSize} نفدت كميته حالياً.`,
+        };
       }
     }
   }

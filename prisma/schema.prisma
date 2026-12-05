@@ -119,6 +119,18 @@ enum DiscountType {
   FIXED
 }
 
+enum PriceTier {
+  budget
+  mid
+  premium
+}
+
+enum StoreMetricType {
+  IMPRESSION
+  STORE_VIEW
+  ADD_TO_CART
+}
+
 model User {
   id           String   @id @default(cuid())
   name         String
@@ -139,11 +151,14 @@ model Vendor {
   id                    String       @id @default(cuid())
   userId                String       @unique
   storeName             String
+  storeNameEn           String?
   slug                  String       @unique
   logoUrl               String
   coverUrl              String
   bio                   String
+  bioEn                 String?
   returnPolicy          String
+  returnPolicyEn        String?
   socialHandle                String?
   commissionRate              Float        @default(12.0)
   telegramChatId              String?
@@ -152,6 +167,27 @@ model Vendor {
   freeShippingThreshold       Float?
   status                      VendorStatus @default(PENDING)
   isVerified                  Boolean      @default(false)
+  governorate                 String       @default("Cairo")
+  preferredCourier            CourierName  @default(BOSTA)
+  baseScore                   Float        @default(50)
+  penaltyFactor               Float        @default(1.0)
+  effectiveBaseScore          Float        @default(50)
+  bayesianRating              Float        @default(4.5)
+  verifiedReviewCount         Int          @default(0)
+  completedOrders30d          Int          @default(0)
+  inStockCount                Int          @default(0)
+  activeInStockVariants       Int          @default(0)
+  medianPrice                 Float        @default(0)
+  priceTier                   PriceTier    @default(mid)
+  primaryStyleTag             String       @default("basic")
+  styleTagsJson               String       @default("[\"basic\"]")
+  availableSizesJson          String       @default("{}")
+  impressions30d              Int          @default(0)
+  addToCart30d                Int          @default(0)
+  ctr30d                      Float        @default(0)
+  penaltyExpiresAt            DateTime?
+  penaltyReason               String?
+  rankingUpdatedAt            DateTime?
   createdAt                   DateTime     @default(now())
 
   user          User                @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -160,14 +196,19 @@ model Vendor {
   promoCodes    PromoCode[]
   ledgerEntries VendorLedgerEntry[]
   payouts       VendorPayout[]
+  metricEvents  StoreMetricEvent[]
 
   @@index([userId])
   @@index([status])
+  @@index([status, effectiveBaseScore(sort: Desc)])
+  @@index([status, priceTier])
+  @@index([status, primaryStyleTag])
 }
 
 model Category {
   id       String  @id @default(cuid())
   name     String
+  nameEn   String?
   slug     String  @unique
   parentId String?
 
@@ -183,8 +224,10 @@ model Product {
   vendorId      String
   categoryId    String
   title         String
+  titleEn       String?
   slug          String   @unique
   description   String
+  descriptionEn String?
   basePrice     Float
   sizeChartJson String
   isActive      Boolean  @default(true)
@@ -281,10 +324,13 @@ model VendorOrder {
   status             VendorOrderStatus @default(PENDING_CONFIRMATION)
   courierName        CourierName?
   trackingNumber     String?
-  actualShippingCost Float?
-  codCollectedAmount Float?
-  stockRestored      Boolean           @default(false)
-  readyAt            DateTime?
+  actualShippingCost    Float?
+  codCollectedAmount    Float?
+  stockRestored         Boolean           @default(false)
+  cancelReason          String?
+  cancelledByUserRole   UserRole?
+  cancelledAfterConfirm Boolean           @default(false)
+  readyAt               DateTime?
   shippedAt          DateTime?
   deliveredAt        DateTime?
   telegramNotifiedAt DateTime?
@@ -342,6 +388,7 @@ model ReturnRequest {
   type          ReturnType
   requestedSize ProductSize?
   reason        String
+  reasonCode    String?
   status        ReturnStatus @default(PENDING)
   createdAt     DateTime     @default(now())
 
@@ -421,4 +468,17 @@ model VendorPayout {
   entries VendorLedgerEntry[]
 
   @@index([vendorId, paidAt])
+}
+
+model StoreMetricEvent {
+  id         String          @id @default(cuid())
+  vendorId   String
+  eventType  StoreMetricType
+  sessionId  String?
+  customerId String?
+  createdAt  DateTime        @default(now())
+
+  vendor Vendor @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+
+  @@index([vendorId, eventType, createdAt])
 }

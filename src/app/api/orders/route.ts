@@ -22,9 +22,11 @@ export async function GET() {
               select: {
                 id: true,
                 storeName: true,
+                storeNameEn: true,
                 slug: true,
                 logoUrl: true,
                 returnPolicy: true,
+                returnPolicyEn: true,
               },
             },
             items: {
@@ -36,6 +38,7 @@ export async function GET() {
                       select: {
                         id: true,
                         title: true,
+                        titleEn: true,
                         slug: true,
                         images: { orderBy: { sortOrder: "asc" }, take: 1 },
                         variants: {

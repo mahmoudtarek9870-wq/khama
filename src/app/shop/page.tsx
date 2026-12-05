@@ -34,7 +34,7 @@ async function ShopLoader({
       ? sortRaw
       : "newest";
 
-  const [initialProducts, categories, brands, allVariants] = await Promise.all([
+  const [initialProducts, categories, brands] = await Promise.all([
     queryCatalogProducts({
       q,
       categories: categoriesParam,
@@ -47,17 +47,13 @@ async function ShopLoader({
     }),
     prisma.category.findMany({
       where: { parentId: null },
-      select: { id: true, name: true, slug: true },
+      select: { id: true, name: true, nameEn: true, slug: true },
       orderBy: { name: "asc" },
     }),
     prisma.vendor.findMany({
       where: { status: "APPROVED" },
-      select: { id: true, storeName: true, slug: true },
+      select: { id: true, storeName: true, storeNameEn: true, slug: true },
       orderBy: { storeName: "asc" },
-    }),
-    prisma.productVariant.findMany({
-      select: { colorName: true, colorHex: true },
-      distinct: ["colorHex"],
     }),
   ]);
 
@@ -66,7 +62,6 @@ async function ShopLoader({
       initialProducts={initialProducts}
       categories={categories}
       brands={brands}
-      availableColors={allVariants}
     />
   );
 }

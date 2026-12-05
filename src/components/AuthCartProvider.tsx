@@ -20,6 +20,7 @@ export interface ClientUser {
   vendor: {
     id: string;
     storeName: string;
+    storeNameEn?: string | null;
     slug: string;
     status: VendorStatus;
     isVerified: boolean;
@@ -194,7 +195,7 @@ export function AuthCartProvider({ children }: { children: React.ReactNode }) {
           role === "ADMIN"
             ? "الإدارة العليا"
             : role === "VENDOR"
-            ? `براند ${data.user?.vendor?.storeName ?? ""}`
+            ? `متجر ${data.user?.vendor?.storeName ?? ""}`
             : `المشتري (${data.user?.name ?? ""})`;
         showToast(`تم التبديل إلى حساب: ${label}`, "info");
         return data.user as ClientUser;

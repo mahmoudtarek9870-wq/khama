@@ -5,8 +5,8 @@ export async function GET() {
   try {
     const categories = await prisma.category.findMany({
       include: {
-        parent: { select: { id: true, name: true, slug: true } },
-        children: { select: { id: true, name: true, slug: true } },
+        parent: { select: { id: true, name: true, nameEn: true, slug: true } },
+        children: { select: { id: true, name: true, nameEn: true, slug: true } },
         _count: { select: { products: true } },
       },
       orderBy: [{ parentId: "asc" }, { name: "asc" }],

@@ -34,6 +34,7 @@ export async function GET(request: NextRequest) {
               select: {
                 id: true,
                 storeName: true,
+                storeNameEn: true,
                 slug: true,
                 telegramChatId: true,
                 telegramNotificationsEnabled: true,
@@ -48,6 +49,7 @@ export async function GET(request: NextRequest) {
                       select: {
                         id: true,
                         title: true,
+                        titleEn: true,
                         slug: true,
                       },
                     },

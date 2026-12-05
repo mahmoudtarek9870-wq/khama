@@ -18,13 +18,21 @@ import {
 import type { DiscountType, VendorStatus } from "@prisma/client";
 import { AdminOrdersPanel } from "@/components/AdminOrdersPanel";
 import { useAuthCart } from "@/components/AuthCartProvider";
-import { VENDOR_STATUS_LABELS, formatEGP } from "@/lib/constants";
+import { useLocale } from "@/components/I18nProvider";
+import {
+  VENDOR_STATUS_LABELS,
+  VENDOR_STATUS_LABELS_EN,
+  formatEGP,
+  localizeRecordLabel,
+} from "@/lib/constants";
 
 interface AdminVendorRow {
   id: string;
   storeName: string;
+  storeNameEn?: string | null;
   slug: string;
   bio: string;
+  bioEn?: string | null;
   socialHandle: string | null;
   commissionRate: number;
   telegramChatId: string | null;
@@ -39,6 +47,7 @@ interface AdminVendorRow {
 interface PayoutRow {
   vendorId: string;
   storeName: string;
+  storeNameEn?: string | null;
   slug: string;
   status: VendorStatus;
   commissionRate: number;
@@ -57,14 +66,15 @@ interface AdminPromoRow {
   discountValue: number;
   minOrderValue: number;
   isActive: boolean;
-  vendor: { id: string; storeName: string } | null;
+  vendor: { id: string; storeName: string; storeNameEn?: string | null } | null;
 }
 
 interface AdminCategoryRow {
   id: string;
   name: string;
+  nameEn?: string | null;
   slug: string;
-  parent: { id: string; name: string } | null;
+  parent: { id: string; name: string; nameEn?: string | null } | null;
   _count: { products: number };
 }
 
@@ -83,6 +93,9 @@ interface AdminDashboardPayload {
 
 export default function AdminDashboardPage() {
   const { user, switchDemoRole, showToast } = useAuthCart();
+  const { locale, localize } = useLocale();
+  const isEn = locale === "en";
+
   const [data, setData] = useState<AdminDashboardPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<
@@ -96,14 +109,12 @@ export default function AdminDashboardPage() {
     Record<string, { chatId: string; enabled: boolean }>
   >({});
 
-  // Platform promo form
   const [promoCode, setPromoCode] = useState("");
   const [promoType, setPromoType] = useState<DiscountType>("PERCENT");
   const [promoValue, setPromoValue] = useState("10");
   const [promoMin, setPromoMin] = useState("500");
   const [promoVendorId, setPromoVendorId] = useState("");
 
-  // Category form
   const [catName, setCatName] = useState("");
   const [catSlug, setCatSlug] = useState("");
   const [catParentId, setCatParentId] = useState("");
@@ -139,10 +150,10 @@ export default function AdminDashboardPage() {
   }, [user]);
 
   useEffect(() => {
-    const t = setTimeout(() => {
+    const timer = setTimeout(() => {
       void loadDashboard();
     }, 0);
-    return () => clearTimeout(t);
+    return () => clearTimeout(timer);
   }, [loadDashboard]);
 
   const handleUpdateVendor = async (
@@ -161,10 +172,16 @@ export default function AdminDashboardPage() {
     });
     const json = await res.json();
     if (!res.ok) {
-      showToast(json.error || "تعذر تحديث البراند", "error");
+      showToast(
+        json.error ||
+          (isEn ? "Failed to update store" : "تعذر تحديث المتجر"),
+        "error"
+      );
       return;
     }
-    showToast("تم تحديث بيانات البراند بنجاح");
+    showToast(
+      isEn ? "Store updated successfully" : "تم تحديث بيانات المتجر بنجاح"
+    );
     await loadDashboard();
   };
 
@@ -183,11 +200,18 @@ export default function AdminDashboardPage() {
     });
     const json = await res.json();
     if (!res.ok) {
-      showToast(json.error || "تعذر إنشاء الكود", "error");
+      showToast(
+        json.error || (isEn ? "Failed to create promo code" : "تعذر إنشاء الكود"),
+        "error"
+      );
       return;
     }
     setPromoCode("");
-    showToast(`تم إنشاء كود ${json.promo.code}`);
+    showToast(
+      isEn
+        ? `Promo code ${json.promo.code} created`
+        : `تم إنشاء كود ${json.promo.code}`
+    );
     await loadDashboard();
   };
 
@@ -213,12 +237,18 @@ export default function AdminDashboardPage() {
     });
     const json = await res.json();
     if (!res.ok) {
-      showToast(json.error || "تعذر إضافة القسم", "error");
+      showToast(
+        json.error ||
+          (isEn ? "Failed to add category" : "تعذر إضافة القسم"),
+        "error"
+      );
       return;
     }
     setCatName("");
     setCatSlug("");
-    showToast("تمت إضافة القسم بنجاح");
+    showToast(
+      isEn ? "Category added successfully" : "تمت إضافة القسم بنجاح"
+    );
     await loadDashboard();
   };
 
@@ -228,10 +258,14 @@ export default function AdminDashboardPage() {
     });
     const json = await res.json();
     if (!res.ok) {
-      showToast(json.error || "تعذر حذف القسم", "error");
+      showToast(
+        json.error ||
+          (isEn ? "Failed to delete category" : "تعذر حذف القسم"),
+        "error"
+      );
       return;
     }
-    showToast("تم حذف القسم");
+    showToast(isEn ? "Category deleted" : "تم حذف القسم");
     await loadDashboard();
   };
 
@@ -240,17 +274,23 @@ export default function AdminDashboardPage() {
       <div className="max-w-3xl mx-auto px-4 sm:px-6 py-16">
         <div className="bg-white rounded-3xl border border-[#E6E0D6] p-10 text-center space-y-5">
           <ShieldCheck className="w-12 h-12 text-emerald-700 mx-auto" />
-          <h1 className="text-2xl font-extrabold">لوحة الإدارة العليا (Super Admin)</h1>
+          <h1 className="text-2xl font-extrabold">
+            {isEn ? "Super Admin Dashboard" : "لوحة الإدارة العليا"}
+          </h1>
           <p className="text-sm text-stone-600">
-            هذا القسم مخصص لإدارة المنصة لاعتماد البراندات ومتابعة العمولات
-            والتسويات المالية.
+            {isEn
+              ? "This section is restricted to platform administrators for store approvals, commission management, and settlements."
+              : "هذا القسم مخصص لإدارة المنصة لاعتماد المتاجر ومتابعة العمولات والتسويات المالية."}
           </p>
-          <button suppressHydrationWarning
+          <button
+            suppressHydrationWarning
             type="button"
             onClick={() => switchDemoRole("ADMIN")}
             className="px-6 py-3 rounded-full bg-[#141414] text-white text-sm font-extrabold hover:bg-[#A45A45] transition cursor-pointer"
           >
-            التبديل إلى حساب الإدارة العليا
+            {isEn
+              ? "Switch to Super Admin Account"
+              : "التبديل إلى حساب الإدارة العليا"}
           </button>
         </div>
       </div>
@@ -277,10 +317,14 @@ export default function AdminDashboardPage() {
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl sm:text-3xl font-extrabold">
-            لوحة الإدارة العليا — خامة | KHAMA
+            {isEn
+              ? "Super Admin Dashboard — MERSAL"
+              : "لوحة الإدارة العليا — مرسال"}
           </h1>
           <p className="text-sm text-stone-500 mt-1">
-            متابعة إجمالي المبيعات (GMV)، اعتماد البراندات، العمولات، والتسويات
+            {isEn
+              ? "Monitor GMV, approve new stores, manage commissions, and track settlements"
+              : "متابعة إجمالي المبيعات، اعتماد المتاجر، العمولات، والتسويات"}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
@@ -289,41 +333,48 @@ export default function AdminDashboardPage() {
             className="px-4 py-2.5 rounded-full bg-[#141414] text-white text-xs font-extrabold hover:bg-[#A45A45] transition inline-flex items-center gap-1.5"
           >
             <Wallet className="w-3.5 h-3.5" />
-            <span>الحسابات والتسويات المالية</span>
+            <span>
+              {isEn
+                ? "Finance & Settlements"
+                : "الحسابات والتسويات المالية"}
+            </span>
           </Link>
           {pendingVendors.length > 0 && (
             <span className="px-4 py-2 rounded-full bg-amber-100 text-amber-900 text-xs font-extrabold">
-              يوجد {pendingVendors.length} طلب انضمام براند بانتظار المراجعة
+              {isEn
+                ? `${pendingVendors.length} brand ${pendingVendors.length === 1 ? "application" : "applications"} pending review`
+                : `يوجد ${pendingVendors.length} طلب انضمام متجر بانتظار المراجعة`}
             </span>
           )}
         </div>
       </div>
 
-      {/* Platform KPIs */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-white rounded-2xl border border-[#E6E0D6] p-5 space-y-2">
           <div className="flex items-center justify-between text-xs font-bold text-stone-500">
-            <span>إجمالي المبيعات (GMV)</span>
+            <span>{isEn ? "Gross Merchandise Value (GMV)" : "إجمالي المبيعات"}</span>
             <DollarSign className="w-4 h-4 text-[#141414]" />
           </div>
           <div className="text-2xl font-extrabold">
-            {formatEGP(data.kpis.gmv)}
+            {formatEGP(data.kpis.gmv, locale)}
           </div>
         </div>
 
         <div className="bg-white rounded-2xl border border-[#E6E0D6] p-5 space-y-2">
           <div className="flex items-center justify-between text-xs font-bold text-stone-500">
-            <span>إجمالي عمولات المنصة</span>
+            <span>
+              {isEn ? "Total Platform Commission" : "إجمالي عمولات المنصة"}
+            </span>
             <Percent className="w-4 h-4 text-emerald-700" />
           </div>
           <div className="text-2xl font-extrabold text-emerald-800">
-            {formatEGP(data.kpis.totalCommission)}
+            {formatEGP(data.kpis.totalCommission, locale)}
           </div>
         </div>
 
         <div className="bg-white rounded-2xl border border-[#E6E0D6] p-5 space-y-2">
           <div className="flex items-center justify-between text-xs font-bold text-stone-500">
-            <span>عدد البراندات النشطة</span>
+            <span>{isEn ? "Active Stores" : "عدد المتاجر النشطة"}</span>
             <Store className="w-4 h-4 text-[#A45A45]" />
           </div>
           <div className="text-2xl font-extrabold">
@@ -333,7 +384,7 @@ export default function AdminDashboardPage() {
 
         <div className="bg-white rounded-2xl border border-[#E6E0D6] p-5 space-y-2">
           <div className="flex items-center justify-between text-xs font-bold text-stone-500">
-            <span>إجمالي الطلبات</span>
+            <span>{isEn ? "Total Orders" : "إجمالي الطلبات"}</span>
             <ShoppingBag className="w-4 h-4 text-sky-700" />
           </div>
           <div className="text-2xl font-extrabold">
@@ -342,33 +393,41 @@ export default function AdminDashboardPage() {
         </div>
       </div>
 
-      {/* Tabs */}
       <div className="flex flex-wrap gap-2 border-b border-[#E6E0D6] pb-3">
         {[
           {
             key: "orders" as const,
-            label: "الطلبات وبوابة التأكيد والشحن",
+            label: isEn
+              ? "Orders, Receipts & Shipping"
+              : "الطلبات وبوابة التأكيد والشحن",
             icon: ShoppingBag,
           },
           {
             key: "brands" as const,
-            label: `إدارة البراندات (${data.vendors.length})`,
+            label: isEn
+              ? `Stores Management (${data.vendors.length})`
+              : `إدارة المتاجر (${data.vendors.length})`,
             icon: Store,
           },
           {
             key: "payouts" as const,
-            label: "ملخص المبيعات حسب البراند",
+            label: isEn
+              ? "Sales & Payouts by Store"
+              : "ملخص المبيعات حسب المتجر",
             icon: Wallet,
           },
           {
             key: "platform" as const,
-            label: "أكواد الخصم والأقسام",
+            label: isEn
+              ? "Promo Codes & Categories"
+              : "أكواد الخصم والأقسام",
             icon: FolderTree,
           },
         ].map((tab) => {
           const Icon = tab.icon;
           return (
-            <button suppressHydrationWarning
+            <button
+              suppressHydrationWarning
               key={tab.key}
               type="button"
               onClick={() => setActiveTab(tab.key)}
@@ -385,229 +444,284 @@ export default function AdminDashboardPage() {
         })}
       </div>
 
-      {/* TAB 0: ORDERS CONFIRMATION GATE, RECEIPTS & COURIER TRACKING */}
       {activeTab === "orders" && <AdminOrdersPanel />}
 
-      {/* TAB 1: BRANDS MANAGEMENT */}
       {activeTab === "brands" && (
         <div className="space-y-4">
-          {data.vendors.map((v) => (
-            <div
-              key={v.id}
-              className={`bg-white rounded-2xl border p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-5 ${
-                v.status === "PENDING"
-                  ? "border-amber-400 bg-amber-50/30"
-                  : "border-[#E6E0D6]"
-              }`}
-            >
-              <div className="flex items-start gap-4">
-                <img
-                  src={v.logoUrl}
-                  alt={v.storeName}
-                  className="w-14 h-14 rounded-2xl border border-stone-200 shrink-0"
-                />
-                <div className="space-y-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h3 className="font-extrabold text-base">{v.storeName}</h3>
-                    {v.isVerified && (
-                      <BadgeCheck className="w-4 h-4 text-[#A45A45]" />
-                    )}
-                    <span
-                      className={`px-2.5 py-0.5 rounded-full text-[11px] font-extrabold ${
-                        v.status === "APPROVED"
-                          ? "bg-emerald-100 text-emerald-800"
-                          : v.status === "PENDING"
-                          ? "bg-amber-100 text-amber-800"
-                          : "bg-red-100 text-red-700"
-                      }`}
-                    >
-                      {VENDOR_STATUS_LABELS[v.status]}
-                    </span>
+          {data.vendors.map((v) => {
+            const storeName = localize(v.storeName, v.storeNameEn);
+            const storeBio = localize(v.bio, v.bioEn);
+            return (
+              <div
+                key={v.id}
+                className={`bg-white rounded-2xl border p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-5 ${
+                  v.status === "PENDING"
+                    ? "border-amber-400 bg-amber-50/30"
+                    : "border-[#E6E0D6]"
+                }`}
+              >
+                <div className="flex items-start gap-4">
+                  <img
+                    src={v.logoUrl}
+                    alt={storeName}
+                    className="w-14 h-14 rounded-2xl border border-stone-200 shrink-0"
+                  />
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="font-extrabold text-base">{storeName}</h3>
+                      {v.isVerified && (
+                        <BadgeCheck className="w-4 h-4 text-[#A45A45]" />
+                      )}
+                      <span
+                        className={`px-2.5 py-0.5 rounded-full text-[11px] font-extrabold ${
+                          v.status === "APPROVED"
+                            ? "bg-emerald-100 text-emerald-800"
+                            : v.status === "PENDING"
+                            ? "bg-amber-100 text-amber-800"
+                            : "bg-red-100 text-red-700"
+                        }`}
+                      >
+                        {localizeRecordLabel(
+                          VENDOR_STATUS_LABELS,
+                          VENDOR_STATUS_LABELS_EN,
+                          v.status,
+                          locale
+                        )}
+                      </span>
+                    </div>
+                    <p className="text-xs text-stone-600 max-w-2xl">
+                      {storeBio}
+                    </p>
+                    <p className="text-[11px] text-stone-500">
+                      {isEn ? "Owner: " : "المالك: "}
+                      {v.user.name} · <span dir="ltr">{v.user.phone}</span> ·{" "}
+                      <span dir="ltr">{v.socialHandle || v.slug}</span> ·{" "}
+                      {isEn
+                        ? `${v._count.products} products · ${v._count.vendorOrders} orders`
+                        : `${v._count.products} منتج · ${v._count.vendorOrders} طلب`}
+                    </p>
                   </div>
-                  <p className="text-xs text-stone-600 max-w-2xl">{v.bio}</p>
-                  <p className="text-[11px] text-stone-500">
-                    المالك: {v.user.name} · {v.user.phone} ·{" "}
-                    {v.socialHandle || v.slug} · {v._count.products} منتج ·{" "}
-                    {v._count.vendorOrders} طلب
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-3 shrink-0">
-                {/* Inline Commission Editor */}
-                <div className="flex items-center gap-1.5 bg-[#FAF8F5] border border-[#E6E0D6] rounded-full px-3 py-1.5 text-xs">
-                  <span className="font-bold text-stone-600">العمولة %:</span>
-                  <input suppressHydrationWarning
-                    type="number"
-                    min={0}
-                    max={50}
-                    step={0.5}
-                    value={commissionDrafts[v.id] ?? v.commissionRate}
-                    onChange={(e) =>
-                      setCommissionDrafts((prev) => ({
-                        ...prev,
-                        [v.id]: Number(e.target.value),
-                      }))
-                    }
-                    className="w-14 bg-white border border-stone-300 rounded-lg px-2 py-0.5 text-center font-extrabold"
-                  />
-                  <button suppressHydrationWarning
-                    type="button"
-                    onClick={() =>
-                      handleUpdateVendor(v.id, {
-                        commissionRate:
-                          commissionDrafts[v.id] ?? v.commissionRate,
-                      })
-                    }
-                    className="p-1 rounded-full bg-[#141414] text-white hover:bg-[#A45A45] cursor-pointer"
-                    title="حفظ نسبة العمولة"
-                  >
-                    <Check className="w-3.5 h-3.5" />
-                  </button>
                 </div>
 
-                {/* Inline Telegram Chat ID Config */}
-                <div className="flex items-center gap-1.5 bg-[#FAF8F5] border border-[#E6E0D6] rounded-full px-3 py-1.5 text-xs">
-                  <span className="font-bold text-stone-600">Telegram ID:</span>
-                  <input
-                    suppressHydrationWarning
-                    type="text"
-                    dir="ltr"
-                    value={telegramDrafts[v.id]?.chatId ?? v.telegramChatId ?? ""}
-                    onChange={(e) =>
-                      setTelegramDrafts((prev) => ({
-                        ...prev,
-                        [v.id]: {
-                          chatId: e.target.value,
-                          enabled:
-                            prev[v.id]?.enabled ??
-                            v.telegramNotificationsEnabled,
-                        },
-                      }))
-                    }
-                    placeholder="Chat ID"
-                    className="w-24 bg-white border border-stone-300 rounded-lg px-2 py-0.5 text-[11px] font-mono text-left"
-                  />
-                  <label className="inline-flex items-center gap-1 text-[11px] font-bold cursor-pointer">
+                <div className="flex flex-wrap items-center gap-3 shrink-0">
+                  <div className="flex items-center gap-1.5 bg-[#FAF8F5] border border-[#E6E0D6] rounded-full px-3 py-1.5 text-xs">
+                    <span className="font-bold text-stone-600">
+                      {isEn ? "Commission %:" : "العمولة %:"}
+                    </span>
                     <input
                       suppressHydrationWarning
-                      type="checkbox"
-                      checked={
-                        telegramDrafts[v.id]?.enabled ??
-                        v.telegramNotificationsEnabled
+                      type="number"
+                      min={0}
+                      max={50}
+                      step={0.5}
+                      value={commissionDrafts[v.id] ?? v.commissionRate}
+                      onChange={(e) =>
+                        setCommissionDrafts((prev) => ({
+                          ...prev,
+                          [v.id]: Number(e.target.value),
+                        }))
+                      }
+                      className="w-14 bg-white border border-stone-300 rounded-lg px-2 py-0.5 text-center font-extrabold"
+                    />
+                    <button
+                      suppressHydrationWarning
+                      type="button"
+                      onClick={() =>
+                        handleUpdateVendor(v.id, {
+                          commissionRate:
+                            commissionDrafts[v.id] ?? v.commissionRate,
+                        })
+                      }
+                      className="p-1 rounded-full bg-[#141414] text-white hover:bg-[#A45A45] cursor-pointer"
+                      title={
+                        isEn ? "Save commission rate" : "حفظ نسبة العمولة"
+                      }
+                    >
+                      <Check className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 bg-[#FAF8F5] border border-[#E6E0D6] rounded-full px-3 py-1.5 text-xs">
+                    <span className="font-bold text-stone-600">
+                      {isEn ? "Telegram ID:" : "معرف تليجرام:"}
+                    </span>
+                    <input
+                      suppressHydrationWarning
+                      type="text"
+                      dir="ltr"
+                      value={
+                        telegramDrafts[v.id]?.chatId ?? v.telegramChatId ?? ""
                       }
                       onChange={(e) =>
                         setTelegramDrafts((prev) => ({
                           ...prev,
                           [v.id]: {
-                            chatId:
-                              prev[v.id]?.chatId ?? v.telegramChatId ?? "",
-                            enabled: e.target.checked,
+                            chatId: e.target.value,
+                            enabled:
+                              prev[v.id]?.enabled ??
+                              v.telegramNotificationsEnabled,
                           },
                         }))
                       }
+                      placeholder="Chat ID"
+                      className="w-24 bg-white border border-stone-300 rounded-lg px-2 py-0.5 text-[11px] font-mono text-start"
                     />
-                    <span>تليجرام</span>
-                  </label>
-                  <button
-                    suppressHydrationWarning
-                    type="button"
-                    onClick={() =>
-                      handleUpdateVendor(v.id, {
-                        telegramChatId:
-                          (telegramDrafts[v.id]?.chatId ?? "").trim() || null,
-                        telegramNotificationsEnabled:
+                    <label className="inline-flex items-center gap-1 text-[11px] font-bold cursor-pointer">
+                      <input
+                        suppressHydrationWarning
+                        type="checkbox"
+                        checked={
                           telegramDrafts[v.id]?.enabled ??
-                          v.telegramNotificationsEnabled,
-                      })
-                    }
-                    className="p-1 rounded-full bg-[#141414] text-white hover:bg-[#A45A45] cursor-pointer"
-                    title="حفظ إعدادات تليجرام"
-                  >
-                    <Check className="w-3.5 h-3.5" />
-                  </button>
+                          v.telegramNotificationsEnabled
+                        }
+                        onChange={(e) =>
+                          setTelegramDrafts((prev) => ({
+                            ...prev,
+                            [v.id]: {
+                              chatId:
+                                prev[v.id]?.chatId ?? v.telegramChatId ?? "",
+                              enabled: e.target.checked,
+                            },
+                          }))
+                        }
+                      />
+                      <span>{isEn ? "Telegram" : "تليجرام"}</span>
+                    </label>
+                    <button
+                      suppressHydrationWarning
+                      type="button"
+                      onClick={() =>
+                        handleUpdateVendor(v.id, {
+                          telegramChatId:
+                            (telegramDrafts[v.id]?.chatId ?? "").trim() || null,
+                          telegramNotificationsEnabled:
+                            telegramDrafts[v.id]?.enabled ??
+                            v.telegramNotificationsEnabled,
+                        })
+                      }
+                      className="p-1 rounded-full bg-[#141414] text-white hover:bg-[#A45A45] cursor-pointer"
+                      title={
+                        isEn
+                          ? "Save Telegram settings"
+                          : "حفظ إعدادات تليجرام"
+                      }
+                    >
+                      <Check className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+
+                  {v.status !== "APPROVED" && (
+                    <button
+                      suppressHydrationWarning
+                      type="button"
+                      onClick={() =>
+                        handleUpdateVendor(v.id, { status: "APPROVED" })
+                      }
+                      className="px-4 py-2 rounded-full bg-emerald-700 text-white text-xs font-extrabold hover:bg-emerald-800 cursor-pointer"
+                    >
+                      {isEn ? "Approve & Activate" : "اعتماد وتفعيل"}
+                    </button>
+                  )}
+
+                  {v.status !== "SUSPENDED" && (
+                    <button
+                      suppressHydrationWarning
+                      type="button"
+                      onClick={() =>
+                        handleUpdateVendor(v.id, { status: "SUSPENDED" })
+                      }
+                      className="px-4 py-2 rounded-full border border-red-200 text-red-700 hover:bg-red-50 text-xs font-bold cursor-pointer"
+                    >
+                      {v.status === "PENDING"
+                        ? isEn
+                          ? "Reject"
+                          : "رفض"
+                        : isEn
+                        ? "Suspend"
+                        : "إيقاف مؤقت"}
+                    </button>
+                  )}
+
+                  {v.status === "APPROVED" && (
+                    <Link
+                      href={`/brand/${v.slug}`}
+                      className="px-3.5 py-2 rounded-full border border-[#E6E0D6] text-xs font-bold hover:border-[#141414]"
+                    >
+                      {isEn ? "View Store" : "المتجر"}
+                    </Link>
+                  )}
                 </div>
-
-                {v.status !== "APPROVED" && (
-                  <button suppressHydrationWarning
-                    type="button"
-                    onClick={() =>
-                      handleUpdateVendor(v.id, { status: "APPROVED" })
-                    }
-                    className="px-4 py-2 rounded-full bg-emerald-700 text-white text-xs font-extrabold hover:bg-emerald-800 cursor-pointer"
-                  >
-                    اعتماد وتفعيل
-                  </button>
-                )}
-
-                {v.status !== "SUSPENDED" && (
-                  <button suppressHydrationWarning
-                    type="button"
-                    onClick={() =>
-                      handleUpdateVendor(v.id, { status: "SUSPENDED" })
-                    }
-                    className="px-4 py-2 rounded-full border border-red-200 text-red-700 hover:bg-red-50 text-xs font-bold cursor-pointer"
-                  >
-                    {v.status === "PENDING" ? "رفض" : "إيقاف مؤقت"}
-                  </button>
-                )}
-
-                {v.status === "APPROVED" && (
-                  <Link
-                    href={`/brand/${v.slug}`}
-                    className="px-3.5 py-2 rounded-full border border-[#E6E0D6] text-xs font-bold hover:border-[#141414]"
-                  >
-                    المتجر
-                  </Link>
-                )}
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
 
-      {/* TAB 2: PAYOUTS & SETTLEMENTS TABLE */}
       {activeTab === "payouts" && (
         <div className="bg-white rounded-3xl border border-[#E6E0D6] overflow-hidden">
           <div className="p-6 border-b border-[#E6E0D6]">
             <h2 className="text-lg font-extrabold">
-              كشف التسويات والمستحقات حسب البراند
+              {isEn
+                ? "Sales & Payout Summary by Store"
+                : "كشف التسويات والمستحقات حسب المتجر"}
             </h2>
             <p className="text-xs text-stone-500 mt-0.5">
-              يتم احتساب العمولة وصافي المستحقات على مبيعات المنتجات فقط (بدون
-              رسوم الشحن)
+              {isEn
+                ? "Commission and net vendor payout are calculated strictly on product subtotals (excluding shipping)"
+                : "يتم احتساب العمولة وصافي المستحقات على مبيعات المنتجات فقط (بدون رسوم الشحن)"}
             </p>
           </div>
           <div className="overflow-x-auto">
-            <table className="w-full text-right text-sm border-collapse">
+            <table className="w-full text-start text-sm border-collapse">
               <thead>
                 <tr className="bg-[#FAF8F5] border-b border-[#E6E0D6] text-xs text-stone-500">
-                  <th className="p-4 font-extrabold">البراند</th>
-                  <th className="p-4 font-extrabold">الحالة</th>
-                  <th className="p-4 font-extrabold">الطلبات</th>
-                  <th className="p-4 font-extrabold">إجمالي المبيعات</th>
-                  <th className="p-4 font-extrabold">نسبة العمولة</th>
-                  <th className="p-4 font-extrabold">العمولة المستقطعة</th>
-                  <th className="p-4 font-extrabold">صافي المستحق للتاجر</th>
+                  <th className="p-4 font-extrabold text-start">
+                    {isEn ? "Store" : "المتجر"}
+                  </th>
+                  <th className="p-4 font-extrabold text-start">
+                    {isEn ? "Status" : "الحالة"}
+                  </th>
+                  <th className="p-4 font-extrabold text-start">
+                    {isEn ? "Orders" : "الطلبات"}
+                  </th>
+                  <th className="p-4 font-extrabold text-start">
+                    {isEn ? "Gross Sales" : "إجمالي المبيعات"}
+                  </th>
+                  <th className="p-4 font-extrabold text-start">
+                    {isEn ? "Commission %" : "نسبة العمولة"}
+                  </th>
+                  <th className="p-4 font-extrabold text-start">
+                    {isEn ? "Commission Deducted" : "العمولة المستقطعة"}
+                  </th>
+                  <th className="p-4 font-extrabold text-start">
+                    {isEn ? "Net Due to Vendor" : "صافي المستحق للتاجر"}
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-stone-100">
                 {data.payouts.map((row) => (
                   <tr key={row.vendorId} className="hover:bg-[#FAF8F5]/60">
-                    <td className="p-4 font-extrabold">{row.storeName}</td>
+                    <td className="p-4 font-extrabold">
+                      {localize(row.storeName, row.storeNameEn)}
+                    </td>
                     <td className="p-4 text-xs">
-                      {VENDOR_STATUS_LABELS[row.status]}
+                      {localizeRecordLabel(
+                        VENDOR_STATUS_LABELS,
+                        VENDOR_STATUS_LABELS_EN,
+                        row.status,
+                        locale
+                      )}
                     </td>
                     <td className="p-4 font-bold">{row.ordersCount}</td>
                     <td className="p-4 font-bold">
-                      {formatEGP(row.grossSales)}
+                      {formatEGP(row.grossSales, locale)}
                     </td>
                     <td className="p-4 font-bold">{row.commissionRate}%</td>
                     <td className="p-4 font-bold text-[#A45A45]">
-                      {formatEGP(row.commissionDeducted)}
+                      {formatEGP(row.commissionDeducted, locale)}
                     </td>
                     <td className="p-4 font-extrabold text-emerald-800">
-                      {formatEGP(row.netPayoutDue)}
+                      {formatEGP(row.netPayoutDue, locale)}
                     </td>
                   </tr>
                 ))}
@@ -617,70 +731,87 @@ export default function AdminDashboardPage() {
         </div>
       )}
 
-      {/* TAB 3: PLATFORM PROMO CODES & CATEGORIES */}
       {activeTab === "platform" && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          {/* Promo Codes */}
           <div className="lg:col-span-6 bg-white rounded-3xl border border-[#E6E0D6] p-6 space-y-5">
-            <h2 className="text-lg font-extrabold">أكواد خصم المنصة والبراندات</h2>
+            <h2 className="text-lg font-extrabold">
+              {isEn
+                ? "Platform & Store Promo Codes"
+                : "أكواد خصم المنصة والمتاجر"}
+            </h2>
 
             <form onSubmit={handleCreatePromo} className="space-y-3">
               <div className="grid grid-cols-2 gap-3">
-                <input suppressHydrationWarning
+                <input
+                  suppressHydrationWarning
                   type="text"
                   required
+                  dir="ltr"
                   value={promoCode}
                   onChange={(e) => setPromoCode(e.target.value.toUpperCase())}
-                  placeholder="الكود (مثال: EID20)"
-                  className="rounded-xl border border-[#E6E0D6] bg-[#FAF8F5] px-3.5 py-2.5 text-xs font-bold uppercase"
+                  placeholder={isEn ? "Code (e.g., EID20)" : "الكود (مثال: EID20)"}
+                  className="rounded-xl border border-[#E6E0D6] bg-[#FAF8F5] px-3.5 py-2.5 text-xs font-bold uppercase text-start"
                 />
-                <select suppressHydrationWarning
+                <select
+                  suppressHydrationWarning
                   value={promoVendorId}
                   onChange={(e) => setPromoVendorId(e.target.value)}
                   className="rounded-xl border border-[#E6E0D6] bg-[#FAF8F5] px-3.5 py-2.5 text-xs font-bold"
                 >
-                  <option value="">شامل لكل المنصة</option>
+                  <option value="">
+                    {isEn ? "All Platform Stores" : "شامل لكل المنصة"}
+                  </option>
                   {data.vendors
                     .filter((v) => v.status === "APPROVED")
                     .map((v) => (
                       <option key={v.id} value={v.id}>
-                        خاص بـ {v.storeName}
+                        {isEn
+                          ? `Store only: ${localize(v.storeName, v.storeNameEn)}`
+                          : `خاص بـ ${localize(v.storeName, v.storeNameEn)}`}
                       </option>
                     ))}
                 </select>
-                <select suppressHydrationWarning
+                <select
+                  suppressHydrationWarning
                   value={promoType}
                   onChange={(e) => setPromoType(e.target.value as DiscountType)}
                   className="rounded-xl border border-[#E6E0D6] bg-[#FAF8F5] px-3.5 py-2.5 text-xs font-bold"
                 >
-                  <option value="PERCENT">نسبة (%)</option>
-                  <option value="FIXED">مبلغ ثابت (ج.م)</option>
+                  <option value="PERCENT">
+                    {isEn ? "Percentage (%)" : "نسبة (%)"}
+                  </option>
+                  <option value="FIXED">
+                    {isEn ? "Fixed Amount (EGP)" : "مبلغ ثابت (ج.م)"}
+                  </option>
                 </select>
                 <div className="grid grid-cols-2 gap-2">
-                  <input suppressHydrationWarning
+                  <input
+                    suppressHydrationWarning
                     type="number"
                     min={1}
                     required
                     value={promoValue}
                     onChange={(e) => setPromoValue(e.target.value)}
-                    placeholder="القيمة"
+                    placeholder={isEn ? "Value" : "القيمة"}
                     className="rounded-xl border border-[#E6E0D6] bg-[#FAF8F5] px-2.5 py-2.5 text-xs"
                   />
-                  <input suppressHydrationWarning
+                  <input
+                    suppressHydrationWarning
                     type="number"
                     min={0}
                     value={promoMin}
                     onChange={(e) => setPromoMin(e.target.value)}
-                    placeholder="حد أدنى"
+                    placeholder={isEn ? "Min Order" : "حد أدنى"}
                     className="rounded-xl border border-[#E6E0D6] bg-[#FAF8F5] px-2.5 py-2.5 text-xs"
                   />
                 </div>
               </div>
-              <button suppressHydrationWarning
+              <button
+                suppressHydrationWarning
                 type="submit"
                 className="px-5 py-2.5 rounded-full bg-[#141414] text-white text-xs font-bold hover:bg-[#A45A45] cursor-pointer"
               >
-                إضافة كود خصم
+                {isEn ? "Add Promo Code" : "إضافة كود خصم"}
               </button>
             </form>
 
@@ -696,13 +827,18 @@ export default function AdminDashboardPage() {
                     <span className="text-stone-600">
                       {pc.discountType === "PERCENT"
                         ? `${pc.discountValue}%`
-                        : formatEGP(pc.discountValue)}
+                        : formatEGP(pc.discountValue, locale)}
                     </span>
                     <span className="px-2 py-0.5 rounded-full bg-white border border-stone-200 text-[10px] font-bold">
-                      {pc.vendor ? pc.vendor.storeName : "كل المنصة"}
+                      {pc.vendor
+                        ? localize(pc.vendor.storeName, pc.vendor.storeNameEn)
+                        : isEn
+                        ? "All Platform"
+                        : "كل المنصة"}
                     </span>
                   </div>
-                  <button suppressHydrationWarning
+                  <button
+                    suppressHydrationWarning
                     type="button"
                     onClick={() => handleTogglePromo(pc.id, pc.isActive)}
                     className={`px-3 py-1 rounded-full font-bold cursor-pointer ${
@@ -711,55 +847,75 @@ export default function AdminDashboardPage() {
                         : "bg-stone-200 text-stone-600"
                     }`}
                   >
-                    {pc.isActive ? "مفعل" : "معطل"}
+                    {pc.isActive
+                      ? isEn
+                        ? "Active"
+                        : "مفعل"
+                      : isEn
+                      ? "Disabled"
+                      : "معطل"}
                   </button>
                 </div>
               ))}
             </div>
           </div>
 
-          {/* Categories Management */}
           <div className="lg:col-span-6 bg-white rounded-3xl border border-[#E6E0D6] p-6 space-y-5">
-            <h2 className="text-lg font-extrabold">إدارة أقسام المتجر</h2>
+            <h2 className="text-lg font-extrabold">
+              {isEn ? "Categories Management" : "إدارة أقسام المتجر"}
+            </h2>
 
             <form onSubmit={handleCreateCategory} className="space-y-3">
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                <input suppressHydrationWarning
+                <input
+                  suppressHydrationWarning
                   type="text"
                   required
                   value={catName}
                   onChange={(e) => setCatName(e.target.value)}
-                  placeholder="اسم القسم (مثال: أحذية)"
+                  placeholder={
+                    isEn ? "Category name (e.g., Footwear)" : "اسم القسم (مثال: أحذية)"
+                  }
                   className="rounded-xl border border-[#E6E0D6] bg-[#FAF8F5] px-3 py-2.5 text-xs"
                 />
-                <input suppressHydrationWarning
+                <input
+                  suppressHydrationWarning
                   type="text"
                   required
+                  dir="ltr"
                   value={catSlug}
                   onChange={(e) => setCatSlug(e.target.value)}
-                  placeholder="slug (مثال: footwear)"
-                  className="rounded-xl border border-[#E6E0D6] bg-[#FAF8F5] px-3 py-2.5 text-xs font-mono"
+                  placeholder={
+                    isEn ? "slug (e.g., footwear)" : "الرابط (مثال: footwear)"
+                  }
+                  className="rounded-xl border border-[#E6E0D6] bg-[#FAF8F5] px-3 py-2.5 text-xs font-mono text-start"
                 />
-                <select suppressHydrationWarning
+                <select
+                  suppressHydrationWarning
                   value={catParentId}
                   onChange={(e) => setCatParentId(e.target.value)}
                   className="rounded-xl border border-[#E6E0D6] bg-[#FAF8F5] px-3 py-2.5 text-xs"
                 >
-                  <option value="">قسم رئيسي</option>
+                  <option value="">
+                    {isEn ? "Top-Level Category" : "قسم رئيسي"}
+                  </option>
                   {data.categories
                     .filter((c) => !c.parent)
                     .map((c) => (
                       <option key={c.id} value={c.id}>
-                        فرعي من: {c.name}
+                        {isEn
+                          ? `Subcategory of: ${localize(c.name, c.nameEn)}`
+                          : `فرعي من: ${localize(c.name, c.nameEn)}`}
                       </option>
                     ))}
                 </select>
               </div>
-              <button suppressHydrationWarning
+              <button
+                suppressHydrationWarning
                 type="submit"
                 className="px-5 py-2.5 rounded-full bg-[#141414] text-white text-xs font-bold hover:bg-[#A45A45] cursor-pointer"
               >
-                إضافة قسم
+                {isEn ? "Add Category" : "إضافة قسم"}
               </button>
             </form>
 
@@ -770,27 +926,36 @@ export default function AdminDashboardPage() {
                   className="flex items-center justify-between rounded-xl bg-[#FAF8F5] border border-[#E6E0D6] px-4 py-2.5 text-xs"
                 >
                   <div>
-                    <span className="font-extrabold">{cat.name}</span>
+                    <span className="font-extrabold">
+                      {localize(cat.name, cat.nameEn)}
+                    </span>
                     {cat.parent && (
                       <span className="text-stone-500">
                         {" "}
-                        (تحت {cat.parent.name})
+                        (
+                        {isEn
+                          ? `under ${localize(cat.parent.name, cat.parent.nameEn)}`
+                          : `تحت ${localize(cat.parent.name, cat.parent.nameEn)}`}
+                        )
                       </span>
                     )}
-                    <span className="text-stone-400 font-mono mr-2">
+                    <span className="text-stone-400 font-mono ms-2" dir="ltr">
                       /{cat.slug}
                     </span>
                   </div>
                   <div className="flex items-center gap-3">
                     <span className="text-stone-500 font-bold">
-                      {cat._count.products} منتج
+                      {isEn
+                        ? `${cat._count.products} products`
+                        : `${cat._count.products} منتج`}
                     </span>
                     {cat._count.products === 0 && (
-                      <button suppressHydrationWarning
+                      <button
+                        suppressHydrationWarning
                         type="button"
                         onClick={() => handleDeleteCategory(cat.id)}
                         className="text-stone-400 hover:text-red-600 cursor-pointer"
-                        title="حذف القسم"
+                        title={isEn ? "Delete category" : "حذف القسم"}
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>

@@ -81,6 +81,7 @@ export interface SessionUser {
   vendor: {
     id: string;
     storeName: string;
+    storeNameEn: string | null;
     slug: string;
     status: VendorStatus;
     isVerified: boolean;
@@ -110,6 +111,7 @@ export async function getCurrentUser(): Promise<SessionUser | null> {
           select: {
             id: true,
             storeName: true,
+            storeNameEn: true,
             slug: true,
             status: true,
             isVerified: true,

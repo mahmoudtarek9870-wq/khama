@@ -1,6 +1,7 @@
 import type { Prisma, ProductSize } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { roundMoney } from "@/lib/constants";
+import { expandBilingualSearchQuery } from "@/lib/i18n";
 
 export interface CatalogFilters {
   q?: string;
@@ -18,14 +19,17 @@ export interface CatalogFilters {
 export interface ProductCardDTO {
   id: string;
   title: string;
+  titleEn: string | null;
   slug: string;
   description: string;
+  descriptionEn: string | null;
   basePrice: number;
   createdAt: string;
-  category: { id: string; name: string; slug: string };
+  category: { id: string; name: string; nameEn: string | null; slug: string };
   vendor: {
     id: string;
     storeName: string;
+    storeNameEn: string | null;
     slug: string;
     isVerified: boolean;
     freeShippingThreshold: number | null;
@@ -62,13 +66,30 @@ export async function queryCatalogProducts(
   }
 
   if (filters.q && filters.q.trim().length > 0) {
-    const term = filters.q.trim();
-    where.OR = [
-      { title: { contains: term } },
-      { description: { contains: term } },
-      { vendor: { storeName: { contains: term } } },
-      { category: { name: { contains: term } } },
-    ];
+    const expanded = expandBilingualSearchQuery(filters.q);
+    const searchOr: Prisma.ProductWhereInput[] = [];
+    for (const term of expanded.terms) {
+      searchOr.push(
+        { title: { contains: term } },
+        { titleEn: { contains: term } },
+        { description: { contains: term } },
+        { descriptionEn: { contains: term } },
+        { vendor: { storeName: { contains: term } } },
+        { vendor: { storeNameEn: { contains: term } } },
+        { category: { name: { contains: term } } },
+        { category: { nameEn: { contains: term } } },
+        { category: { slug: { contains: term } } }
+      );
+    }
+    for (const styleTag of expanded.matchedStyleTags) {
+      searchOr.push(
+        { vendor: { primaryStyleTag: styleTag } },
+        { vendor: { styleTagsJson: { contains: `"${styleTag}"` } } }
+      );
+    }
+    if (searchOr.length > 0) {
+      where.AND = [{ OR: searchOr }];
+    }
   }
 
   if (filters.categories && filters.categories.length > 0) {
@@ -130,11 +151,12 @@ export async function queryCatalogProducts(
     where,
     orderBy,
     include: {
-      category: { select: { id: true, name: true, slug: true } },
+      category: { select: { id: true, name: true, nameEn: true, slug: true } },
       vendor: {
         select: {
           id: true,
           storeName: true,
+          storeNameEn: true,
           slug: true,
           isVerified: true,
           freeShippingThreshold: true,
@@ -181,8 +203,10 @@ export async function queryCatalogProducts(
     return {
       id: p.id,
       title: p.title,
+      titleEn: p.titleEn,
       slug: p.slug,
       description: p.description,
+      descriptionEn: p.descriptionEn,
       basePrice: p.basePrice,
       createdAt: p.createdAt.toISOString(),
       category: p.category,
@@ -205,4 +229,30 @@ export async function queryCatalogProducts(
     return mapped.slice(0, filters.limit);
   }
   return mapped;
+}
+
+export async function queryCatalogPage(
+  filters: CatalogFilters = {},
+  page = 1,
+  pageSize = 6
+): Promise<{
+  products: ProductCardDTO[];
+  totalCount: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+}> {
+  const all = await queryCatalogProducts({ ...filters, limit: undefined });
+  const totalCount = all.length;
+  const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
+  const safePage = Math.min(Math.max(1, page), totalPages);
+  const start = (safePage - 1) * pageSize;
+
+  return {
+    products: all.slice(start, start + pageSize),
+    totalCount,
+    page: safePage,
+    pageSize,
+    totalPages,
+  };
 }

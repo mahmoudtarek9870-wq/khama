@@ -1,61 +1,89 @@
 "use client";
 
-import React, { useState } from "react";
+import React from "react";
 import Link from "next/link";
 import { BadgeCheck, Heart, Star } from "lucide-react";
 import type { ProductCardDTO } from "@/lib/catalog";
 import { formatEGP } from "@/lib/constants";
 import { useAuthCart } from "@/components/AuthCartProvider";
+import { useLocale } from "@/components/I18nProvider";
+import { VisitorAffinityTracker } from "@/lib/ranking/VisitorAffinityTracker";
+import {
+  inferPriceTierFromPrice,
+  inferStyleTagsFromText,
+} from "@/lib/ranking/ranking_config";
 
 export function ProductCard({ product }: { product: ProductCardDTO }) {
   const { wishlistIds, toggleWishlist } = useAuthCart();
-  const [selectedColorHex, setSelectedColorHex] = useState(
-    product.colors[0]?.colorHex ?? ""
-  );
+  const { locale, localize } = useLocale();
+  const isEn = locale === "en";
 
-  const activeColor =
-    product.colors.find((c) => c.colorHex === selectedColorHex) ??
-    product.colors[0];
+  const trackProductClick = () => {
+    const tags = inferStyleTagsFromText(
+      `${product.title} ${product.description}`,
+      product.category.slug
+    );
+    VisitorAffinityTracker.recordProductClick(
+      tags,
+      inferPriceTierFromPrice(product.basePrice)
+    );
+  };
 
   const displayImage =
-    activeColor?.imageUrl ??
     product.images[0]?.imageUrl ??
+    product.colors[0]?.imageUrl ??
     "/api/garment-svg?type=tee&color=%2318181B";
 
   const isWishlisted = wishlistIds.includes(product.id);
+  const displayTitle = localize(product.title, product.titleEn);
+  const displayVendor = localize(product.vendor.storeName, product.vendor.storeNameEn);
+  const displayCategory = localize(product.category.name, product.category.nameEn);
 
   return (
-    <article className="group bg-white rounded-2xl border border-[#E6E0D6] overflow-hidden flex flex-col hover:border-[#141414]/40 hover:shadow-[0_14px_35px_-18px_rgba(20,20,20,0.22)] transition-all duration-300">
-      {/* Visual Container */}
-      <div className="relative aspect-[4/5] bg-[#F2EEE8] overflow-hidden">
-        <Link href={`/product/${product.slug}`} className="block w-full h-full">
+    <article className="group bg-white rounded-xl border border-[#E6E0D6] overflow-hidden flex flex-col hover:border-[#141414]/40 hover:shadow-md transition-all duration-200">
+      {/* Compact Visual Container */}
+      <div className="relative aspect-square bg-[#F2EEE8] overflow-hidden">
+        <Link
+          href={`/product/${product.slug}`}
+          onClick={trackProductClick}
+          className="block w-full h-full"
+        >
           <img
             src={displayImage}
-            alt={product.title}
-            className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-500"
+            alt={displayTitle}
+            className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
           />
         </Link>
 
         {/* Top badges */}
-        <div className="absolute top-3 right-3 left-3 flex items-center justify-between gap-2 pointer-events-none">
+        <div className="absolute top-2 inset-x-2 flex items-center justify-between gap-1.5 pointer-events-none">
           <Link
             href={`/brand/${product.vendor.slug}`}
-            className="pointer-events-auto inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/90 backdrop-blur text-[11px] font-bold text-[#141414] border border-stone-200/80 hover:bg-[#141414] hover:text-white transition"
+            className="pointer-events-auto inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/95 text-[10px] font-bold text-[#141414] border border-stone-200/80 hover:bg-[#141414] hover:text-white transition truncate max-w-[75%]"
           >
-            <span>{product.vendor.storeName}</span>
+            <span className="truncate">{displayVendor}</span>
             {product.vendor.isVerified && (
-              <BadgeCheck className="w-3.5 h-3.5 text-[#A45A45]" />
+              <BadgeCheck className="w-3 h-3 text-[#A45A45] shrink-0" />
             )}
           </Link>
 
-          <button suppressHydrationWarning
+          <button
+            suppressHydrationWarning
             type="button"
             onClick={() => toggleWishlist(product.id)}
-            aria-label={isWishlisted ? "إزالة من المفضلة" : "إضافة للمفضلة"}
-            className="pointer-events-auto w-8 h-8 rounded-full bg-white/90 backdrop-blur border border-stone-200/80 flex items-center justify-center hover:scale-105 transition cursor-pointer"
+            aria-label={
+              isWishlisted
+                ? isEn
+                  ? "Remove from wishlist"
+                  : "إزالة من المفضلة"
+                : isEn
+                ? "Add to wishlist"
+                : "إضافة للمفضلة"
+            }
+            className="pointer-events-auto w-7 h-7 rounded-full bg-white/95 border border-stone-200/80 flex items-center justify-center hover:scale-105 transition cursor-pointer shrink-0"
           >
             <Heart
-              className={`w-4 h-4 transition ${
+              className={`w-3.5 h-3.5 transition ${
                 isWishlisted
                   ? "fill-[#A45A45] text-[#A45A45]"
                   : "text-[#141414]"
@@ -65,19 +93,19 @@ export function ProductCard({ product }: { product: ProductCardDTO }) {
         </div>
 
         {product.totalStock === 0 && (
-          <div className="absolute bottom-3 right-3 px-2.5 py-1 rounded-full bg-black/80 text-white text-[11px] font-bold">
-            نفدت الكمية
+          <div className="absolute bottom-2 start-2 px-2 py-0.5 rounded-full bg-black/80 text-white text-[10px] font-bold">
+            {isEn ? "Out of Stock" : "نفدت الكمية"}
           </div>
         )}
       </div>
 
-      {/* Info Body */}
-      <div className="p-4 flex-1 flex flex-col justify-between gap-3">
-        <div className="space-y-1.5">
-          <div className="flex items-center justify-between gap-2 text-[11px] text-stone-500">
-            <span>{product.category.name}</span>
+      {/* Compact Info Body */}
+      <div className="p-2.5 sm:p-3 flex-1 flex flex-col justify-between gap-2">
+        <div className="space-y-1">
+          <div className="flex items-center justify-between gap-1 text-[10px] text-stone-500">
+            <span className="truncate">{displayCategory}</span>
             {product.reviewCount > 0 && (
-              <span className="inline-flex items-center gap-1 font-semibold text-[#141414]">
+              <span className="inline-flex items-center gap-0.5 font-semibold text-[#141414] shrink-0">
                 <Star className="w-3 h-3 fill-amber-400 text-amber-400" />
                 {product.averageRating.toFixed(1)}
               </span>
@@ -86,34 +114,25 @@ export function ProductCard({ product }: { product: ProductCardDTO }) {
 
           <Link
             href={`/product/${product.slug}`}
-            className="block font-bold text-sm sm:text-[15px] leading-snug text-[#141414] hover:text-[#A45A45] transition line-clamp-2"
+            onClick={trackProductClick}
+            className="block font-bold text-xs sm:text-sm leading-snug text-[#141414] hover:text-[#A45A45] transition line-clamp-2"
           >
-            {product.title}
+            {displayTitle}
           </Link>
         </div>
 
-        {/* Color Swatches + Price */}
-        <div className="flex items-center justify-between gap-2 pt-2 border-t border-stone-100">
-          <div className="flex items-center gap-1.5">
-            {product.colors.map((c) => (
-              <button suppressHydrationWarning
-                key={c.colorHex}
-                type="button"
-                title={c.colorName}
-                onClick={() => setSelectedColorHex(c.colorHex)}
-                className={`w-4 h-4 rounded-full border transition cursor-pointer ${
-                  selectedColorHex === c.colorHex
-                    ? "ring-2 ring-[#141414] ring-offset-1 border-white"
-                    : "border-stone-300"
-                }`}
-                style={{ backgroundColor: c.colorHex }}
-                aria-label={`لون ${c.colorName}`}
-              />
-            ))}
-          </div>
-
-          <span className="font-extrabold text-sm sm:text-base text-[#141414]">
-            {formatEGP(product.basePrice)}
+        <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-stone-100">
+          <span className="text-[10px] font-semibold text-stone-500 truncate">
+            {product.availableSizes.length > 0
+              ? `${isEn ? "Sizes:" : "المقاسات:"} ${product.availableSizes.join(
+                  " · "
+                )}`
+              : isEn
+              ? "Unavailable"
+              : "غير متوفر"}
+          </span>
+          <span className="font-extrabold text-xs sm:text-sm text-[#141414] shrink-0">
+            {formatEGP(product.basePrice, locale)}
           </span>
         </div>
       </div>

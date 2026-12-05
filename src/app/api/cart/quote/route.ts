@@ -18,6 +18,7 @@ export async function POST(request: NextRequest) {
       items: parsed.data.items,
       governorate: parsed.data.governorate,
       promoCode: parsed.data.promoCode,
+      locale: parsed.data.locale,
       strict: false,
     });
 

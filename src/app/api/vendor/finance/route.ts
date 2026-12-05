@@ -69,6 +69,7 @@ export async function GET() {
         vendor: {
           id: vendor.id,
           storeName: vendor.storeName,
+          storeNameEn: vendor.storeNameEn ?? null,
           commissionRate: vendor.commissionRate,
         },
         summary: {
