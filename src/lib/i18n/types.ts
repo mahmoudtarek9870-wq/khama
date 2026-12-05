@@ -33,6 +33,10 @@ export interface TranslationDictionary {
   wishlistAria: string;
   cartAria: string;
   signIn: string;
+  accountSettings: string;
+  myOrdersNav: string;
+  signOut: string;
+  accountMenuAria: string;
   langSwitchToEn: string;
   langSwitchToAr: string;
   langSwitchAria: string;

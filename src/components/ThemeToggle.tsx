@@ -102,7 +102,7 @@ export function ThemeToggle() {
       title={tooltip}
       aria-label={tooltip}
       aria-pressed={isDark}
-      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full border border-[#E6E0D6] bg-white hover:border-[#141414] text-xs font-bold text-[#141414] transition cursor-pointer"
+      className="inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-full border border-[#E6E0D6] bg-white hover:border-[#141414] text-xs font-bold text-[#141414] transition cursor-pointer shrink-0"
     >
       {isDark ? (
         <Moon className="w-3.5 h-3.5 text-[#D99B52]" />

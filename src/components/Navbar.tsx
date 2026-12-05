@@ -8,10 +8,12 @@ import {
   Globe,
   Heart,
   Layers,
+  LogOut,
   Menu,
   MessageCircle,
   Package,
   Search,
+  Settings,
   ShieldCheck,
   ShoppingBag,
   Sparkles,
@@ -48,17 +50,27 @@ interface NavStore {
 }
 
 export function Navbar() {
-  const { user, demoSwitchEnabled, cartCount, wishlistIds, switchDemoRole } = useAuthCart();
+  const {
+    user,
+    authLoading,
+    demoSwitchEnabled,
+    cartCount,
+    wishlistIds,
+    switchDemoRole,
+    logout,
+  } = useAuthCart();
   const { locale, setLocale, t, localize } = useLocale();
   const router = useRouter();
   const pathname = usePathname();
 
   const headerRef = useRef<HTMLElement | null>(null);
+  const userMenuRef = useRef<HTMLDivElement | null>(null);
   const [searchTerm, setSearchTerm] = useState("");
   const [menuOpen, setMenuOpen] = useState(false);
   const [categoriesOpen, setCategoriesOpen] = useState(false);
   const [storesOpen, setStoresOpen] = useState(false);
   const [vendorDropdownOpen, setVendorDropdownOpen] = useState(false);
+  const [userMenuOpen, setUserMenuOpen] = useState(false);
 
   const [categories, setCategories] = useState<NavCategory[]>([]);
   const [stores, setStores] = useState<NavStore[]>([]);
@@ -136,7 +148,12 @@ export function Navbar() {
     setStoresOpen(false);
   };
 
+  const closeUserMenu = () => {
+    setUserMenuOpen(false);
+  };
+
   const toggleMenu = () => {
+    setUserMenuOpen(false);
     if (menuOpen) {
       closeMenu();
     } else {
@@ -146,17 +163,35 @@ export function Navbar() {
     }
   };
 
+  const handleLogout = async () => {
+    setUserMenuOpen(false);
+    closeMenu();
+    await logout();
+    if (
+      pathname.startsWith("/vendor") ||
+      pathname.startsWith("/admin") ||
+      pathname.startsWith("/orders") ||
+      pathname.startsWith("/account")
+    ) {
+      router.push("/");
+    } else {
+      router.refresh();
+    }
+  };
+
   useEffect(() => {
-    if (!menuOpen && !vendorDropdownOpen) return;
+    if (!menuOpen && !vendorDropdownOpen && !userMenuOpen) return;
 
     const handlePointerDown = (e: PointerEvent) => {
-      if (
-        headerRef.current &&
-        e.target instanceof Node &&
-        !headerRef.current.contains(e.target)
-      ) {
+      const target = e.target;
+      if (!(target instanceof Node)) return;
+
+      if (headerRef.current && !headerRef.current.contains(target)) {
         closeMenu();
         setVendorDropdownOpen(false);
+      }
+      if (userMenuRef.current && !userMenuRef.current.contains(target)) {
+        setUserMenuOpen(false);
       }
     };
 
@@ -164,6 +199,7 @@ export function Navbar() {
       if (e.key === "Escape") {
         closeMenu();
         setVendorDropdownOpen(false);
+        setUserMenuOpen(false);
       }
     };
 
@@ -173,11 +209,26 @@ export function Navbar() {
       document.removeEventListener("pointerdown", handlePointerDown);
       document.removeEventListener("keydown", handleKeyDown);
     };
-  }, [menuOpen, vendorDropdownOpen]);
+  }, [menuOpen, vendorDropdownOpen, userMenuOpen]);
 
   const activeVendorDisplay = user?.vendor
     ? localize(user.vendor.storeName, user.vendor.storeNameEn)
     : user?.name ?? "";
+
+  const userFirstName = user?.name.trim().split(/\s+/)[0] || user?.name || "";
+  const userAvatarInitial = Array.from(userFirstName)[0]?.toUpperCase() || "M";
+  const userRoleBadgeLabel = user
+    ? user.role === "ADMIN"
+      ? t("roleAdmin")
+      : user.role === "VENDOR"
+      ? t("roleActiveVendor")
+      : t("roleActiveCustomer")
+    : "";
+  const userSubLabel = user
+    ? user.email && !user.email.endsWith("@phone.mersal.eg")
+      ? user.email
+      : user.phone
+    : "";
 
   return (
     <header ref={headerRef} className="sticky top-0 z-40">
@@ -286,15 +337,15 @@ export function Navbar() {
 
       {/* Main Navigation Bar */}
       <div className="bg-[#FAF8F5]/95 backdrop-blur-md border-b border-[#E6E0D6]">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+        <div className="max-w-7xl mx-auto px-2.5 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-4">
           {/* 3-line Menu Toggle + Brand Logo + Portal Pill */}
-          <div className="flex items-center gap-3 sm:gap-5">
+          <div className="flex items-center gap-1.5 sm:gap-5 min-w-0">
             <button
               suppressHydrationWarning
               type="button"
               onClick={toggleMenu}
               aria-expanded={menuOpen}
-              className="p-2 rounded-lg hover:bg-stone-200/70 transition cursor-pointer"
+              className="p-1.5 sm:p-2 rounded-lg hover:bg-stone-200/70 transition cursor-pointer shrink-0"
               aria-label={menuOpen ? t("closeMenuAria") : t("openMenuAria")}
             >
               {menuOpen ? (
@@ -306,13 +357,16 @@ export function Navbar() {
 
             <Link
               href="/"
-              onClick={closeMenu}
-              className="flex items-baseline gap-2 group"
+              onClick={() => {
+                closeMenu();
+                closeUserMenu();
+              }}
+              className="flex items-baseline gap-2 group shrink-0"
             >
-              <span className="text-2xl font-extrabold tracking-tight text-[#141414]">
+              <span className="text-lg sm:text-2xl font-extrabold tracking-tight text-[#141414]">
                 {t("brandName")}
               </span>
-              <span className="text-xs font-bold tracking-[0.18em] text-[#71717A] group-hover:text-[#A45A45] transition">
+              <span className="hidden sm:inline text-xs font-bold tracking-[0.18em] text-[#71717A] group-hover:text-[#A45A45] transition">
                 {t("brandSub")}
               </span>
             </Link>
@@ -345,8 +399,8 @@ export function Navbar() {
             </nav>
           </div>
 
-          {/* Search, Language Toggle, Theme Toggle & Action Icons */}
-          <div className="flex items-center gap-1.5 sm:gap-2.5">
+          {/* Search, Language Toggle, Theme Toggle, Action Icons & User Chip */}
+          <div className="flex items-center gap-1 sm:gap-2.5 shrink-0">
             <form
               onSubmit={handleSearch}
               className="hidden md:flex items-center bg-white border border-[#E6E0D6] rounded-full px-3 py-1.5 w-52 lg:w-56 focus-within:border-[#141414] transition"
@@ -373,14 +427,14 @@ export function Navbar() {
             <div
               role="group"
               aria-label={t("langSwitchAria")}
-              className="inline-flex items-center rounded-full border border-[#E6E0D6] bg-white p-0.5 text-[11px] font-extrabold"
+              className="inline-flex items-center rounded-full border border-[#E6E0D6] bg-white p-0.5 text-[10px] sm:text-[11px] font-extrabold shrink-0"
             >
               <button
                 suppressHydrationWarning
                 type="button"
                 onClick={() => setLocale("ar")}
                 aria-pressed={locale === "ar"}
-                className={`px-2 py-1 rounded-full transition cursor-pointer ${
+                className={`px-1.5 sm:px-2 py-1 rounded-full transition cursor-pointer ${
                   locale === "ar"
                     ? "bg-[#141414] text-white"
                     : "text-stone-600 hover:text-[#141414]"
@@ -393,7 +447,7 @@ export function Navbar() {
                 type="button"
                 onClick={() => setLocale("en")}
                 aria-pressed={locale === "en"}
-                className={`px-2 py-1 rounded-full transition cursor-pointer inline-flex items-center gap-1 ${
+                className={`px-1.5 sm:px-2 py-1 rounded-full transition cursor-pointer inline-flex items-center gap-1 ${
                   locale === "en"
                     ? "bg-[#141414] text-white"
                     : "text-stone-600 hover:text-[#141414]"
@@ -408,12 +462,12 @@ export function Navbar() {
 
             <Link
               href="/wishlist"
-              className="relative p-2 rounded-full hover:bg-stone-200/70 transition"
+              className="relative p-1.5 sm:p-2 rounded-full hover:bg-stone-200/70 transition shrink-0"
               aria-label={t("wishlistAria")}
             >
-              <Heart className="w-5 h-5 text-[#141414]" />
+              <Heart className="w-[18px] h-[18px] sm:w-5 sm:h-5 text-[#141414]" />
               {wishlistIds.length > 0 && (
-                <span className="absolute -top-0.5 -end-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#A45A45] text-white text-[10px] font-bold flex items-center justify-center">
+                <span className="absolute -top-0.5 -end-0.5 min-w-[16px] sm:min-w-[18px] h-4 sm:h-[18px] px-1 rounded-full bg-[#A45A45] text-white text-[9px] sm:text-[10px] font-bold flex items-center justify-center">
                   {wishlistIds.length}
                 </span>
               )}
@@ -421,24 +475,148 @@ export function Navbar() {
 
             <Link
               href="/cart"
-              className="relative p-2 rounded-full hover:bg-stone-200/70 transition"
+              className="relative p-1.5 sm:p-2 rounded-full hover:bg-stone-200/70 transition shrink-0"
               aria-label={t("cartAria")}
             >
-              <ShoppingBag className="w-5 h-5 text-[#141414]" />
+              <ShoppingBag className="w-[18px] h-[18px] sm:w-5 sm:h-5 text-[#141414]" />
               {cartCount > 0 && (
-                <span className="absolute -top-0.5 -end-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#141414] text-white text-[10px] font-bold flex items-center justify-center">
+                <span className="absolute -top-0.5 -end-0.5 min-w-[16px] sm:min-w-[18px] h-4 sm:h-[18px] px-1 rounded-full bg-[#141414] text-white text-[9px] sm:text-[10px] font-bold flex items-center justify-center">
                   {cartCount}
                 </span>
               )}
             </Link>
 
-            <Link
-              href="/auth"
-              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-[#E6E0D6] bg-white hover:border-[#141414] text-xs font-semibold transition"
-            >
-              <User className="w-3.5 h-3.5" />
-              <span>{user ? user.name.split(" ")[0] : t("signIn")}</span>
-            </Link>
+            {/* Always-Visible Account Chip / Sign In (Mobile & Desktop) */}
+            {authLoading && !user ? (
+              <div
+                aria-hidden="true"
+                className="h-7 sm:h-8 w-16 sm:w-24 rounded-full border border-[#E6E0D6] bg-white/70 animate-pulse shrink-0"
+              />
+            ) : user ? (
+              <div ref={userMenuRef} className="relative shrink-0">
+                <button
+                  suppressHydrationWarning
+                  type="button"
+                  onClick={() => {
+                    closeMenu();
+                    setUserMenuOpen((prev) => !prev);
+                  }}
+                  aria-expanded={userMenuOpen}
+                  aria-haspopup="menu"
+                  aria-label={t("accountMenuAria")}
+                  className="inline-flex items-center gap-1 sm:gap-1.5 ps-1 pe-1.5 sm:ps-1.5 sm:pe-2.5 py-1 rounded-full border border-[#E6E0D6] bg-white hover:border-[#141414] text-xs font-bold text-[#141414] transition cursor-pointer"
+                >
+                  <span className="w-5 h-5 sm:w-6 sm:h-6 rounded-full bg-[#141414] text-white text-[10px] sm:text-[11px] font-extrabold flex items-center justify-center shrink-0">
+                    {userAvatarInitial}
+                  </span>
+                  <span className="max-w-[64px] sm:max-w-[120px] truncate">
+                    {userFirstName}
+                  </span>
+                  <ChevronDown
+                    className={`w-3.5 h-3.5 text-stone-500 transition-transform shrink-0 ${
+                      userMenuOpen ? "rotate-180" : ""
+                    }`}
+                  />
+                </button>
+
+                {userMenuOpen && (
+                  <div
+                    role="menu"
+                    aria-label={t("accountMenuAria")}
+                    className="absolute end-0 mt-2 w-64 max-w-[calc(100vw-1.25rem)] rounded-2xl bg-white border border-[#E6E0D6] shadow-xl overflow-hidden z-50"
+                  >
+                    {/* User Identity Header */}
+                    <div className="px-4 py-3 bg-[#FAF8F5] border-b border-[#E6E0D6] space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-sm font-extrabold text-[#141414] truncate">
+                          {user.name}
+                        </p>
+                        <span className="px-2 py-0.5 rounded-full bg-white border border-[#E6E0D6] text-[10px] font-extrabold text-stone-700 shrink-0">
+                          {userRoleBadgeLabel}
+                        </span>
+                      </div>
+                      {userSubLabel && (
+                        <p
+                          dir="ltr"
+                          className="text-[11px] text-stone-500 truncate text-start"
+                        >
+                          {userSubLabel}
+                        </p>
+                      )}
+                    </div>
+
+                    {/* Quick Account Links */}
+                    <div className="p-1.5 space-y-0.5">
+                      <Link
+                        role="menuitem"
+                        href="/auth"
+                        onClick={closeUserMenu}
+                        className="w-full px-3 py-2 rounded-xl text-xs font-bold text-[#141414] hover:bg-stone-100 flex items-center gap-2.5 transition"
+                      >
+                        <Settings className="w-4 h-4 text-[#A45A45] shrink-0" />
+                        <span>{t("accountSettings")}</span>
+                      </Link>
+
+                      <Link
+                        role="menuitem"
+                        href="/orders"
+                        onClick={closeUserMenu}
+                        className="w-full px-3 py-2 rounded-xl text-xs font-bold text-[#141414] hover:bg-stone-100 flex items-center gap-2.5 transition"
+                      >
+                        <Package className="w-4 h-4 text-[#A45A45] shrink-0" />
+                        <span>{t("myOrdersNav")}</span>
+                      </Link>
+
+                      {user.role === "VENDOR" && (
+                        <Link
+                          role="menuitem"
+                          href="/vendor"
+                          onClick={closeUserMenu}
+                          className="w-full px-3 py-2 rounded-xl text-xs font-bold text-[#A45A45] hover:bg-stone-100 flex items-center gap-2.5 transition"
+                        >
+                          <Store className="w-4 h-4 shrink-0" />
+                          <span>{t("vendorDashboard")}</span>
+                        </Link>
+                      )}
+
+                      {user.role === "ADMIN" && (
+                        <Link
+                          role="menuitem"
+                          href="/admin"
+                          onClick={closeUserMenu}
+                          className="w-full px-3 py-2 rounded-xl text-xs font-bold text-emerald-700 hover:bg-stone-100 flex items-center gap-2.5 transition"
+                        >
+                          <ShieldCheck className="w-4 h-4 shrink-0" />
+                          <span>{t("adminDashboard")}</span>
+                        </Link>
+                      )}
+                    </div>
+
+                    {/* Sign Out Action */}
+                    <div className="p-1.5 border-t border-[#E6E0D6]">
+                      <button
+                        suppressHydrationWarning
+                        role="menuitem"
+                        type="button"
+                        onClick={() => void handleLogout()}
+                        className="w-full px-3 py-2 rounded-xl text-xs font-bold text-rose-700 hover:bg-stone-100 flex items-center gap-2.5 transition cursor-pointer"
+                      >
+                        <LogOut className="w-4 h-4 shrink-0" />
+                        <span>{t("signOut")}</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <Link
+                href="/auth"
+                className="inline-flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-full border border-[#E6E0D6] bg-white hover:border-[#141414] text-xs font-bold text-[#141414] transition whitespace-nowrap shrink-0"
+              >
+                <User className="w-3.5 h-3.5 shrink-0" />
+                <span>{t("signIn")}</span>
+              </Link>
+            )}
           </div>
         </div>
 

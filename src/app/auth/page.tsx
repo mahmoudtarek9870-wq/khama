@@ -83,6 +83,10 @@ function AuthPageInner() {
 
   const [showSwitchAccount, setShowSwitchAccount] = useState(false);
 
+  const [editingName, setEditingName] = useState(false);
+  const [nameDraft, setNameDraft] = useState("");
+  const [nameSaving, setNameSaving] = useState(false);
+
   const [showPasswordForm, setShowPasswordForm] = useState(false);
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -624,17 +628,107 @@ function AuthPageInner() {
             {user && (
               <div className="space-y-5">
                 <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-center gap-3">
+                  <div className="flex items-center gap-3 min-w-0 flex-1">
                     <div className="w-11 h-11 rounded-2xl bg-[#FAF8F5] border border-[#E6E0D6] flex items-center justify-center shrink-0">
                       <UserIcon className="w-5 h-5 text-[#A45A45]" />
                     </div>
-                    <div className="space-y-0.5">
+                    <div className="space-y-0.5 min-w-0 flex-1">
                       <p className="text-[11px] font-bold text-stone-500">
                         {isEn ? "My Account" : "حسابي"}
                       </p>
-                      <h1 className="text-base sm:text-lg font-extrabold text-[#141414] leading-tight">
-                        {user.name}
-                      </h1>
+                      {editingName ? (
+                        <form
+                          onSubmit={async (e) => {
+                            e.preventDefault();
+                            const trimmed = nameDraft.trim();
+                            if (trimmed.length < 2) {
+                              showToast(
+                                isEn
+                                  ? "Name must be at least 2 characters"
+                                  : "الاسم يجب أن لا يقل عن حرفين",
+                                "error"
+                              );
+                              return;
+                            }
+                            setNameSaving(true);
+                            try {
+                              const res = await fetch("/api/auth/profile", {
+                                method: "PATCH",
+                                headers: { "Content-Type": "application/json" },
+                                body: JSON.stringify({ name: trimmed }),
+                              });
+                              const data = await res.json();
+                              if (!res.ok) {
+                                showToast(
+                                  data.error ||
+                                    (isEn
+                                      ? "Failed to update name"
+                                      : "تعذر تحديث الاسم"),
+                                  "error"
+                                );
+                                return;
+                              }
+                              await refreshUser();
+                              setEditingName(false);
+                              showToast(
+                                isEn ? "Name updated" : "تم تحديث الاسم",
+                                "success"
+                              );
+                            } finally {
+                              setNameSaving(false);
+                            }
+                          }}
+                          className="flex flex-wrap items-center gap-1.5 pt-0.5"
+                        >
+                          <input
+                            suppressHydrationWarning
+                            type="text"
+                            value={nameDraft}
+                            onChange={(e) => setNameDraft(e.target.value)}
+                            maxLength={80}
+                            className="rounded-lg border border-[#E6E0D6] bg-[#FAF8F5] px-2.5 py-1 text-xs font-bold text-[#141414] focus:outline-none focus:border-[#141414] w-40 sm:w-48"
+                          />
+                          <button
+                            suppressHydrationWarning
+                            type="submit"
+                            disabled={nameSaving}
+                            className="px-2.5 py-1 rounded-lg bg-[#141414] text-white text-[11px] font-bold cursor-pointer disabled:opacity-50"
+                          >
+                            {nameSaving
+                              ? isEn
+                                ? "Saving..."
+                                : "حفظ..."
+                              : isEn
+                              ? "Save"
+                              : "حفظ"}
+                          </button>
+                          <button
+                            suppressHydrationWarning
+                            type="button"
+                            onClick={() => setEditingName(false)}
+                            className="px-2 py-1 rounded-lg border border-[#E6E0D6] text-[11px] font-bold text-stone-600 cursor-pointer"
+                          >
+                            {isEn ? "Cancel" : "إلغاء"}
+                          </button>
+                        </form>
+                      ) : (
+                        <div className="flex items-center gap-2">
+                          <h1 className="text-base sm:text-lg font-extrabold text-[#141414] leading-tight truncate">
+                            {user.name}
+                          </h1>
+                          <button
+                            suppressHydrationWarning
+                            type="button"
+                            onClick={() => {
+                              setNameDraft(user.name);
+                              setEditingName(true);
+                            }}
+                            className="text-[11px] font-bold text-[#A45A45] hover:underline shrink-0 cursor-pointer"
+                          >
+                            {isEn ? "Edit" : "تعديل"}
+                          </button>
+                        </div>
+                      )}
                     </div>
                   </div>
                   <span className="px-3 py-1 rounded-full bg-[#FAF8F5] border border-[#E6E0D6] text-[11px] font-extrabold text-stone-700 shrink-0">
