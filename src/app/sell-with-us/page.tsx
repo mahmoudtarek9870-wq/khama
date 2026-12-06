@@ -3,14 +3,17 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { CheckCircle2, Sparkles, Store } from "lucide-react";
+import { CheckCircle2, ShieldCheck, Sparkles, Store } from "lucide-react";
 import { useAuthCart } from "@/components/AuthCartProvider";
 import { useLocale } from "@/components/I18nProvider";
+import { GOVERNORATES, type GovernorateKey } from "@/lib/constants";
 
 const DEFAULT_POLICY_AR =
   "استبدال أو استرجاع مجاني خلال 14 يوم من الاستلام مع وجود التاج الأصلي.";
 const DEFAULT_POLICY_EN =
   "Free exchange or return within 14 days of delivery with original tags attached.";
+
+type TargetAudience = "MEN" | "WOMEN" | "UNISEX";
 
 export default function SellWithUsPage() {
   const router = useRouter();
@@ -22,9 +25,14 @@ export default function SellWithUsPage() {
   const [ownerName, setOwnerName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
+  const [pickupGovernorate, setPickupGovernorate] =
+    useState<GovernorateKey | "">("Cairo");
+  const [targetAudience, setTargetAudience] =
+    useState<TargetAudience>("UNISEX");
   const [socialHandle, setSocialHandle] = useState("");
   const [bio, setBio] = useState("");
   const [returnPolicy, setReturnPolicy] = useState("");
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [policyTouched, setPolicyTouched] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submittedVendor, setSubmittedVendor] = useState<{
@@ -40,6 +48,23 @@ export default function SellWithUsPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!pickupGovernorate) {
+      showToast(
+        isEn ? "Please select pickup governorate" : "يرجى اختيار المحافظة",
+        "error"
+      );
+      return;
+    }
+    if (!acceptedTerms) {
+      showToast(
+        isEn
+          ? "Please accept MERSAL Merchant Terms & 10% commission"
+          : "يجب الموافقة على شروط تجار مرسال ونسبة العمولة (10%)",
+        "error"
+      );
+      return;
+    }
+
     setSubmitting(true);
     try {
       const res = await fetch("/api/vendors/apply", {
@@ -47,12 +72,15 @@ export default function SellWithUsPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           storeName,
-          ownerName: ownerName || undefined,
-          email: email || undefined,
+          ownerName,
+          email,
           phone,
+          pickupGovernorate,
+          targetAudience,
           socialHandle,
           bio,
           returnPolicy: displayedReturnPolicy,
+          acceptedTerms,
         }),
       });
       const data = await res.json();
@@ -206,13 +234,12 @@ export default function SellWithUsPage() {
 
             <div className="space-y-1.5">
               <label className="text-xs font-bold text-stone-600 block">
-                {isEn
-                  ? "Email Address (Optional)"
-                  : "البريد الإلكتروني (اختياري)"}
+                {isEn ? "Email Address *" : "البريد الإلكتروني *"}
               </label>
               <input
                 suppressHydrationWarning
                 type="email"
+                required
                 dir="ltr"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
@@ -220,22 +247,101 @@ export default function SellWithUsPage() {
                 className="w-full rounded-xl border border-[#E6E0D6] bg-[#FAF8F5] px-4 py-3 text-sm text-start focus:outline-none focus:border-[#141414]"
               />
             </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-bold text-stone-600 block">
+                {isEn
+                  ? "Founder / Responsible Person Name *"
+                  : "اسم المؤسس / المسؤول *"}
+              </label>
+              <input
+                suppressHydrationWarning
+                type="text"
+                required
+                minLength={3}
+                value={ownerName}
+                onChange={(e) => setOwnerName(e.target.value)}
+                placeholder={isEn ? "e.g., Ali Mahmoud" : "مثال: علي محمود"}
+                className="w-full rounded-xl border border-[#E6E0D6] bg-[#FAF8F5] px-4 py-3 text-sm focus:outline-none focus:border-[#141414]"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-bold text-stone-600 block">
+                {isEn ? "Governorate / Pickup Area *" : "المحافظة / المنطقة *"}
+              </label>
+              <select
+                suppressHydrationWarning
+                required
+                value={pickupGovernorate}
+                onChange={(e) =>
+                  setPickupGovernorate(e.target.value as GovernorateKey | "")
+                }
+                className="w-full rounded-xl border border-[#E6E0D6] bg-[#FAF8F5] px-4 py-3 text-sm focus:outline-none focus:border-[#141414]"
+              >
+                <option value="" disabled>
+                  {isEn ? "Select governorate" : "اختر المحافظة"}
+                </option>
+                {GOVERNORATES.map((g) => (
+                  <option key={g.key} value={g.key}>
+                    {isEn ? g.labelEn : g.label}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
 
-          <div className="space-y-1.5">
+          <div className="space-y-2">
             <label className="text-xs font-bold text-stone-600 block">
               {isEn
-                ? "Founder / Contact Name (Optional)"
-                : "اسم المؤسس / المسؤول (اختياري)"}
+                ? "Target Products Audience *"
+                : "نوع المنتجات المستهدفة *"}
             </label>
-            <input
-              suppressHydrationWarning
-              type="text"
-              value={ownerName}
-              onChange={(e) => setOwnerName(e.target.value)}
-              placeholder={isEn ? "e.g., Ali Mahmoud" : "مثال: علي محمود"}
-              className="w-full rounded-xl border border-[#E6E0D6] bg-[#FAF8F5] px-4 py-3 text-sm focus:outline-none focus:border-[#141414]"
-            />
+            <div
+              role="radiogroup"
+              aria-label={
+                isEn
+                  ? "Target Products Audience"
+                  : "نوع المنتجات المستهدفة"
+              }
+              className="inline-flex flex-wrap gap-2"
+            >
+              {(
+                [
+                  {
+                    value: "MEN",
+                    label: isEn ? "Men" : "رجالي",
+                  },
+                  {
+                    value: "WOMEN",
+                    label: isEn ? "Women" : "حريمي",
+                  },
+                  {
+                    value: "UNISEX",
+                    label: isEn ? "Unisex" : "للجنسين",
+                  },
+                ] as const
+              ).map((opt) => {
+                const active = targetAudience === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    suppressHydrationWarning
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    onClick={() => setTargetAudience(opt.value)}
+                    className={`px-4 py-2 rounded-full text-xs font-extrabold border transition cursor-pointer ${
+                      active
+                        ? "bg-[#141414] text-white border-[#141414]"
+                        : "bg-[#FAF8F5] text-stone-700 border-[#E6E0D6] hover:border-[#141414]"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           <div className="space-y-1.5">
@@ -280,20 +386,46 @@ export default function SellWithUsPage() {
             />
           </div>
 
-          <button
-            suppressHydrationWarning
-            type="submit"
-            disabled={submitting}
-            className="w-full sm:w-auto px-8 py-4 rounded-full bg-[#141414] text-white font-extrabold text-sm hover:bg-[#A45A45] disabled:opacity-50 transition cursor-pointer"
-          >
-            {submitting
-              ? isEn
-                ? "Submitting Application..."
-                : "جاري إرسال الطلب..."
-              : isEn
-                ? "Submit Store Application"
-                : "إرسال طلب فتح المتجر"}
-          </button>
+          <label className="flex items-start gap-3 rounded-2xl border border-[#E6E0D6] bg-[#FAF8F5] p-4 cursor-pointer">
+            <input
+              suppressHydrationWarning
+              type="checkbox"
+              required
+              checked={acceptedTerms}
+              onChange={(e) => setAcceptedTerms(e.target.checked)}
+              className="mt-0.5 w-4 h-4 accent-[#141414] cursor-pointer shrink-0"
+            />
+            <span className="text-xs font-bold text-[#141414] leading-relaxed">
+              {isEn
+                ? "I agree to MERSAL Merchant Terms and the platform commission rate (10% of product sales)"
+                : "أوافق على شروط تجار مرسال ونسبة عمولة المنصة (10% من قيمة المبيعات)"}
+            </span>
+          </label>
+
+          <div className="space-y-2.5">
+            <button
+              suppressHydrationWarning
+              type="submit"
+              disabled={submitting}
+              className="w-full sm:w-auto px-8 py-4 rounded-full bg-[#141414] text-white font-extrabold text-sm hover:bg-[#A45A45] disabled:opacity-50 transition cursor-pointer"
+            >
+              {submitting
+                ? isEn
+                  ? "Submitting Application..."
+                  : "جاري إرسال الطلب..."
+                : isEn
+                  ? "Submit Store Application"
+                  : "إرسال طلب فتح المتجر"}
+            </button>
+            <p className="text-xs text-stone-500 flex items-center gap-1.5">
+              <ShieldCheck className="w-4 h-4 text-[#A45A45] shrink-0" />
+              <span>
+                {isEn
+                  ? "Once approved, you will securely complete pickup, payout, and ID verification inside your Vendor Dashboard."
+                  : "بعد الموافقة على متجرك، هتكمّل بيانات الاستلام والتحصيل وتوثيق الهوية بأمان من جوه لوحة التاجر."}
+              </span>
+            </p>
+          </div>
         </form>
       )}
     </div>

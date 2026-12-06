@@ -40,6 +40,17 @@ const optionalSafeAssetUrl = z
     "رابط الصورة أو الإيصال غير صالح"
   );
 
+const optionalEnText = (maxLen = 2000) =>
+  z
+    .string()
+    .max(maxLen, "النص الإنجليزي أطول من الحد المسموح")
+    .optional()
+    .nullable()
+    .transform((v) => {
+      const trimmed = v?.trim();
+      return trimmed && trimmed.length > 0 ? trimmed : null;
+    });
+
 export const strongPasswordSchema = z
   .string()
   .min(8, "كلمة المرور يجب أن تكون 8 أحرف على الأقل")
@@ -272,15 +283,177 @@ export const updateReturnStatusSchema = z.object({
   status: z.enum(["APPROVED", "REJECTED", "COMPLETED"]),
 });
 
+export const PRIVATE_KYC_KEY_REGEX =
+  /^kyc_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|png|webp|pdf)$/i;
+
+export const governorateSchema = z.enum([
+  "Cairo",
+  "Giza",
+  "Alexandria",
+  "Delta",
+  "UpperEgypt",
+]);
+export const vendorTargetAudienceSchema = z.enum(["MEN", "WOMEN", "UNISEX"]);
+export const vendorPayoutMethodSchema = z.enum([
+  "INSTAPAY",
+  "MOBILE_WALLET",
+  "BANK_TRANSFER",
+]);
+
+export function normalizePayoutDestination(
+  method: "INSTAPAY" | "MOBILE_WALLET" | "BANK_TRANSFER",
+  raw: string
+): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (method === "MOBILE_WALLET") {
+    return normalizeEgyptPhone(trimmed);
+  }
+  if (method === "BANK_TRANSFER") {
+    const clean = trimmed.replace(/\s+/g, "").toUpperCase();
+    return /^EG\d{27}$/.test(clean) ? clean : null;
+  }
+  // INSTAPAY: either Egyptian mobile number or InstaPay handle (user@instapay / user@bank)
+  const phone = normalizeEgyptPhone(trimmed);
+  if (phone) return phone;
+  return /^[a-zA-Z0-9._-]{3,60}@[a-zA-Z0-9.-]{2,40}$/.test(trimmed)
+    ? trimmed.toLowerCase()
+    : null;
+}
+
+const optionalPrivateKycKey = z
+  .string()
+  .trim()
+  .max(120)
+  .optional()
+  .nullable()
+  .transform((v) => {
+    if (v === undefined) return undefined;
+    const trimmed = v?.trim();
+    return trimmed && trimmed.length > 0 ? trimmed : null;
+  })
+  .refine(
+    (v) => v === undefined || v === null || PRIVATE_KYC_KEY_REGEX.test(v),
+    "مفتاح مستند التوثيق غير صالح"
+  );
+
 export const vendorApplySchema = z.object({
-  storeName: z.string().trim().min(2, "اسم البراند مطلوب"),
-  bio: z.string().trim().min(10, "نبذة البراند يجب أن تكون 10 أحرف على الأقل"),
-  socialHandle: z.string().trim().min(2, "حساب إنستجرام أو تيك توك مطلوب"),
-  phone: z.string().trim().min(8, "رقم التواصل مطلوب"),
-  returnPolicy: z.string().trim().min(8, "سياسة الاستبدال والاسترجاع مطلوبة"),
-  email: z.string().trim().email("البريد الإلكتروني غير صحيح").optional(),
-  ownerName: z.string().trim().min(2).optional(),
+  storeName: z.string().trim().min(2, "اسم البراند مطلوب").max(120),
+  ownerName: z
+    .string()
+    .trim()
+    .min(3, "اسم المؤسس / المسؤول مطلوب (3 أحرف على الأقل)")
+    .max(120),
+  email: z
+    .string()
+    .trim()
+    .email("البريد الإلكتروني الصحيح مطلوب")
+    .transform((v) => v.toLowerCase()),
+  phone: z
+    .string()
+    .trim()
+    .min(8, "رقم التواصل مطلوب")
+    .max(32)
+    .refine(
+      (v) => Boolean(normalizeEgyptPhone(v)),
+      "يرجى إدخال رقم موبايل مصري صحيح (010 / 011 / 012 / 015)"
+    )
+    .transform((v) => normalizeEgyptPhone(v)!),
+  pickupGovernorate: governorateSchema,
+  targetAudience: vendorTargetAudienceSchema,
+  socialHandle: z.string().trim().min(2, "حساب إنستجرام أو تيك توك مطلوب").max(120),
+  bio: z.string().trim().min(10, "نبذة البراند يجب أن تكون 10 أحرف على الأقل").max(1500),
+  returnPolicy: z.string().trim().min(8, "سياسة الاستبدال والاسترجاع مطلوبة").max(1000),
+  acceptedTerms: z.literal(true, {
+    message: "يجب الموافقة على شروط تجار مرسال ونسبة العمولة (10%)",
+  }),
 });
+
+export const vendorOnboardingSchema = z
+  .object({
+    logoUrl: safeAssetUrl,
+    pickupGovernorate: governorateSchema,
+    pickupAddress: z
+      .string()
+      .trim()
+      .min(8, "عنوان الاستلام التفصيلي مطلوب (8 أحرف على الأقل)")
+      .max(300),
+    warehousePhone: z
+      .string()
+      .trim()
+      .max(32)
+      .optional()
+      .nullable()
+      .transform((v) => {
+        const trimmed = v?.trim();
+        return trimmed && trimmed.length > 0 ? trimmed : null;
+      })
+      .refine(
+        (v) => v === null || Boolean(normalizeEgyptPhone(v)),
+        "رقم هاتف المستودع غير صحيح"
+      )
+      .transform((v) => (v ? normalizeEgyptPhone(v) : null)),
+    payoutMethod: vendorPayoutMethodSchema,
+    payoutAccountName: z
+      .string()
+      .trim()
+      .min(3, "اسم المستفيد من المستحقات مطلوب (3 أحرف على الأقل)")
+      .max(120),
+    payoutDestination: z
+      .string()
+      .trim()
+      .min(4, "بيانات حساب التحصيل مطلوبة")
+      .max(120),
+    payoutBankName: optionalEnText(120),
+    kycNationalIdFrontUrl: optionalPrivateKycKey,
+    kycNationalIdBackUrl: optionalPrivateKycKey,
+    kycCommercialRegUrl: optionalPrivateKycKey,
+    kycTaxCardUrl: optionalPrivateKycKey,
+    submitForReview: z.boolean().optional().default(true),
+  })
+  .superRefine((val, ctx) => {
+    const normalized = normalizePayoutDestination(
+      val.payoutMethod,
+      val.payoutDestination
+    );
+    if (!normalized) {
+      const msg =
+        val.payoutMethod === "MOBILE_WALLET"
+          ? "رقم المحفظة الإلكترونية غير صحيح (مثال: 010xxxxxxxx)"
+          : val.payoutMethod === "BANK_TRANSFER"
+          ? "رقم الـ IBAN المصري يجب أن يبدأ بـ EG متبوعاً بـ 27 رقماً"
+          : "عنوان InstaPay أو رقم الموبايل المرتبط غير صحيح (مثال: name@instapay أو 010xxxxxxxx)";
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: msg,
+        path: ["payoutDestination"],
+      });
+    }
+  });
+
+export const adminVendorKycReviewSchema = z
+  .object({
+    action: z.enum(["APPROVE", "REJECT"]),
+    reason: z
+      .string()
+      .trim()
+      .max(400)
+      .optional()
+      .nullable()
+      .transform((v) => {
+        const trimmed = v?.trim();
+        return trimmed && trimmed.length > 0 ? trimmed : null;
+      }),
+  })
+  .superRefine((val, ctx) => {
+    if (val.action === "REJECT" && (!val.reason || val.reason.length < 5)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "يرجى كتابة سبب واضح للرفض (5 أحرف على الأقل)",
+        path: ["reason"],
+      });
+    }
+  });
 
 export const vendorOrderUpdateSchema = z.object({
   status: z.enum(["READY_FOR_PICKUP"]),
@@ -317,17 +490,6 @@ export const adminVendorSettlementSchema = z.object({
   receiptUrl: optionalSafeAssetUrl,
   notes: z.string().trim().max(400).optional(),
 });
-
-const optionalEnText = (maxLen = 2000) =>
-  z
-    .string()
-    .max(maxLen, "النص الإنجليزي أطول من الحد المسموح")
-    .optional()
-    .nullable()
-    .transform((v) => {
-      const trimmed = v?.trim();
-      return trimmed && trimmed.length > 0 ? trimmed : null;
-    });
 
 export const vendorProductCreateSchema = z.object({
   title: z.string().trim().min(3, "اسم المنتج مطلوب").max(160),

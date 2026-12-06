@@ -175,6 +175,24 @@ model Vendor {
   returnPolicy          String
   returnPolicyEn        String?
   socialHandle                String?
+  founderName                 String?
+  pickupGovernorate           String?
+  targetAudience              String       @default("UNISEX")
+  acceptedTermsAt             DateTime?
+  pickupAddress               String?
+  warehousePhone              String?
+  payoutMethod                String?
+  payoutAccountName           String?
+  payoutDestination           String?
+  payoutBankName              String?
+  kycStatus                   String       @default("NOT_SUBMITTED")
+  kycNationalIdFrontUrl       String?
+  kycNationalIdBackUrl        String?
+  kycCommercialRegUrl         String?
+  kycTaxCardUrl               String?
+  kycSubmittedAt              DateTime?
+  kycReviewedAt               DateTime?
+  kycRejectionReason          String?
   commissionRate              Float        @default(12.0)
   telegramChatId              String?
   telegramNotificationsEnabled Boolean     @default(true)
@@ -217,6 +235,7 @@ model Vendor {
 
   @@index([userId])
   @@index([status])
+  @@index([kycStatus])
   @@index([status, effectiveBaseScore(sort: Desc)])
   @@index([status, priceTier])
   @@index([status, primaryStyleTag])

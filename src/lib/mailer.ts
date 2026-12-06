@@ -304,3 +304,64 @@ export async function sendVendorActivationEmail(params: {
     text,
   });
 }
+
+export async function sendVendorKycStatusEmail(params: {
+  to: string;
+  storeName: string;
+  ownerName: string;
+  decision: "APPROVE" | "REJECT";
+  reason?: string | null;
+  portalUrl: string;
+  locale?: "ar" | "en";
+}) {
+  const isEn = params.locale === "en";
+  const isApproved = params.decision === "APPROVE";
+  const safeStore = escapeEmailHtml(params.storeName);
+  const safeOwner = escapeEmailHtml(params.ownerName || params.storeName);
+  const safeReason = params.reason ? escapeEmailHtml(params.reason) : "";
+  const safeUrl = escapeEmailHtml(params.portalUrl);
+
+  const subject = isEn
+    ? isApproved
+      ? `MERSAL — Verification Approved for "${sanitizeHeaderValue(params.storeName)}"`
+      : `MERSAL — Verification Needs Updates for "${sanitizeHeaderValue(params.storeName)}"`
+    : isApproved
+    ? `مرسال | MERSAL — تم اعتماد توثيق متجر "${sanitizeHeaderValue(params.storeName)}" بنجاح`
+    : `مرسال | MERSAL — مطلوب تعديل في بيانات توثيق متجر "${sanitizeHeaderValue(params.storeName)}"`;
+
+  const bodyCopy = isEn
+    ? isApproved
+      ? `Your identity verification and payout setup for <strong>${safeStore}</strong> are approved. You can now publish live products in your Vendor Dashboard.`
+      : `Your verification submission for <strong>${safeStore}</strong> needs updates before activation.${safeReason ? `<br/><br/><strong>Admin note:</strong> ${safeReason}` : ""}`
+    : isApproved
+    ? `تمت مراجعة واعتماد مستندات التوثيق وبيانات التحصيل لمتجرك <strong>${safeStore}</strong> بنجاح. يمكنك الآن نشر المنتجات وإدارة المبيعات مباشرة من لوحة التاجر.`
+    : `تحتاج بيانات توثيق الهوية لمتجرك <strong>${safeStore}</strong> إلى تعديل قبل التفعيل.${safeReason ? `<br/><br/><strong>سبب الملاحظة:</strong> ${safeReason}` : ""}`;
+
+  const html = `
+<!doctype html>
+<html dir="${isEn ? "ltr" : "rtl"}" lang="${isEn ? "en" : "ar"}">
+  <body style="font-family:Arial,sans-serif;background:#FAF8F5;color:#141414;padding:24px;">
+    <div style="max-width:520px;margin:0 auto;background:#ffffff;border:1px solid #E6E0D6;border-radius:16px;padding:28px;">
+      <p style="font-size:12px;letter-spacing:1.5px;font-weight:bold;color:#A45A45;margin:0 0 12px;">MERSAL PARTNERS | شركاء مرسال</p>
+      <h1 style="font-size:20px;margin:0 0 12px;">${
+        isEn ? `Hello ${safeOwner},` : `أهلاً ${safeOwner}،`
+      }</h1>
+      <p style="font-size:14px;line-height:1.6;color:#44403C;margin:0 0 20px;">${bodyCopy}</p>
+      <a href="${safeUrl}" style="display:inline-block;background:#141414;color:#ffffff;text-decoration:none;font-weight:bold;font-size:14px;padding:12px 24px;border-radius:999px;">
+        ${isEn ? "Open Vendor Dashboard" : "فتح لوحة التاجر"}
+      </a>
+    </div>
+  </body>
+</html>`.trim();
+
+  const text = isEn
+    ? `${isApproved ? "Verification approved" : "Verification requires updates"} for ${params.storeName}.${params.reason ? ` Note: ${params.reason}` : ""} ${params.portalUrl}`
+    : `${isApproved ? "تم اعتماد التوثيق" : "يرجى تحديث بيانات التوثيق"} لمتجر ${params.storeName}.${params.reason ? ` السبب: ${params.reason}` : ""}\n${params.portalUrl}`;
+
+  return sendTransactionalEmail({
+    to: params.to,
+    subject,
+    html,
+    text,
+  });
+}

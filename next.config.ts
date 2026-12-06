@@ -83,7 +83,7 @@ const nextConfig: NextConfig = {
         ],
       },
       {
-        source: "/((?!api/brand-svg|api/garment-svg|uploads/).*)",
+        source: "/((?!api/brand-svg|api/garment-svg|api/vendor/kyc/file|uploads/).*)",
         headers: [
           ...baseSecurityHeaders,
           {

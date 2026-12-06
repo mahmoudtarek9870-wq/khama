@@ -214,11 +214,15 @@ async function run() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         storeName: "Fake Store Takeover",
+        ownerName: "Hijack Attacker",
         bio: "Attempting to hijack customer@khama.eg role cleanly",
         socialHandle: "@hijack",
         phone: "01012345678",
+        pickupGovernorate: "Cairo",
+        targetAudience: "UNISEX",
         returnPolicy: "14 days return policy test",
         email: "customer@khama.eg",
+        acceptedTerms: true,
       }),
     });
     assert.equal(hijackApply.status, 409);
@@ -969,9 +973,12 @@ async function run() {
         ownerName: "Owner Test",
         email: vendorEmail,
         phone: `0106${String(crypto.randomInt(1000000, 9999999))}`,
+        pickupGovernorate: "Cairo",
+        targetAudience: "UNISEX",
         socialHandle: `@act_${suffix}`,
         bio: "Testing full vendor approval activation token workflow safely",
         returnPolicy: "14 days exchange with tags",
+        acceptedTerms: true,
       }),
     });
     assert.equal(applyRes.status, 201);
@@ -1044,7 +1051,7 @@ async function run() {
       }),
     });
     assert.equal(actComplete.status, 200);
-    await loginAs(vendorEmail, "VendorActivePass88");
+    const newVendorJar = await loginAs(vendorEmail, "VendorActivePass88");
 
     // Subsequent resend rejected once password is already set
     const resendAfterActive = await api(
@@ -1621,7 +1628,260 @@ async function run() {
     assert.equal((await api(adminJar, "/api/vendor/dashboard")).status, 403);
     assert.equal((await api(adminJar, "/api/vendor/finance")).status, 403);
 
-    console.log("✅ ALL 25 SECURITY HTTP REGRESSION ASSERTIONS PASSED!");
+    // 2️⃣6️⃣ Private KYC storage, IDOR/CSP protection, public leakage audit & product publishing gate
+    console.log(
+      "2️⃣6️⃣ Verifying private KYC files, public projection safety & publishing gate..."
+    );
+
+    // Public endpoints must NEVER leak private onboarding/KYC/payout fields
+    for (const pubEndpoint of [
+      "/api/brands?pageSize=25",
+      "/api/brands/cairo-street",
+      "/api/products?limit=25",
+      "/api/outfits?limit=10",
+    ]) {
+      const pubRes = await api(null, pubEndpoint);
+      assert.equal(pubRes.status, 200);
+      for (const secretField of [
+        "payoutDestination",
+        "payoutAccountName",
+        "kycNationalIdFrontUrl",
+        "kycCommercialRegUrl",
+        "pickupAddress",
+        "warehousePhone",
+      ]) {
+        assert.equal(
+          pubRes.text.includes(secretField),
+          false,
+          `Public endpoint ${pubEndpoint} leaked private field ${secretField}`
+        );
+      }
+    }
+
+    const sampleCat = await prisma.category.findFirstOrThrow({
+      select: { id: true },
+    });
+    const gateProductPayload = {
+      title: `Gate Product ${suffix}`,
+      categoryId: sampleCat.id,
+      gender: "UNISEX",
+      description: "Testing onboarding & KYC gate before product publish.",
+      basePrice: 650,
+      variants: [
+        {
+          size: "M",
+          colorName: "أسود",
+          colorHex: "#141414",
+          sku: `GATE-${suffix}-M`,
+          stockQuantity: 5,
+        },
+      ],
+    };
+
+    // Unverified vendor is blocked from publishing products
+    const preKycProd = await api(newVendorJar, "/api/products", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(gateProductPayload),
+    });
+    assert.equal(preKycProd.status, 403);
+    assert.equal(
+      (preKycProd.json as { code?: string }).code,
+      "VENDOR_ONBOARDING_INCOMPLETE"
+    );
+
+    // KYC upload rejects SVG cleanly and writes valid PNG privately outside public/
+    const kycSvgFd = new FormData();
+    kycSvgFd.append("docType", "national_id_front");
+    kycSvgFd.append(
+      "file",
+      new Blob(['<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'], {
+        type: "image/svg+xml",
+      }),
+      "id.svg"
+    );
+    const badKycUp = await api(newVendorJar, "/api/vendor/kyc/upload", {
+      method: "POST",
+      body: kycSvgFd,
+    });
+    assert.equal(badKycUp.status, 400);
+
+    const kycPngFd = new FormData();
+    kycPngFd.append("docType", "national_id_front");
+    kycPngFd.append("file", new Blob([pngBytes], { type: "image/png" }), "id-front.png");
+    const goodKycUp = await api(newVendorJar, "/api/vendor/kyc/upload", {
+      method: "POST",
+      body: kycPngFd,
+    });
+    assert.equal(goodKycUp.status, 201, `KYC upload failed: ${goodKycUp.text}`);
+    const kycKey = (goodKycUp.json as { key: string }).key;
+    assert.match(kycKey, /^kyc_[0-9a-f-]{36}\.png$/i);
+
+    const privateKycFilePath = path.join(
+      process.cwd(),
+      "storage",
+      "private-kyc",
+      kycKey
+    );
+    createdUploadPaths.push(privateKycFilePath, `${privateKycFilePath}.meta.json`);
+    const privStat = await fs.stat(privateKycFilePath);
+    assert.ok(privStat.size > 0);
+    await assert.rejects(
+      () => fs.stat(path.join(process.cwd(), "public", "uploads", kycKey)),
+      /ENOENT/
+    );
+
+    // Private KYC file endpoint blocks guests (401), buyers & other vendors (403), allows owner & Admin (200) + CSP sandbox
+    assert.equal((await api(null, `/api/vendor/kyc/file/${kycKey}`)).status, 401);
+    assert.equal((await api(buyerJar, `/api/vendor/kyc/file/${kycKey}`)).status, 403);
+    assert.equal((await api(cairoJar, `/api/vendor/kyc/file/${kycKey}`)).status, 403);
+    assert.equal(
+      (await api(adminJar, "/api/vendor/kyc/file/..%2Fpackage.json")).status,
+      400
+    );
+
+    for (const authorizedJar of [newVendorJar, adminJar]) {
+      const fileRes = await fetch(`${BASE}/api/vendor/kyc/file/${kycKey}`, {
+        headers: { cookie: authorizedJar.header() },
+      });
+      assert.equal(fileRes.status, 200);
+      assert.equal(fileRes.headers.get("content-security-policy"), "sandbox");
+      assert.equal(fileRes.headers.get("x-content-type-options"), "nosniff");
+      assert.ok(
+        (fileRes.headers.get("cache-control") ?? "").includes("no-store")
+      );
+      await fileRes.arrayBuffer();
+    }
+
+    // Other vendor (cairoJar) cannot attach newVendor's KYC key (IDOR defense)
+    const idorOnboarding = await api(cairoJar, "/api/vendor/onboarding", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        logoUrl: "/api/brand-svg?kind=logo&name=CAIRO",
+        pickupGovernorate: "Cairo",
+        pickupAddress: "14 Kasr El Nil Street, Floor 2, Cairo",
+        payoutMethod: "INSTAPAY",
+        payoutAccountName: "Omar Khaled",
+        payoutDestination: "cairostreet@instapay",
+        kycNationalIdFrontUrl: kycKey,
+        submitForReview: true,
+      }),
+    });
+    assert.equal(idorOnboarding.status, 403);
+
+    // New vendor submits complete onboarding + KYC
+    const submitOnboarding = await api(newVendorJar, "/api/vendor/onboarding", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        logoUrl: `/api/brand-svg?kind=logo&name=ACT${suffix.slice(0, 4)}`,
+        pickupGovernorate: "Giza",
+        pickupAddress: "18 Dokki Square, 3rd Floor, Giza",
+        warehousePhone: "01077665544",
+        payoutMethod: "INSTAPAY",
+        payoutAccountName: "Owner Test Account",
+        payoutDestination: `act_${suffix}@instapay`,
+        kycNationalIdFrontUrl: kycKey,
+        submitForReview: true,
+      }),
+    });
+    assert.equal(submitOnboarding.status, 200, `Onboarding failed: ${submitOnboarding.text}`);
+    assert.equal(
+      (submitOnboarding.json as { onboarding: { kycStatus: string } }).onboarding.kycStatus,
+      "PENDING_REVIEW"
+    );
+
+    // Still blocked while PENDING_REVIEW
+    const pendingKycProd = await api(newVendorJar, "/api/products", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(gateProductPayload),
+    });
+    assert.equal(pendingKycProd.status, 403);
+
+    // Admin rejects KYC without reason -> 400; rejects with reason -> 200 REJECTED
+    const badReject = await api(adminJar, `/api/admin/vendors/${createdVendorId}/kyc`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "REJECT", reason: "" }),
+    });
+    assert.equal(badReject.status, 400);
+
+    const rejectRes = await api(adminJar, `/api/admin/vendors/${createdVendorId}/kyc`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "REJECT",
+        reason: "صورة البطاقة تحتاج وضوحاً أكبر",
+      }),
+    });
+    assert.equal(rejectRes.status, 200);
+    assert.equal(
+      (rejectRes.json as { vendor: { kycStatus: string } }).vendor.kycStatus,
+      "REJECTED"
+    );
+
+    // Admin approves KYC -> 200 VERIFIED -> Vendor can now publish product!
+    const approveKycRes = await api(
+      adminJar,
+      `/api/admin/vendors/${createdVendorId}/kyc`,
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "APPROVE" }),
+      }
+    );
+    assert.equal(approveKycRes.status, 200);
+    assert.equal(
+      (approveKycRes.json as { vendor: { kycStatus: string } }).vendor.kycStatus,
+      "VERIFIED"
+    );
+
+    const postKycProd = await api(newVendorJar, "/api/products", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(gateProductPayload),
+    });
+    assert.equal(postKycProd.status, 201, `Post-KYC publish failed: ${postKycProd.text}`);
+    createdProductIds.push(
+      (postKycProd.json as { product: { id: string } }).product.id
+    );
+
+    // Payout change on a VERIFIED vendor logs VENDOR_PAYOUT_UPDATED in AuditLog
+    const payoutAuditBefore = await prisma.auditLog.count({
+      where: { targetId: createdVendorId, action: "VENDOR_PAYOUT_UPDATED" },
+    });
+    const updatePayoutVerified = await api(
+      newVendorJar,
+      "/api/vendor/onboarding",
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          logoUrl: `/api/brand-svg?kind=logo&name=ACT${suffix.slice(0, 4)}`,
+          pickupGovernorate: "Giza",
+          pickupAddress: "18 Dokki Square, 3rd Floor, Giza",
+          payoutMethod: "BANK_TRANSFER",
+          payoutAccountName: "Owner Test Account",
+          payoutDestination: "EG380019000500000000263180002",
+          payoutBankName: "CIB Egypt",
+          submitForReview: true,
+        }),
+      }
+    );
+    assert.equal(updatePayoutVerified.status, 200);
+    assert.equal(
+      (updatePayoutVerified.json as { onboarding: { kycStatus: string } }).onboarding
+        .kycStatus,
+      "VERIFIED"
+    );
+    const payoutAuditAfter = await prisma.auditLog.count({
+      where: { targetId: createdVendorId, action: "VENDOR_PAYOUT_UPDATED" },
+    });
+    assert.equal(payoutAuditAfter, payoutAuditBefore + 1);
+
+    console.log("✅ ALL 26 SECURITY HTTP REGRESSION ASSERTIONS PASSED!");
   } finally {
     await prisma.emailOtp.deleteMany({
       where: { createdAt: { gte: testStartedAt } },

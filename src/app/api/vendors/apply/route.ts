@@ -47,9 +47,7 @@ export async function POST(request: NextRequest) {
       .replace(/\s+/g, "-");
     const slug = `${rawSlug || "brand"}-${crypto.randomUUID().slice(0, 5)}`;
 
-    const email =
-      data.email?.toLowerCase() ||
-      `brand-${crypto.randomUUID().slice(0, 6)}@khama.eg`;
+    const email = data.email.toLowerCase();
 
     const existingUser = await prisma.user.findUnique({ where: { email } });
     if (existingUser) {
@@ -74,12 +72,14 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    const acceptedTermsAt = new Date();
+
     const vendor = await prisma.$transaction(async (tx) => {
       const owner =
         existingUser ??
         (await tx.user.create({
           data: {
-            name: data.ownerName || data.storeName,
+            name: data.ownerName,
             email,
             phone: data.phone,
             passwordHash: hashPassword(crypto.randomBytes(24).toString("hex")),
@@ -120,6 +120,12 @@ export async function POST(request: NextRequest) {
           bio: data.bio,
           returnPolicy: data.returnPolicy,
           socialHandle: data.socialHandle,
+          founderName: data.ownerName,
+          pickupGovernorate: data.pickupGovernorate,
+          governorate: data.pickupGovernorate,
+          targetAudience: data.targetAudience,
+          acceptedTermsAt,
+          kycStatus: "NOT_SUBMITTED",
           commissionRate: getDefaultCommissionRate(),
           telegramLinkToken: `khm_${crypto.randomBytes(8).toString("hex")}`,
           freeShippingThreshold: 1500,
@@ -136,8 +142,10 @@ export async function POST(request: NextRequest) {
           storeName: vendor.storeName,
           slug: vendor.slug,
           status: vendor.status,
+          pickupGovernorate: vendor.pickupGovernorate,
+          targetAudience: vendor.targetAudience,
         },
-        message: "تم استلام طلب انضمام براندك بنجاح! سيقوم فريق خامة بمراجعته قريباً.",
+        message: "تم استلام طلب انضمام متجرك بنجاح! سيقوم فريق مرسال بمراجعته قريباً.",
       },
       { status: 201 }
     );

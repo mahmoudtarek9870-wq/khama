@@ -1393,8 +1393,24 @@ export async function seedExtraStoresAndProducts(params: {
   );
 
   let productCounter = 16; // continue cleanly after the first 16 products (KHM-17..)
+  const verifiedTimestamp = new Date();
 
   for (const [storeIdx, st] of EXTRA_STORES.entries()) {
+    const prodCategories = new Set(st.products.map((p) => p.categorySlug));
+    const targetAudience =
+      prodCategories.size === 1 && prodCategories.has("women")
+        ? "WOMEN"
+        : prodCategories.size === 1 && prodCategories.has("men")
+        ? "MEN"
+        : "UNISEX";
+    const pickupGov = st.slug.includes("alex")
+      ? "Alexandria"
+      : st.slug.includes("zamalek") || st.slug.includes("maadi") || st.slug.includes("heliopolis")
+      ? "Cairo"
+      : st.slug.includes("giza") || st.slug.includes("dokki")
+      ? "Giza"
+      : "Cairo";
+
     const owner = await prisma.user.create({
       data: {
         name: `${st.ownerName} — ${st.storeName}`,
@@ -1428,6 +1444,19 @@ export async function seedExtraStoresAndProducts(params: {
         bio: st.bio,
         returnPolicy: st.returnPolicy,
         socialHandle: st.socialHandle,
+        founderName: st.ownerName,
+        pickupGovernorate: pickupGov,
+        governorate: pickupGov,
+        targetAudience,
+        acceptedTermsAt: verifiedTimestamp,
+        pickupAddress: `مقر متجر ${st.storeName} الرئيسي — ${pickupGov}`,
+        warehousePhone: st.phone,
+        payoutMethod: "INSTAPAY",
+        payoutAccountName: st.ownerName,
+        payoutDestination: `${st.slug.replace(/[^a-z0-9]/g, "")}@instapay`,
+        kycStatus: "VERIFIED",
+        kycSubmittedAt: verifiedTimestamp,
+        kycReviewedAt: verifiedTimestamp,
         commissionRate: st.commissionRate,
         freeShippingThreshold: st.freeShippingThreshold,
         status: VendorStatus.APPROVED,

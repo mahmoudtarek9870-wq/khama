@@ -1,0 +1,199 @@
+import crypto from "node:crypto";
+import fs from "node:fs/promises";
+import path from "node:path";
+import {
+  inspectAndSanitizeRasterImage,
+  UnsafeImageError,
+} from "@/lib/image-security";
+import { PRIVATE_KYC_KEY_REGEX } from "@/lib/validations";
+
+export type KycDocKind = "jpg" | "png" | "webp" | "pdf";
+export type KycDocType =
+  | "national_id_front"
+  | "national_id_back"
+  | "commercial_reg"
+  | "tax_card";
+
+export const ALLOWED_KYC_DOC_TYPES: ReadonlySet<KycDocType> = new Set([
+  "national_id_front",
+  "national_id_back",
+  "commercial_reg",
+  "tax_card",
+]);
+
+export const MAX_KYC_UPLOAD_BYTES = 5 * 1024 * 1024;
+export const PRIVATE_KYC_ROOT = path.resolve(
+  process.cwd(),
+  "storage",
+  "private-kyc"
+);
+
+const MIME_TO_KIND: Record<string, KycDocKind> = {
+  "image/jpeg": "jpg",
+  "image/jpg": "jpg",
+  "image/png": "png",
+  "image/webp": "webp",
+  "application/pdf": "pdf",
+};
+
+const KIND_TO_MIME: Record<KycDocKind, string> = {
+  jpg: "image/jpeg",
+  png: "image/png",
+  webp: "image/webp",
+  pdf: "application/pdf",
+};
+
+export function detectKycMagicBytes(buf: Buffer): KycDocKind | null {
+  if (buf.length < 12) return null;
+
+  // JPEG: FF D8 FF
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) {
+    return "jpg";
+  }
+
+  // PNG: 89 50 4E 47 0D 0A 1A 0A
+  if (
+    buf[0] === 0x89 &&
+    buf[1] === 0x50 &&
+    buf[2] === 0x4e &&
+    buf[3] === 0x47 &&
+    buf[4] === 0x0d &&
+    buf[5] === 0x0a &&
+    buf[6] === 0x1a &&
+    buf[7] === 0x0a
+  ) {
+    return "png";
+  }
+
+  // WEBP: RIFF....WEBP
+  if (
+    buf.subarray(0, 4).toString("ascii") === "RIFF" &&
+    buf.subarray(8, 12).toString("ascii") === "WEBP"
+  ) {
+    return "webp";
+  }
+
+  // PDF: %PDF- header + %%EOF marker near end
+  if (buf.subarray(0, 5).toString("ascii") === "%PDF-") {
+    const tail = buf.subarray(Math.max(0, buf.length - 4096)).toString("latin1");
+    if (tail.includes("%%EOF")) {
+      return "pdf";
+    }
+  }
+
+  return null;
+}
+
+export class InvalidKycUploadError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "InvalidKycUploadError";
+  }
+}
+
+export async function validateAndPersistPrivateKycFile(params: {
+  file: File;
+  docType: KycDocType;
+  vendorId: string;
+}): Promise<{ key: string; kind: KycDocKind }> {
+  const { file, docType, vendorId } = params;
+  const declaredMime = (file.type || "").toLowerCase().trim();
+
+  if (declaredMime.includes("svg") || declaredMime.includes("html")) {
+    throw new InvalidKycUploadError(
+      "هذا النوع من الملفات غير مسموح به. الصيغ المدعومة: JPG, PNG, WEBP, PDF"
+    );
+  }
+
+  const claimedKind = MIME_TO_KIND[declaredMime];
+  if (!claimedKind) {
+    throw new InvalidKycUploadError(
+      "صيغة المستند غير مدعومة. الصيغ المدعومة: JPG, PNG, WEBP, PDF فقط"
+    );
+  }
+
+  if (file.size <= 0 || file.size > MAX_KYC_UPLOAD_BYTES) {
+    throw new InvalidKycUploadError(
+      "حجم المستند يجب أن يكون بين 1 بايت و 5 ميجابايت"
+    );
+  }
+
+  const rawBuffer: Buffer = Buffer.from(await file.arrayBuffer());
+  const detectedKind = detectKycMagicBytes(rawBuffer);
+  if (!detectedKind || detectedKind !== claimedKind) {
+    throw new InvalidKycUploadError(
+      "محتوى الملف لا يطابق صيغة صالحة من JPG أو PNG أو WEBP أو PDF"
+    );
+  }
+
+  let outputBuffer: Buffer = rawBuffer;
+  if (detectedKind !== "pdf") {
+    try {
+      const sanitized = inspectAndSanitizeRasterImage(
+        rawBuffer,
+        detectedKind === "jpg" ? "jpeg" : detectedKind
+      );
+      outputBuffer = sanitized.buffer;
+    } catch (err) {
+      if (err instanceof UnsafeImageError) {
+        throw new InvalidKycUploadError(
+          "بنية الصورة غير صالحة أو أبعادها تتجاوز الحد المسموح"
+        );
+      }
+      throw new InvalidKycUploadError("تعذر معالجة صورة المستند بأمان");
+    }
+  }
+
+  await fs.mkdir(PRIVATE_KYC_ROOT, { recursive: true });
+  const key = `kyc_${crypto.randomUUID()}.${detectedKind}`;
+  const fullPath = path.resolve(PRIVATE_KYC_ROOT, key);
+  if (!fullPath.startsWith(`${PRIVATE_KYC_ROOT}${path.sep}`)) {
+    throw new InvalidKycUploadError("مسار الحفظ غير صالح");
+  }
+
+  await fs.writeFile(fullPath, outputBuffer);
+  await fs.writeFile(
+    `${fullPath}.meta.json`,
+    JSON.stringify({
+      vendorId,
+      docType,
+      uploadedAt: new Date().toISOString(),
+    }),
+    "utf8"
+  );
+
+  return { key, kind: detectedKind };
+}
+
+export function resolveSafeKycFile(rawKey: string): {
+  key: string;
+  fullPath: string;
+  contentType: string;
+} | null {
+  const key = rawKey.trim();
+  if (!PRIVATE_KYC_KEY_REGEX.test(key)) return null;
+  if (path.basename(key) !== key) return null;
+
+  const fullPath = path.resolve(PRIVATE_KYC_ROOT, key);
+  if (!fullPath.startsWith(`${PRIVATE_KYC_ROOT}${path.sep}`)) {
+    return null;
+  }
+
+  const ext = path.extname(key).slice(1).toLowerCase() as KycDocKind;
+  const contentType = KIND_TO_MIME[ext];
+  if (!contentType) return null;
+
+  return { key, fullPath, contentType };
+}
+
+export async function readKycSidecarVendorId(
+  fullPath: string
+): Promise<string | null> {
+  try {
+    const raw = await fs.readFile(`${fullPath}.meta.json`, "utf8");
+    const parsed = JSON.parse(raw) as { vendorId?: unknown };
+    return typeof parsed.vendorId === "string" ? parsed.vendorId : null;
+  } catch {
+    return null;
+  }
+}

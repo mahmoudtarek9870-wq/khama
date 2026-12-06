@@ -12,6 +12,9 @@ import {
   parseAffinityPayload,
 } from "@/lib/ranking/VisitorAffinityTracker";
 import {
+  assertVendorCanPublish,
+} from "@/lib/vendor-onboarding";
+import {
   parseGenderPreferenceQuery,
   vendorProductCreateSchema,
 } from "@/lib/validations";
@@ -110,6 +113,9 @@ export async function POST(request: NextRequest) {
     const auth = await requireVendorSession({ requireApproved: true });
     if (!auth.user) return auth.errorResponse;
     const vendor = auth.vendor;
+
+    const onboardingGateError = await assertVendorCanPublish(vendor.id);
+    if (onboardingGateError) return onboardingGateError;
 
     const json = await parseJsonBody(request);
     if (json.errorResponse) return json.errorResponse;

@@ -65,7 +65,9 @@ export function Navbar() {
 
   const headerRef = useRef<HTMLElement | null>(null);
   const userMenuRef = useRef<HTMLDivElement | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
   const [searchTerm, setSearchTerm] = useState("");
+  const [searchOpen, setSearchOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [categoriesOpen, setCategoriesOpen] = useState(false);
   const [storesOpen, setStoresOpen] = useState(false);
@@ -108,8 +110,9 @@ export function Navbar() {
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = searchTerm.trim();
-    router.push(trimmed ? `/shop?q=${encodeURIComponent(trimmed)}` : "/shop");
+    setSearchOpen(false);
     closeMenu();
+    router.push(trimmed ? `/shop?q=${encodeURIComponent(trimmed)}` : "/shop");
   };
 
   const handleSwitchCustomer = async () => {
@@ -152,8 +155,16 @@ export function Navbar() {
     setUserMenuOpen(false);
   };
 
+  const toggleSearch = () => {
+    setMenuOpen(false);
+    setUserMenuOpen(false);
+    setVendorDropdownOpen(false);
+    setSearchOpen((prev) => !prev);
+  };
+
   const toggleMenu = () => {
     setUserMenuOpen(false);
+    setSearchOpen(false);
     if (menuOpen) {
       closeMenu();
     } else {
@@ -180,7 +191,15 @@ export function Navbar() {
   };
 
   useEffect(() => {
-    if (!menuOpen && !vendorDropdownOpen && !userMenuOpen) return;
+    if (!searchOpen) return;
+    const frame = requestAnimationFrame(() => {
+      searchInputRef.current?.focus();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [searchOpen]);
+
+  useEffect(() => {
+    if (!menuOpen && !vendorDropdownOpen && !userMenuOpen && !searchOpen) return;
 
     const handlePointerDown = (e: PointerEvent) => {
       const target = e.target;
@@ -189,6 +208,7 @@ export function Navbar() {
       if (headerRef.current && !headerRef.current.contains(target)) {
         closeMenu();
         setVendorDropdownOpen(false);
+        setSearchOpen(false);
       }
       if (userMenuRef.current && !userMenuRef.current.contains(target)) {
         setUserMenuOpen(false);
@@ -200,6 +220,7 @@ export function Navbar() {
         closeMenu();
         setVendorDropdownOpen(false);
         setUserMenuOpen(false);
+        setSearchOpen(false);
       }
     };
 
@@ -209,7 +230,7 @@ export function Navbar() {
       document.removeEventListener("pointerdown", handlePointerDown);
       document.removeEventListener("keydown", handleKeyDown);
     };
-  }, [menuOpen, vendorDropdownOpen, userMenuOpen]);
+  }, [menuOpen, vendorDropdownOpen, userMenuOpen, searchOpen]);
 
   const activeVendorDisplay = user?.vendor
     ? localize(user.vendor.storeName, user.vendor.storeNameEn)
@@ -339,9 +360,9 @@ export function Navbar() {
 
       {/* Main Navigation Bar */}
       <div className="bg-[#FAF8F5]/95 backdrop-blur-md border-b border-[#E6E0D6]">
-        <div className="max-w-7xl mx-auto px-2.5 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-4">
+        <div className="max-w-7xl mx-auto px-2 sm:px-6 h-16 flex items-center justify-between gap-1.5 sm:gap-4">
           {/* 3-line Menu Toggle + Brand Logo + Portal Pill */}
-          <div className="flex items-center gap-1.5 sm:gap-5 min-w-0">
+          <div className="flex items-center gap-1 sm:gap-4 shrink-0">
             <button
               suppressHydrationWarning
               type="button"
@@ -362,30 +383,31 @@ export function Navbar() {
               onClick={() => {
                 closeMenu();
                 closeUserMenu();
+                setSearchOpen(false);
               }}
               className="flex items-baseline gap-2 group shrink-0"
             >
-              <span className="text-lg sm:text-2xl font-extrabold tracking-tight text-[#141414]">
+              <span className="text-base sm:text-2xl font-extrabold tracking-tight text-[#141414] whitespace-nowrap">
                 {t("brandName")}
               </span>
-              <span className="hidden sm:inline text-xs font-bold tracking-[0.18em] text-[#71717A] group-hover:text-[#A45A45] transition">
+              <span className="hidden xl:inline text-xs font-bold tracking-[0.18em] text-[#71717A] group-hover:text-[#A45A45] transition whitespace-nowrap">
                 {t("brandSub")}
               </span>
             </Link>
 
-            <nav className="hidden md:flex items-center gap-2 text-sm font-bold text-stone-700 ms-2">
+            <nav className="hidden md:flex items-center gap-1.5 lg:gap-2 text-sm font-bold text-stone-700 ms-1 shrink-0">
               <Link
                 href="/outfits"
                 onClick={closeMenu}
-                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white border border-[#E6E0D6] hover:border-[#A45A45] text-[#141414] hover:text-[#A45A45] text-xs font-extrabold transition"
+                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white border border-[#E6E0D6] hover:border-[#A45A45] text-[#141414] hover:text-[#A45A45] text-xs font-extrabold transition whitespace-nowrap"
               >
-                <Sparkles className="w-3.5 h-3.5 text-[#A45A45]" />
+                <Sparkles className="w-3.5 h-3.5 text-[#A45A45] shrink-0" />
                 <span>{t("navOutfits")}</span>
               </Link>
               {(user?.role === "VENDOR" || user?.hasVendorAccess) && (
                 <Link
                   href="/vendor"
-                  className="px-3 py-1 rounded-full bg-[#A45A45]/10 text-[#A45A45] hover:bg-[#A45A45]/20 text-xs transition"
+                  className="hidden lg:inline-flex items-center px-3 py-1 rounded-full bg-[#A45A45]/10 text-[#A45A45] hover:bg-[#A45A45]/20 text-xs transition whitespace-nowrap"
                 >
                   {t("vendorDashboard")}
                 </Link>
@@ -393,7 +415,7 @@ export function Navbar() {
               {user?.role === "ADMIN" && (
                 <Link
                   href="/admin"
-                  className="px-3 py-1 rounded-full bg-emerald-900/10 text-emerald-900 hover:bg-emerald-900/20 text-xs transition"
+                  className="hidden lg:inline-flex items-center px-3 py-1 rounded-full bg-emerald-900/10 text-emerald-900 hover:bg-emerald-900/20 text-xs transition whitespace-nowrap"
                 >
                   {t("adminDashboard")}
                 </Link>
@@ -401,35 +423,39 @@ export function Navbar() {
             </nav>
           </div>
 
-          {/* Search, Language Toggle, Theme Toggle, Action Icons & User Chip */}
-          <div className="flex items-center gap-1 sm:gap-2.5 shrink-0">
-            <form
-              onSubmit={handleSearch}
-              className="hidden md:flex items-center bg-white border border-[#E6E0D6] rounded-full px-3 py-1.5 w-52 lg:w-56 focus-within:border-[#141414] transition"
+          {/* Search Toggle, Language Toggle, Theme Toggle, Action Icons & User Chip */}
+          <div className="flex items-center gap-0.5 sm:gap-2 shrink-0">
+            <button
+              suppressHydrationWarning
+              type="button"
+              onClick={toggleSearch}
+              aria-expanded={searchOpen}
+              aria-label={t("searchAria")}
+              title={t("searchPlaceholder")}
+              className={`p-1.5 sm:p-2 rounded-full border transition cursor-pointer shrink-0 ${
+                searchOpen
+                  ? "bg-[#141414] text-white border-[#141414]"
+                  : "border-transparent hover:bg-stone-200/70 text-[#141414]"
+              }`}
             >
-              <input
-                suppressHydrationWarning
-                type="text"
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder={t("searchPlaceholder")}
-                className="bg-transparent text-xs w-full focus:outline-none placeholder:text-stone-400"
-              />
-              <button
-                suppressHydrationWarning
-                type="submit"
-                aria-label={t("searchAria")}
-                className="text-stone-500 hover:text-[#141414] cursor-pointer"
-              >
-                <Search className="w-4 h-4" />
-              </button>
-            </form>
+              <Search className="w-[18px] h-[18px] sm:w-5 sm:h-5" />
+            </button>
 
-            {/* Sleek Single-Click Bilingual Switcher */}
+            {/* Compact Mobile Single-Button + Desktop Dual Bilingual Switcher */}
+            <button
+              suppressHydrationWarning
+              type="button"
+              onClick={() => setLocale(locale === "ar" ? "en" : "ar")}
+              aria-label={t("langSwitchAria")}
+              className="sm:hidden inline-flex items-center px-2 py-1 rounded-full border border-[#E6E0D6] bg-white hover:border-[#141414] text-[10px] font-extrabold text-[#141414] transition cursor-pointer shrink-0"
+            >
+              {locale === "ar" ? "EN" : "عربي"}
+            </button>
+
             <div
               role="group"
               aria-label={t("langSwitchAria")}
-              className="inline-flex items-center rounded-full border border-[#E6E0D6] bg-white p-0.5 text-[10px] sm:text-[11px] font-extrabold shrink-0"
+              className="hidden sm:inline-flex items-center rounded-full border border-[#E6E0D6] bg-white p-0.5 text-[11px] font-extrabold shrink-0"
             >
               <button
                 suppressHydrationWarning
@@ -501,6 +527,7 @@ export function Navbar() {
                   type="button"
                   onClick={() => {
                     closeMenu();
+                    setSearchOpen(false);
                     setUserMenuOpen((prev) => !prev);
                   }}
                   aria-expanded={userMenuOpen}
@@ -511,7 +538,7 @@ export function Navbar() {
                   <span className="w-5 h-5 sm:w-6 sm:h-6 rounded-full bg-[#141414] text-white text-[10px] sm:text-[11px] font-extrabold flex items-center justify-center shrink-0">
                     {userAvatarInitial}
                   </span>
-                  <span className="max-w-[64px] sm:max-w-[120px] truncate">
+                  <span className="max-w-[46px] sm:max-w-[120px] truncate">
                     {userFirstName}
                   </span>
                   <ChevronDown
@@ -613,7 +640,7 @@ export function Navbar() {
             ) : (
               <Link
                 href="/auth"
-                className="inline-flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-full border border-[#E6E0D6] bg-white hover:border-[#141414] text-xs font-bold text-[#141414] transition whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1.5 rounded-full border border-[#E6E0D6] bg-white hover:border-[#141414] text-[11px] sm:text-xs font-bold text-[#141414] transition whitespace-nowrap shrink-0"
               >
                 <User className="w-3.5 h-3.5 shrink-0" />
                 <span>{t("signIn")}</span>
@@ -621,6 +648,59 @@ export function Navbar() {
             )}
           </div>
         </div>
+
+        {/* Collapsible Search Bar Strip */}
+        {searchOpen && (
+          <div className="border-t border-[#E6E0D6] bg-white/95">
+            <div className="max-w-7xl mx-auto px-3 sm:px-6 py-2.5">
+              <form
+                onSubmit={handleSearch}
+                className="flex items-center gap-2 bg-[#FAF8F5] border border-[#E6E0D6] focus-within:border-[#141414] rounded-2xl px-3.5 py-2 transition shadow-sm"
+              >
+                <Search className="w-4 h-4 text-stone-400 shrink-0" />
+                <input
+                  ref={searchInputRef}
+                  suppressHydrationWarning
+                  type="text"
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                  placeholder={t("searchPlaceholder")}
+                  className="bg-transparent text-sm w-full focus:outline-none placeholder:text-stone-400"
+                />
+                {searchTerm && (
+                  <button
+                    suppressHydrationWarning
+                    type="button"
+                    onClick={() => {
+                      setSearchTerm("");
+                      searchInputRef.current?.focus();
+                    }}
+                    aria-label={locale === "en" ? "Clear" : "مسح"}
+                    className="p-1 rounded-full text-stone-400 hover:text-[#141414] transition cursor-pointer shrink-0"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+                <button
+                  suppressHydrationWarning
+                  type="submit"
+                  className="px-3.5 py-1.5 rounded-xl bg-[#141414] text-white text-xs font-extrabold hover:bg-[#A45A45] transition cursor-pointer shrink-0"
+                >
+                  {t("searchAria")}
+                </button>
+                <button
+                  suppressHydrationWarning
+                  type="button"
+                  onClick={() => setSearchOpen(false)}
+                  aria-label={t("closeMenuAria")}
+                  className="p-1.5 rounded-xl border border-[#E6E0D6] bg-white text-stone-600 hover:text-[#141414] hover:border-[#141414] transition cursor-pointer shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </form>
+            </div>
+          </div>
+        )}
 
         {/* 3-Bar Menu Drawer */}
         {menuOpen && (

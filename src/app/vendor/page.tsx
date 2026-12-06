@@ -3,9 +3,11 @@
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import {
+  AlertTriangle,
   BadgeCheck,
   Box,
   Check,
+  Clock,
   DollarSign,
   ExternalLink,
   Package,
@@ -13,6 +15,7 @@ import {
   Plus,
   RefreshCw,
   Settings,
+  ShieldCheck,
   Store,
   Tag,
   Trash2,
@@ -43,6 +46,10 @@ import {
   VendorOutfitsManager,
   type VendorOutfitSourceProduct,
 } from "@/components/VendorOutfitsManager";
+import {
+  VendorActivationPanel,
+  type VendorOnboardingData,
+} from "@/components/VendorActivationPanel";
 import type { OutfitDTO } from "@/lib/outfits";
 import {
   COURIER_LABELS,
@@ -162,9 +169,7 @@ interface VendorPromoRow {
 }
 
 interface DashboardPayload {
-  vendor: {
-    id: string;
-    storeName: string;
+  vendor: VendorOnboardingData & {
     storeNameEn?: string | null;
     slug: string;
     bio: string;
@@ -175,10 +180,14 @@ interface DashboardPayload {
     freeShippingThreshold: number | null;
     status: VendorStatus;
     isVerified: boolean;
-    logoUrl: string;
     telegramChatId?: string | null;
     telegramNotificationsEnabled?: boolean;
     telegramLinkToken?: string;
+  };
+  readiness: {
+    ready: boolean;
+    reason: string | null;
+    missingFields: string[];
   };
   kpis: {
     totalSales: number;
@@ -210,7 +219,7 @@ export default function VendorDashboardPage() {
   const [data, setData] = useState<DashboardPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<
-    "orders" | "products" | "outfits" | "returns" | "settings"
+    "orders" | "products" | "outfits" | "returns" | "activation" | "settings"
   >("orders");
 
   const [packingOrderId, setPackingOrderId] = useState<string | null>(null);
@@ -391,6 +400,13 @@ export default function VendorDashboardPage() {
           : "تم إخفاء المنتج"
       );
       await loadDashboard();
+    } else {
+      const json = (await res.json().catch(() => ({}))) as { error?: string };
+      showToast(
+        json.error ||
+          (isEn ? "Failed to update product status" : "تعذر تحديث حالة المنتج"),
+        "error"
+      );
     }
   };
 
@@ -802,6 +818,92 @@ export default function VendorDashboardPage() {
         </div>
       </div>
 
+      {!data.readiness?.ready && (
+        <div
+          className={`rounded-3xl border p-5 flex flex-wrap items-center justify-between gap-4 ${
+            vendor.kycStatus === "REJECTED"
+              ? "bg-red-50/70 border-red-200"
+              : vendor.kycStatus === "PENDING_REVIEW"
+              ? "bg-amber-50/70 border-amber-300"
+              : "bg-amber-50 border-amber-300"
+          }`}
+        >
+          <div className="flex items-start gap-3">
+            {vendor.kycStatus === "PENDING_REVIEW" ? (
+              <Clock className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
+            ) : (
+              <AlertTriangle
+                className={`w-5 h-5 shrink-0 mt-0.5 ${
+                  vendor.kycStatus === "REJECTED"
+                    ? "text-red-700"
+                    : "text-amber-700"
+                }`}
+              />
+            )}
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="text-sm font-extrabold text-[#141414]">
+                  {vendor.kycStatus === "PENDING_REVIEW"
+                    ? isEn
+                      ? "Identity Verification Under Review"
+                      : "بيانات التفعيل وتوثيق الهوية قيد المراجعة"
+                    : vendor.kycStatus === "REJECTED"
+                    ? isEn
+                      ? "Verification Rejected — Action Required"
+                      : "تم رفض التوثيق — يرجى التعديل وإعادة الإرسال"
+                    : isEn
+                    ? "Complete Activation, Payouts & Verification Checklist"
+                    : "مطلوب استكمال التفعيل والتحصيل وتوثيق الهوية"}
+                </p>
+                <span
+                  className={`px-2.5 py-0.5 rounded-full text-[11px] font-extrabold ${
+                    vendor.kycStatus === "PENDING_REVIEW"
+                      ? "bg-amber-200 text-amber-900"
+                      : vendor.kycStatus === "REJECTED"
+                      ? "bg-red-200 text-red-800"
+                      : "bg-white text-stone-800 border border-[#E6E0D6]"
+                  }`}
+                >
+                  {vendor.kycStatus === "PENDING_REVIEW"
+                    ? isEn
+                      ? "Under Review"
+                      : "قيد المراجعة"
+                    : vendor.kycStatus === "REJECTED"
+                    ? isEn
+                      ? "Rejected"
+                      : "مرفوض"
+                    : isEn
+                    ? "Action Required"
+                    : "مطلوب استكمال البيانات"}
+                </span>
+              </div>
+              <p className="text-xs text-stone-600">
+                {vendor.kycStatus === "PENDING_REVIEW"
+                  ? isEn
+                    ? "Your documents are with MERSAL Admin review. Live product publishing will unlock immediately upon approval."
+                    : "مستنداتك قيد المراجعة لدى إدارة مرسال الآن، وسيُفتح نشر المنتجات فور الاعتماد."
+                  : vendor.kycStatus === "REJECTED" && vendor.kycRejectionReason
+                  ? `${isEn ? "Admin note: " : "سبب الرفض: "}${
+                      vendor.kycRejectionReason
+                    }`
+                  : isEn
+                  ? "Add your store logo, pickup address, payout destination, and founder National ID in Activation & Payouts before publishing products."
+                  : "استكمل شعار المتجر وعنوان الاستلام وطريقة التحصيل وصورة البطاقة الشخصية في تبويب «التفعيل والتحصيل» لفتح نشر المنتجات."}
+              </p>
+            </div>
+          </div>
+
+          <button
+            suppressHydrationWarning
+            type="button"
+            onClick={() => setActiveTab("activation")}
+            className="px-5 py-2.5 rounded-full bg-[#141414] text-white text-xs font-extrabold hover:bg-[#A45A45] transition cursor-pointer shrink-0"
+          >
+            {isEn ? "Go to Activation & Payouts" : "استكمال التفعيل والتحصيل"}
+          </button>
+        </div>
+      )}
+
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-white rounded-2xl border border-[#E6E0D6] p-5 space-y-2">
           <div className="flex items-center justify-between text-xs font-bold text-stone-500">
@@ -877,6 +979,13 @@ export default function VendorDashboardPage() {
               ? `Returns & Exchanges (${data.returns.length})`
               : `المرتجعات والاستبدال (${data.returns.length})`,
             icon: RefreshCw,
+          },
+          {
+            key: "activation" as const,
+            label: isEn
+              ? "Activation & Payouts"
+              : "التفعيل والتحصيل",
+            icon: ShieldCheck,
           },
           {
             key: "settings" as const,
@@ -1073,6 +1182,27 @@ export default function VendorDashboardPage() {
 
       {activeTab === "products" && (
         <div className="space-y-5">
+          {!data.readiness?.ready && (
+            <div className="rounded-2xl border border-amber-300 bg-amber-50 p-4 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 text-xs font-bold text-amber-900">
+                <AlertTriangle className="w-4 h-4 shrink-0" />
+                <span>
+                  {isEn
+                    ? "Publishing new products is locked until your store Activation, Payout details & KYC verification are approved."
+                    : "إضافة أو تفعيل المنتجات مغلق لحين استكمال بيانات التفعيل والتحصيل واعتماد توثيق الهوية."}
+                </span>
+              </div>
+              <button
+                suppressHydrationWarning
+                type="button"
+                onClick={() => setActiveTab("activation")}
+                className="px-4 py-2 rounded-full bg-[#141414] text-white text-xs font-extrabold hover:bg-[#A45A45] transition cursor-pointer shrink-0"
+              >
+                {isEn ? "Open Activation & Payouts" : "الانتقال إلى التفعيل والتحصيل"}
+              </button>
+            </div>
+          )}
+
           <div className="flex justify-between items-center">
             <h2 className="text-lg font-extrabold">
               {isEn
@@ -1082,7 +1212,12 @@ export default function VendorDashboardPage() {
             <button
               suppressHydrationWarning
               type="button"
+              disabled={!data.readiness?.ready}
               onClick={() => {
+                if (!data.readiness?.ready) {
+                  setActiveTab("activation");
+                  return;
+                }
                 const suffix = Date.now().toString().slice(-4);
                 setVariantsDraft([
                   {
@@ -1105,7 +1240,7 @@ export default function VendorDashboardPage() {
                 setShowAddProductEn(false);
                 setAddProductOpen(true);
               }}
-              className="px-5 py-2.5 rounded-full bg-[#141414] text-white text-xs font-extrabold hover:bg-[#A45A45] transition inline-flex items-center gap-1.5 cursor-pointer"
+              className="px-5 py-2.5 rounded-full bg-[#141414] text-white text-xs font-extrabold hover:bg-[#A45A45] disabled:opacity-45 disabled:cursor-not-allowed transition inline-flex items-center gap-1.5 cursor-pointer"
             >
               <Plus className="w-4 h-4" />
               <span>{isEn ? "Add New Product" : "إضافة منتج جديد"}</span>
@@ -1387,6 +1522,16 @@ export default function VendorDashboardPage() {
             ))
           )}
         </div>
+      )}
+
+      {activeTab === "activation" && (
+        <VendorActivationPanel
+          key={`${vendor.id}:${vendor.kycStatus}:${vendor.logoUrl}:${vendor.pickupAddress ?? ""}:${vendor.payoutDestination ?? ""}`}
+          vendor={vendor}
+          locale={locale}
+          showToast={showToast}
+          onSaved={loadDashboard}
+        />
       )}
 
       {activeTab === "settings" && (

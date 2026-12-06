@@ -26,6 +26,7 @@ import {
   sendEmailVerificationOtp,
   sendPasswordResetEmail,
   sendVendorActivationEmail,
+  sendVendorKycStatusEmail,
 } from "../src/lib/mailer";
 import {
   createPkcePair,
@@ -74,15 +75,24 @@ import {
   InMemorySlidingWindowStore,
 } from "../src/lib/rate-limit";
 import {
+  detectKycMagicBytes,
+  resolveSafeKycFile,
+} from "../src/lib/kyc-storage";
+import { evaluateVendorPublishingReadiness } from "../src/lib/vendor-onboarding";
+import {
+  adminVendorKycReviewSchema,
   checkoutSchema,
   createPromoSchema,
   emailOtpResendSchema,
   emailOtpVerifySchema,
   isSafeAssetUrl,
   loginSchema,
+  normalizePayoutDestination,
   parseLoginIdentifier,
   phoneOtpRequestSchema,
   phoneOtpVerifySchema,
+  vendorApplySchema,
+  vendorOnboardingSchema,
 } from "../src/lib/validations";
 import { POST as telegramWebhookPost } from "../src/app/api/telegram/webhook/route";
 
@@ -992,6 +1002,173 @@ describe("Security Hardening — Auth, XSS, Validation, Rate Limiting & Atomic S
       clearDevEmailOutboxForTests();
       (process.env as Record<string, string | undefined>).NODE_ENV = prevNodeEnv;
       process.env.SESSION_SECRET = prevSecret;
+    }
+  });
+
+  it("validates upgraded vendor application, payout/KYC onboarding schemas, publishing gate & private KYC file safety", async () => {
+    assert.equal(
+      vendorApplySchema.safeParse({
+        storeName: "Cairo Stitch",
+        ownerName: "Ali Mahmoud",
+        email: "ali@cairo.eg",
+        phone: "+20 100 123 4567",
+        pickupGovernorate: "Cairo",
+        targetAudience: "MEN",
+        socialHandle: "@cairostitch",
+        bio: "Egyptian heavyweight cotton hoodies & tees crafted in Cairo.",
+        returnPolicy: "14 days free exchange with tags.",
+        acceptedTerms: false,
+      }).success,
+      false
+    );
+
+    const validApply = vendorApplySchema.safeParse({
+      storeName: "Cairo Stitch",
+      ownerName: "Ali Mahmoud",
+      email: "  ALI@Cairo.EG ",
+      phone: "+20 100 123 4567",
+      pickupGovernorate: "Giza",
+      targetAudience: "WOMEN",
+      socialHandle: "@cairostitch",
+      bio: "Egyptian heavyweight cotton hoodies & tees crafted in Cairo.",
+      returnPolicy: "14 days free exchange with tags.",
+      acceptedTerms: true,
+    });
+    assert.equal(validApply.success, true);
+    if (validApply.success) {
+      assert.equal(validApply.data.email, "ali@cairo.eg");
+      assert.equal(validApply.data.phone, "01001234567");
+    }
+
+    assert.equal(
+      normalizePayoutDestination("INSTAPAY", "Brand.Pay@InstaPay"),
+      "brand.pay@instapay"
+    );
+    assert.equal(
+      normalizePayoutDestination("INSTAPAY", "+20 101 234 5678"),
+      "01012345678"
+    );
+    assert.equal(
+      normalizePayoutDestination("MOBILE_WALLET", "01099887766"),
+      "01099887766"
+    );
+    assert.equal(
+      normalizePayoutDestination("MOBILE_WALLET", "bad-wallet"),
+      null
+    );
+    assert.equal(
+      normalizePayoutDestination(
+        "BANK_TRANSFER",
+        "eg38 0019 0005 0000 0000 2631 8000 2"
+      ),
+      "EG380019000500000000263180002"
+    );
+    assert.equal(normalizePayoutDestination("BANK_TRANSFER", "DE1234"), null);
+
+    assert.equal(
+      vendorOnboardingSchema.safeParse({
+        logoUrl: "/uploads/logo.png",
+        pickupGovernorate: "Cairo",
+        pickupAddress: "14 Kasr El Nil Street, Floor 2, Downtown Cairo",
+        payoutMethod: "INSTAPAY",
+        payoutAccountName: "Ali Mahmoud Hassan",
+        payoutDestination: "alimahmoud@instapay",
+        kycNationalIdFrontUrl: "../../etc/passwd",
+      }).success,
+      false
+    );
+
+    const kycKey = `kyc_${crypto.randomUUID()}.png`;
+    assert.equal(
+      vendorOnboardingSchema.safeParse({
+        logoUrl: "/uploads/logo.png",
+        pickupGovernorate: "Cairo",
+        pickupAddress: "14 Kasr El Nil Street, Floor 2, Downtown Cairo",
+        payoutMethod: "INSTAPAY",
+        payoutAccountName: "Ali Mahmoud Hassan",
+        payoutDestination: "alimahmoud@instapay",
+        kycNationalIdFrontUrl: kycKey,
+      }).success,
+      true
+    );
+
+    const cleanPng = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+      "base64"
+    );
+    assert.equal(detectKycMagicBytes(cleanPng), "png");
+    assert.equal(
+      detectKycMagicBytes(Buffer.from("%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF")),
+      "pdf"
+    );
+    assert.equal(
+      detectKycMagicBytes(Buffer.from("<svg><script>alert(1)</script></svg>")),
+      null
+    );
+    assert.equal(resolveSafeKycFile("../secret.pdf"), null);
+    assert.equal(resolveSafeKycFile("logo.svg"), null);
+    assert.equal(resolveSafeKycFile(kycKey)?.contentType, "image/png");
+
+    assert.equal(
+      evaluateVendorPublishingReadiness({
+        status: "APPROVED",
+        logoUrl: "/uploads/logo.png",
+        pickupGovernorate: "Cairo",
+        pickupAddress: "14 Kasr El Nil",
+        payoutMethod: "INSTAPAY",
+        payoutAccountName: "Ali Mahmoud",
+        payoutDestination: "ali@instapay",
+        kycStatus: "PENDING_REVIEW",
+      }).ready,
+      false
+    );
+    assert.equal(
+      evaluateVendorPublishingReadiness({
+        status: "APPROVED",
+        logoUrl: "/uploads/logo.png",
+        pickupGovernorate: "Cairo",
+        pickupAddress: "14 Kasr El Nil",
+        payoutMethod: "INSTAPAY",
+        payoutAccountName: "Ali Mahmoud",
+        payoutDestination: "ali@instapay",
+        kycStatus: "VERIFIED",
+      }).ready,
+      true
+    );
+
+    assert.equal(
+      adminVendorKycReviewSchema.safeParse({ action: "REJECT", reason: "" })
+        .success,
+      false
+    );
+    assert.equal(
+      adminVendorKycReviewSchema.safeParse({
+        action: "REJECT",
+        reason: "ID photo blurry",
+      }).success,
+      true
+    );
+
+    const prevNodeEnv = process.env.NODE_ENV;
+    clearDevEmailOutboxForTests();
+    try {
+      (process.env as Record<string, string | undefined>).NODE_ENV = "test";
+      await sendVendorKycStatusEmail({
+        to: "vendor@khama.eg",
+        storeName: 'Brand <script>alert(1)</script>',
+        ownerName: "Owner",
+        decision: "REJECT",
+        reason: '<img src=x onerror=alert(1)> Blurry ID',
+        portalUrl: "https://mersal.eg/vendor",
+        locale: "en",
+      });
+      const outbox = getDevEmailOutboxForTests();
+      assert.equal(outbox.length, 1);
+      assert.equal(outbox[0]!.html.includes("<script>"), false);
+      assert.equal(outbox[0]!.html.includes("<img"), false);
+    } finally {
+      clearDevEmailOutboxForTests();
+      (process.env as Record<string, string | undefined>).NODE_ENV = prevNodeEnv;
     }
   });
 });

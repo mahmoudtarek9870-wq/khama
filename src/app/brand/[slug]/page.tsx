@@ -11,6 +11,26 @@ async function BrandLoader({ params }: { params: Promise<{ slug: string }> }) {
 
   const vendor = await prisma.vendor.findUnique({
     where: { slug },
+    select: {
+      id: true,
+      storeName: true,
+      storeNameEn: true,
+      slug: true,
+      logoUrl: true,
+      coverUrl: true,
+      bio: true,
+      bioEn: true,
+      returnPolicy: true,
+      returnPolicyEn: true,
+      socialHandle: true,
+      freeShippingThreshold: true,
+      status: true,
+      isVerified: true,
+      bayesianRating: true,
+      primaryStyleTag: true,
+      styleTagsJson: true,
+      priceTier: true,
+    },
   });
 
   if (!vendor || vendor.status !== "APPROVED") {

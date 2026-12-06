@@ -11,6 +11,22 @@ export async function GET(
     const { slug } = await context.params;
     const vendor = await prisma.vendor.findUnique({
       where: { slug },
+      select: {
+        id: true,
+        storeName: true,
+        storeNameEn: true,
+        slug: true,
+        logoUrl: true,
+        coverUrl: true,
+        bio: true,
+        bioEn: true,
+        returnPolicy: true,
+        returnPolicyEn: true,
+        socialHandle: true,
+        freeShippingThreshold: true,
+        status: true,
+        isVerified: true,
+      },
     });
 
     if (!vendor || vendor.status !== "APPROVED") {

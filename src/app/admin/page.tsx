@@ -21,29 +21,28 @@ import {
 import type { DiscountType, VendorStatus } from "@prisma/client";
 import { AdminOrdersPanel } from "@/components/AdminOrdersPanel";
 import { AdminTwoFactorPanel } from "@/components/AdminTwoFactorPanel";
+import {
+  AdminKycReviewPanel,
+  type AdminKycVendorRow,
+} from "@/components/AdminKycReviewPanel";
 import { useAuthCart } from "@/components/AuthCartProvider";
 import { useLocale } from "@/components/I18nProvider";
 import {
   VENDOR_STATUS_LABELS,
   VENDOR_STATUS_LABELS_EN,
   formatEGP,
+  getGovernorateLabel,
   localizeRecordLabel,
 } from "@/lib/constants";
+import { getProductGenderLabel, type ProductGender } from "@/lib/gender";
 
-interface AdminVendorRow {
-  id: string;
-  storeName: string;
-  storeNameEn?: string | null;
-  slug: string;
+interface AdminVendorRow extends AdminKycVendorRow {
   bio: string;
   bioEn?: string | null;
   socialHandle: string | null;
   commissionRate: number;
   telegramChatId: string | null;
   telegramNotificationsEnabled: boolean;
-  status: VendorStatus;
-  isVerified: boolean;
-  logoUrl: string;
   user: { name: string; email: string; phone: string; mustSetPassword?: boolean };
   _count: { products: number; vendorOrders: number };
 }
@@ -119,7 +118,7 @@ export default function AdminDashboardPage() {
   const [loading, setLoading] = useState(true);
   const [requires2faSetup, setRequires2faSetup] = useState(false);
   const [activeTab, setActiveTab] = useState<
-    "orders" | "brands" | "payouts" | "platform" | "audit"
+    "orders" | "brands" | "kyc" | "payouts" | "platform" | "audit"
   >("orders");
 
   const [auditLogs, setAuditLogs] = useState<AuditLogRow[]>([]);
@@ -416,6 +415,9 @@ export default function AdminDashboardPage() {
   }
 
   const pendingVendors = data.vendors.filter((v) => v.status === "PENDING");
+  const pendingKycVendors = data.vendors.filter(
+    (v) => v.kycStatus === "PENDING_REVIEW"
+  );
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 space-y-8">
@@ -445,11 +447,28 @@ export default function AdminDashboardPage() {
             </span>
           </Link>
           {pendingVendors.length > 0 && (
-            <span className="px-4 py-2 rounded-full bg-amber-100 text-amber-900 text-xs font-extrabold">
+            <button
+              suppressHydrationWarning
+              type="button"
+              onClick={() => setActiveTab("brands")}
+              className="px-4 py-2 rounded-full bg-amber-100 text-amber-900 text-xs font-extrabold cursor-pointer hover:bg-amber-200 transition"
+            >
               {isEn
                 ? `${pendingVendors.length} brand ${pendingVendors.length === 1 ? "application" : "applications"} pending review`
                 : `يوجد ${pendingVendors.length} طلب انضمام متجر بانتظار المراجعة`}
-            </span>
+            </button>
+          )}
+          {pendingKycVendors.length > 0 && (
+            <button
+              suppressHydrationWarning
+              type="button"
+              onClick={() => setActiveTab("kyc")}
+              className="px-4 py-2 rounded-full bg-sky-100 text-sky-900 text-xs font-extrabold cursor-pointer hover:bg-sky-200 transition"
+            >
+              {isEn
+                ? `${pendingKycVendors.length} KYC ${pendingKycVendors.length === 1 ? "submission" : "submissions"} to review`
+                : `يوجد ${pendingKycVendors.length} طلب توثيق هوية بانتظار المراجعة`}
+            </button>
           )}
         </div>
       </div>
@@ -513,6 +532,13 @@ export default function AdminDashboardPage() {
               ? `Stores Management (${data.vendors.length})`
               : `إدارة المتاجر (${data.vendors.length})`,
             icon: Store,
+          },
+          {
+            key: "kyc" as const,
+            label: isEn
+              ? `KYC Review (${pendingKycVendors.length})`
+              : `مراجعة التوثيق (${pendingKycVendors.length})`,
+            icon: ShieldCheck,
           },
           {
             key: "payouts" as const,
@@ -598,14 +624,63 @@ export default function AdminDashboardPage() {
                           locale
                         )}
                       </span>
+                      <span
+                        className={`px-2.5 py-0.5 rounded-full text-[11px] font-extrabold ${
+                          v.kycStatus === "VERIFIED"
+                            ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
+                            : v.kycStatus === "PENDING_REVIEW"
+                            ? "bg-sky-100 text-sky-900"
+                            : v.kycStatus === "REJECTED"
+                            ? "bg-red-100 text-red-700"
+                            : "bg-stone-100 text-stone-600"
+                        }`}
+                      >
+                        KYC: {v.kycStatus}
+                      </span>
                     </div>
                     <p className="text-xs text-stone-600 max-w-2xl">
                       {storeBio}
                     </p>
                     <p className="text-[11px] text-stone-500">
-                      {isEn ? "Owner: " : "المالك: "}
-                      {v.user.name} · <span dir="ltr">{v.user.phone}</span> ·{" "}
-                      <span dir="ltr">{v.socialHandle || v.slug}</span> ·{" "}
+                      {isEn ? "Founder: " : "المؤسس/المسؤول: "}
+                      <strong>{v.founderName || v.user.name}</strong> ·{" "}
+                      <span dir="ltr">{v.user.email}</span> ·{" "}
+                      <span dir="ltr">{v.user.phone}</span> ·{" "}
+                      <span dir="ltr">{v.socialHandle || v.slug}</span>
+                    </p>
+                    <p className="text-[11px] text-stone-500">
+                      {v.pickupGovernorate && (
+                        <>
+                          {isEn ? "Governorate: " : "المحافظة: "}
+                          <strong>
+                            {getGovernorateLabel(v.pickupGovernorate, locale)}
+                          </strong>{" "}
+                          ·{" "}
+                        </>
+                      )}
+                      {v.targetAudience && (
+                        <>
+                          {isEn ? "Audience: " : "الفئة: "}
+                          <strong>
+                            {getProductGenderLabel(
+                              v.targetAudience as ProductGender,
+                              locale
+                            )}
+                          </strong>{" "}
+                          ·{" "}
+                        </>
+                      )}
+                      {v.acceptedTermsAt && (
+                        <>
+                          {isEn ? "Terms Accepted: " : "قبول الشروط (10%): "}
+                          <span>
+                            {new Date(v.acceptedTermsAt).toLocaleDateString(
+                              isEn ? "en-EG" : "ar-EG"
+                            )}
+                          </span>{" "}
+                          ·{" "}
+                        </>
+                      )}
                       {isEn
                         ? `${v._count.products} products · ${v._count.vendorOrders} orders`
                         : `${v._count.products} منتج · ${v._count.vendorOrders} طلب`}
@@ -773,6 +848,17 @@ export default function AdminDashboardPage() {
                   )}
 
                   {v.status === "APPROVED" && (
+                    <button
+                      suppressHydrationWarning
+                      type="button"
+                      onClick={() => setActiveTab("kyc")}
+                      className="px-3.5 py-2 rounded-full border border-sky-200 bg-sky-50 text-sky-900 text-xs font-extrabold hover:bg-sky-100 cursor-pointer"
+                    >
+                      {isEn ? "Review KYC" : "مراجعة التوثيق"}
+                    </button>
+                  )}
+
+                  {v.status === "APPROVED" && (
                     <Link
                       href={`/brand/${v.slug}`}
                       className="px-3.5 py-2 rounded-full border border-[#E6E0D6] text-xs font-bold hover:border-[#141414]"
@@ -785,6 +871,16 @@ export default function AdminDashboardPage() {
             );
           })}
         </div>
+      )}
+
+      {activeTab === "kyc" && (
+        <AdminKycReviewPanel
+          vendors={data.vendors}
+          locale={locale}
+          localize={localize}
+          showToast={showToast}
+          onUpdated={loadDashboard}
+        />
       )}
 
       {activeTab === "payouts" && (

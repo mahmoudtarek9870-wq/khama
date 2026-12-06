@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { requireVendorSession } from "@/lib/auth";
 import { assertSameOrigin, parseJsonBody } from "@/lib/http";
 import { productGenderSchema } from "@/lib/validations";
+import { assertVendorCanPublish } from "@/lib/vendor-onboarding";
 
 const updateProductSchema = z.object({
   isActive: z.boolean().optional(),
@@ -58,6 +59,11 @@ export async function PATCH(
     }
     if (product.vendorId !== auth.vendor.id) {
       return NextResponse.json({ error: "غير مصرح بتعديل هذا المنتج" }, { status: 403 });
+    }
+
+    if (parsed.data.isActive === true) {
+      const onboardingGateError = await assertVendorCanPublish(auth.vendor.id);
+      if (onboardingGateError) return onboardingGateError;
     }
 
     let nextSizeChartJson: string | undefined;

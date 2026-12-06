@@ -4,6 +4,7 @@ import { requireVendorSession } from "@/lib/auth";
 import { roundMoney } from "@/lib/constants";
 import { formatOutfitDTO, OUTFIT_QUERY_INCLUDE } from "@/lib/outfits";
 import { TelegramService } from "@/lib/telegram";
+import { evaluateVendorPublishingReadiness } from "@/lib/vendor-onboarding";
 
 export async function GET() {
   try {
@@ -137,6 +138,7 @@ export async function GET() {
 
     return NextResponse.json({
       vendor: { ...vendor, telegramLinkToken },
+      readiness: evaluateVendorPublishingReadiness(vendor),
       kpis: {
         totalSales,
         totalCommission,
