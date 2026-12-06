@@ -26,9 +26,11 @@ function getMaxOpenCodOrders(): number {
 function isTransientSqliteWriteConflict(err: unknown): boolean {
   if (!err || typeof err !== "object") return false;
   const code = (err as { code?: unknown }).code;
-  if (code === "P2034") return true;
+  if (code === "P2034" || code === "P2028" || code === "P1008") return true;
   const msg = err instanceof Error ? err.message : "";
-  return /database is locked|SQLITE_BUSY|write conflict|deadlock/i.test(msg);
+  return /database is locked|SQLITE_BUSY|write conflict|deadlock|unable to start a transaction|transaction already closed|timed out/i.test(
+    msg
+  );
 }
 
 export async function POST(request: NextRequest) {
@@ -94,7 +96,8 @@ export async function POST(request: NextRequest) {
     }
 
     const executeCheckout = async () =>
-      prisma.$transaction(async (tx) => {
+      prisma.$transaction(
+        async (tx) => {
         // 1-6. Compute fresh prices, stock checks, per-vendor shipping, promo allocation, commission & payout
         const quote = await computeCartQuote(tx, {
           items: input.items,
@@ -194,10 +197,10 @@ export async function POST(request: NextRequest) {
         }
       }
 
-      const orderNumber = `KHM-${Date.now().toString().slice(-6)}${crypto.randomInt(
-        10,
-        99
-      )}`;
+      const orderNumber = `KHM-${Date.now().toString().slice(-6)}-${crypto
+        .randomBytes(2)
+        .toString("hex")
+        .toUpperCase()}`;
 
       // 7b. Create 1 Master Order + N VendorOrders + OrderItems
       const isTransfer =
@@ -323,10 +326,13 @@ export async function POST(request: NextRequest) {
           },
         },
       });
-    });
+        },
+        { maxWait: 10000, timeout: 15000 }
+      );
 
     let order;
-    for (let attempt = 0; attempt < 4; attempt += 1) {
+    const maxAttempts = 15;
+    for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
       try {
         order = await executeCheckout();
         break;
@@ -334,10 +340,11 @@ export async function POST(request: NextRequest) {
         if (
           !(err instanceof CheckoutBusinessError) &&
           isTransientSqliteWriteConflict(err) &&
-          attempt < 3
+          attempt < maxAttempts - 1
         ) {
+          const jitterMax = Math.min(240, 45 * (attempt + 1));
           await new Promise((r) =>
-            setTimeout(r, 25 + Math.floor(Math.random() * 45))
+            setTimeout(r, 25 + Math.floor(Math.random() * jitterMax))
           );
           continue;
         }

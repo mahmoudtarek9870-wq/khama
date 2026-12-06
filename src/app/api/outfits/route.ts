@@ -20,7 +20,7 @@ export async function GET(request: NextRequest) {
     const includeUnavailable = sp.get("includeUnavailable") !== "0";
     const rawLimit = sp.get("limit");
     const parsedLimit =
-      rawLimit && !Number.isNaN(Number(rawLimit))
+      rawLimit && Number.isFinite(Number(rawLimit))
         ? Math.min(50, Math.max(1, Math.floor(Number(rawLimit))))
         : undefined;
 

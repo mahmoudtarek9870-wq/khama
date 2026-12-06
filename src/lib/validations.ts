@@ -521,8 +521,17 @@ export const vendorProductCreateSchema = z.object({
 });
 
 export const vendorVariantUpdateSchema = z.object({
-  stockQuantity: z.number().int().min(0, "المخزون لا يمكن أن يكون سالباً"),
-  priceOverride: z.number().positive().optional().nullable(),
+  stockQuantity: z
+    .number()
+    .int()
+    .min(0, "المخزون لا يمكن أن يكون سالباً")
+    .max(100000, "الحد الأقصى للمخزون هو 100,000"),
+  priceOverride: z
+    .number()
+    .positive("السعر يجب أن يكون أكبر من صفر")
+    .max(500000, "السعر يتجاوز الحد المسموح")
+    .optional()
+    .nullable(),
 });
 
 export const vendorSettingsSchema = z.object({
@@ -531,7 +540,12 @@ export const vendorSettingsSchema = z.object({
   returnPolicy: z.string().trim().min(5),
   returnPolicyEn: optionalEnText(1000),
   storeNameEn: optionalEnText(120),
-  freeShippingThreshold: z.number().min(0).optional().nullable(),
+  freeShippingThreshold: z
+    .number()
+    .min(0, "حد الشحن المجاني لا يمكن أن يكون سالباً")
+    .max(500000, "حد الشحن المجاني يتجاوز الحد المسموح")
+    .optional()
+    .nullable(),
   telegramChatId: z.string().trim().max(64).optional().nullable(),
   telegramNotificationsEnabled: z.boolean().optional(),
 });
@@ -545,8 +559,15 @@ export const createPromoSchema = z
       .max(24)
       .transform((v) => v.toUpperCase().replace(/\s+/g, "")),
     discountType: z.enum(["PERCENT", "FIXED"]),
-    discountValue: z.number().positive("قيمة الخصم يجب أن تكون موجبة"),
-    minOrderValue: z.number().min(0).default(0),
+    discountValue: z
+      .number()
+      .positive("قيمة الخصم يجب أن تكون موجبة")
+      .max(500000, "قيمة الخصم تتجاوز الحد المسموح"),
+    minOrderValue: z
+      .number()
+      .min(0, "الحد الأدنى للطلب لا يمكن أن يكون سالباً")
+      .max(500000, "الحد الأدنى للطلب يتجاوز الحد المسموح")
+      .default(0),
     maxUses: z.number().int().min(1).max(100000).optional().nullable(),
     vendorId: z.string().optional().nullable(),
   })

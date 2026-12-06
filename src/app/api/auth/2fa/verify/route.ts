@@ -41,6 +41,14 @@ export async function POST(request: NextRequest) {
     });
     if (limitCheck.response) return limitCheck.response;
 
+    const accountLimitCheck = checkRateLimit({
+      key: `2fa-verify-user:${challenge.userId}`,
+      limit: 8,
+      windowMs: 15 * 60 * 1000,
+      message: "تم تجاوز عدد محاولات كود التحقق الثنائي لهذا الحساب. يرجى الانتظار والمحاولة لاحقاً",
+    });
+    if (accountLimitCheck.response) return accountLimitCheck.response;
+
     const json = await parseJsonBody(request);
     if (json.errorResponse) return json.errorResponse;
 

@@ -93,6 +93,8 @@ import {
   phoneOtpVerifySchema,
   vendorApplySchema,
   vendorOnboardingSchema,
+  vendorSettingsSchema,
+  vendorVariantUpdateSchema,
 } from "../src/lib/validations";
 import { POST as telegramWebhookPost } from "../src/app/api/telegram/webhook/route";
 
@@ -222,12 +224,42 @@ describe("Security Hardening — Auth, XSS, Validation, Rate Limiting & Atomic S
     });
     assert.equal(oversized.success, false);
 
-    // Promo percentage capped at 100
+    // Promo percentage capped at 100 & numeric bounds enforced across promo/variant/settings schemas
     assert.equal(
       createPromoSchema.safeParse({
         code: "BAD200",
         discountType: "PERCENT",
         discountValue: 150,
+      }).success,
+      false
+    );
+    assert.equal(
+      createPromoSchema.safeParse({
+        code: "HUGEFIX",
+        discountType: "FIXED",
+        discountValue: 9_000_000,
+      }).success,
+      false
+    );
+    assert.equal(
+      vendorVariantUpdateSchema.safeParse({
+        stockQuantity: 9_000_000,
+        priceOverride: 500,
+      }).success,
+      false
+    );
+    assert.equal(
+      vendorVariantUpdateSchema.safeParse({
+        stockQuantity: 5,
+        priceOverride: 9_000_000,
+      }).success,
+      false
+    );
+    assert.equal(
+      vendorSettingsSchema.safeParse({
+        bio: "Short studio brand bio here",
+        returnPolicy: "14 days exchange",
+        freeShippingThreshold: 9_000_000,
       }).success,
       false
     );

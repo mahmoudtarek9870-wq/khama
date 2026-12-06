@@ -55,15 +55,15 @@ export async function GET(request: NextRequest) {
       : undefined;
 
     const minPrice =
-      minPriceParam && !Number.isNaN(Number(minPriceParam))
+      minPriceParam && Number.isFinite(Number(minPriceParam))
         ? Number(minPriceParam)
         : undefined;
     const maxPrice =
-      maxPriceParam && !Number.isNaN(Number(maxPriceParam))
+      maxPriceParam && Number.isFinite(Number(maxPriceParam))
         ? Number(maxPriceParam)
         : undefined;
     const rawLimit =
-      limitParam && !Number.isNaN(Number(limitParam))
+      limitParam && Number.isFinite(Number(limitParam))
         ? Number(limitParam)
         : undefined;
     const limit =
@@ -161,16 +161,19 @@ export async function POST(request: NextRequest) {
     let resolvedSizeChartJson = JSON.stringify(defaultSizeChartObj);
     if (data.sizeChartJson) {
       try {
-        const parsedChart = JSON.parse(data.sizeChartJson) as Record<
-          string,
-          unknown
-        >;
-        resolvedSizeChartJson = JSON.stringify({
-          ...parsedChart,
-          ...(data.cutType ? { cutType: data.cutType } : {}),
-        });
+        const parsedChart = JSON.parse(data.sizeChartJson) as unknown;
+        if (
+          parsedChart &&
+          typeof parsedChart === "object" &&
+          !Array.isArray(parsedChart)
+        ) {
+          resolvedSizeChartJson = JSON.stringify({
+            ...(parsedChart as Record<string, unknown>),
+            ...(data.cutType ? { cutType: data.cutType } : {}),
+          });
+        }
       } catch {
-        resolvedSizeChartJson = data.sizeChartJson;
+        resolvedSizeChartJson = JSON.stringify(defaultSizeChartObj);
       }
     }
 

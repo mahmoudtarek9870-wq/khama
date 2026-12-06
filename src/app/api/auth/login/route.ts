@@ -74,6 +74,16 @@ export async function POST(request: NextRequest) {
     });
     if (acctLimit.response) return acctLimit.response;
 
+    // Independent of X-Forwarded-For so header spoofing cannot reset per-account lockout
+    const globalAcctLimit = checkRateLimit({
+      key: `login-acct-global:${identifierType}:${identifierValue}`,
+      limit: 20,
+      windowMs: LOGIN_WINDOW_MS,
+      message:
+        "تم تجاوز عدد محاولات تسجيل الدخول لهذا الحساب مؤقتاً. يرجى المحاولة بعد قليل",
+    });
+    if (globalAcctLimit.response) return globalAcctLimit.response;
+
     let user = null;
     if (identifierType === "email") {
       user = await prisma.user.findUnique({

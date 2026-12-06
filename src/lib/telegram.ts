@@ -71,9 +71,10 @@ export class TelegramService {
 
       return { ok: true };
     } catch (err) {
-      const msg =
+      const rawMsg =
         err instanceof Error ? err.message : "خطأ غير متوقع في الاتصال بتليجرام";
-      return { ok: false, error: msg };
+      const safeMsg = rawMsg.replace(/bot[^/\s]+/gi, "bot[REDACTED]");
+      return { ok: false, error: safeMsg };
     }
   }
 

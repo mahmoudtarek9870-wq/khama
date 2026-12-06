@@ -88,11 +88,16 @@ async function loginAs(email: string, password = "khama123"): Promise<CookieJar>
 
 async function registerAndVerifyUser(
   jar: CookieJar,
-  params: { name: string; email: string; phone: string; password: string }
+  params: { name: string; email: string; phone: string; password: string },
+  xForwardedFor?: string
 ): Promise<string> {
+  const regHeaders: Record<string, string> = {
+    "Content-Type": "application/json",
+  };
+  if (xForwardedFor) regHeaders["x-forwarded-for"] = xForwardedFor;
   const regRes = await api(jar, "/api/auth/register", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: regHeaders,
     body: JSON.stringify(params),
   });
   assert.equal(regRes.status, 201, `Register failed: ${regRes.text}`);
@@ -1881,7 +1886,433 @@ async function run() {
     });
     assert.equal(payoutAuditAfter, payoutAuditBefore + 1);
 
-    console.log("✅ ALL 26 SECURITY HTTP REGRESSION ASSERTIONS PASSED!");
+    console.log(
+      "2️⃣7️⃣ Verifying adversarial attack simulations (numeric tampering, price/payment tampering, mass assignment, 10x burst concurrency, IP-spoof brute-force, XSS/URL, fake JPG)..."
+    );
+
+    // A) Numeric & Quantity tampering (-1, 0, 0.5, excessive variant/promo bounds, non-finite query)
+    for (const badQty of [-1, 0, 0.5, 51]) {
+      const quoteBadQty = await api(buyerJar, "/api/cart/quote", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          governorate: "Cairo",
+          items: [{ variantId: pSecVariantId, quantity: badQty }],
+        }),
+      });
+      assert.equal(
+        quoteBadQty.status,
+        400,
+        `Expected 400 on /api/cart/quote quantity=${badQty}, got ${quoteBadQty.status}`
+      );
+    }
+
+    const negCheckout = await api(secCheckoutJar, "/api/checkout", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        customerName: "Tamper Buyer",
+        customerPhone: secPhone,
+        shippingAddress: "القاهرة - مصر الجديدة",
+        governorate: "Cairo",
+        paymentMethod: "COD",
+        paymentScope: "NONE",
+        items: [{ variantId: pSecVariantId, quantity: -1 }],
+      }),
+    });
+    assert.equal(negCheckout.status, 400);
+
+    const hugeVariantPatch = await api(
+      cairoJar,
+      `/api/vendor/variants/${pSecVariantId}`,
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ stockQuantity: 9999999, priceOverride: 9999999 }),
+      }
+    );
+    assert.equal(hugeVariantPatch.status, 400);
+
+    const hugePromoRes = await api(adminJar, "/api/admin/promos", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        code: `BIG${suffix.toUpperCase()}`,
+        discountType: "FIXED",
+        discountValue: 9999999,
+        minOrderValue: 0,
+      }),
+    });
+    assert.equal(hugePromoRes.status, 400);
+
+    const infQueryRes = await api(
+      null,
+      "/api/products?minPrice=Infinity&limit=Infinity"
+    );
+    assert.equal(infQueryRes.status, 200);
+
+    // B) Client-side price/shipping/discount tampering & fake paymentStatus="PAID" ignored
+    const tamperEmail = `tamper-${suffix}@khama.eg`;
+    const tamperPhone = `0106${String(crypto.randomInt(1000000, 9999999))}`;
+    const tamperJar = new CookieJar();
+    const tamperUserId = await registerAndVerifyUser(
+      tamperJar,
+      {
+        name: '<script>alert(1)</script> Tamper User',
+        email: tamperEmail,
+        phone: tamperPhone,
+        password: "TamperPass123",
+      },
+      "198.51.100.219"
+    );
+    createdUserIds.push(tamperUserId);
+
+    // C) Mass assignment verification on newly registered user (ignores role: "ADMIN", verified flags)
+    const massAssignEmail = `mass-${suffix}@khama.eg`;
+    const massAssignPhone = `0116${String(crypto.randomInt(1000000, 9999999))}`;
+    const massRes = await api(null, "/api/auth/register", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-forwarded-for": "198.51.100.220",
+      },
+      body: JSON.stringify({
+        name: "Privilege Test User",
+        email: massAssignEmail,
+        phone: massAssignPhone,
+        password: "SafePass123",
+        role: "ADMIN",
+        isActive: false,
+        emailVerifiedAt: new Date().toISOString(),
+        phoneVerifiedAt: new Date().toISOString(),
+      }),
+    });
+    assert.equal(massRes.status, 201);
+    const massUser = await prisma.user.findUniqueOrThrow({
+      where: { email: massAssignEmail },
+      select: {
+        id: true,
+        role: true,
+        isActive: true,
+        emailVerifiedAt: true,
+        phoneVerifiedAt: true,
+      },
+    });
+    createdUserIds.push(massUser.id);
+    assert.equal(massUser.role, "CUSTOMER");
+    assert.equal(massUser.isActive, true);
+    assert.equal(massUser.emailVerifiedAt, null);
+    assert.equal(massUser.phoneVerifiedAt, null);
+
+    await prisma.user.update({
+      where: { id: tamperUserId },
+      data: { phoneVerifiedAt: new Date() },
+    });
+
+    const forgedOrderRes = await api(tamperJar, "/api/checkout", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        customerName: '<script>alert("xss")</script> Customer',
+        customerPhone: tamperPhone,
+        shippingAddress: "الجيزة - المهندسين شارع جامعة الدول",
+        governorate: "Cairo",
+        paymentMethod: "COD",
+        paymentScope: "NONE",
+        items: [{ variantId: pSecVariantId, quantity: 1 }],
+        // Adversarial extra fields client tries to inject:
+        subtotalAmount: 1,
+        shippingTotal: 0,
+        discountAmount: 9999,
+        totalAmount: 1,
+        unitPrice: 1,
+        paymentStatus: "PAID",
+        status: "CONFIRMED",
+        paymentVerificationStatus: "APPROVED",
+      }),
+    });
+    assert.equal(
+      forgedOrderRes.status,
+      201,
+      `Expected server-priced checkout 201, got ${forgedOrderRes.status}: ${forgedOrderRes.text}`
+    );
+    const forgedOrderId = (forgedOrderRes.json as { order: { id: string } }).order.id;
+    createdOrderIds.push(forgedOrderId);
+
+    const dbForgedOrder = await prisma.order.findUniqueOrThrow({
+      where: { id: forgedOrderId },
+      select: {
+        subtotalAmount: true,
+        discountAmount: true,
+        totalAmount: true,
+        paymentStatus: true,
+        status: true,
+        paymentVerificationStatus: true,
+        confirmedAt: true,
+      },
+    });
+    assert.equal(dbForgedOrder.subtotalAmount, 500);
+    assert.equal(dbForgedOrder.discountAmount, 0);
+    assert.ok(dbForgedOrder.totalAmount >= 500);
+    assert.equal(dbForgedOrder.paymentStatus, "PENDING");
+    assert.equal(dbForgedOrder.status, "PENDING_CONFIRMATION");
+    assert.equal(dbForgedOrder.paymentVerificationStatus, "NOT_REQUIRED");
+    assert.equal(dbForgedOrder.confirmedAt, null);
+
+    // D) XSS / javascript: URL rejection across SVG, upload, and checkout endpoints
+    const xssBrandSvg = await api(
+      null,
+      "/api/brand-svg?kind=logo&name=%3Cscript%3Ealert(1)%3C/script%3E"
+    );
+    assert.equal(xssBrandSvg.status, 200);
+    assert.equal(xssBrandSvg.text.toLowerCase().includes("<script"), false);
+    assert.ok(xssBrandSvg.headers.get("content-security-policy")?.includes("sandbox"));
+
+    const jsUrlCheckout = await api(tamperJar, "/api/checkout", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        customerName: "Bad URL User",
+        customerPhone: tamperPhone,
+        shippingAddress: "القاهرة - مدينة نصر",
+        governorate: "Cairo",
+        paymentMethod: "INSTAPAY",
+        paymentScope: "FULL",
+        paymentReceiptUrl: "javascript:alert(1)",
+        items: [{ variantId: pSecVariantId, quantity: 1 }],
+      }),
+    });
+    assert.equal(jsUrlCheckout.status, 400);
+
+    // E) Fake .jpg upload containing <script>alert(1)</script> rejected cleanly (400)
+    const fakeJpgBytes = Buffer.from("<script>alert(1)</script>fakejpegdata");
+    const fakeAssetFd = new FormData();
+    fakeAssetFd.append(
+      "file",
+      new Blob([fakeJpgBytes], { type: "image/jpeg" }),
+      "exploit.jpg"
+    );
+    const fakeAssetUp = await api(cairoJar, "/api/upload", {
+      method: "POST",
+      body: fakeAssetFd,
+    });
+    assert.equal(fakeAssetUp.status, 400);
+
+    const fakeKycFd = new FormData();
+    fakeKycFd.append("docType", "national_id_front");
+    fakeKycFd.append(
+      "file",
+      new Blob([fakeJpgBytes], { type: "image/jpeg" }),
+      "exploit-kyc.jpg"
+    );
+    const fakeKycUp = await api(newVendorJar, "/api/vendor/kyc/upload", {
+      method: "POST",
+      body: fakeKycFd,
+    });
+    assert.equal(fakeKycUp.status, 400);
+
+    // F) IP-spoofing X-Forwarded-For rotation cannot bypass account brute-force limit
+    const spoofTarget = `spoof-target-${suffix}@khama.eg`;
+    for (let i = 1; i <= 20; i++) {
+      await api(null, "/api/auth/login", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-forwarded-for": `203.0.113.${i}`,
+        },
+        body: JSON.stringify({ email: spoofTarget, password: "WrongPassword99" }),
+      });
+    }
+    const spoofedBlocked = await api(null, "/api/auth/login", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-forwarded-for": "203.0.113.250",
+      },
+      body: JSON.stringify({ email: spoofTarget, password: "WrongPassword99" }),
+    });
+    assert.equal(
+      spoofedBlocked.status,
+      429,
+      "Global per-account lockout must block rotated X-Forwarded-For brute-force"
+    );
+
+    // G) 10-parallel concurrency burst tests on PromoCode (maxUses=1) & ProductVariant (stockQuantity=1)
+    const burstPromoCode = `BURST10${suffix.toUpperCase()}`;
+    const burstPromoCreate = await api(adminJar, "/api/admin/promos", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        code: burstPromoCode,
+        discountType: "FIXED",
+        discountValue: 50,
+        minOrderValue: 100,
+        maxUses: 1,
+      }),
+    });
+    assert.equal(burstPromoCreate.status, 201);
+    const burstPromoId = (burstPromoCreate.json as { promo: { id: string } }).promo.id;
+    createdPromoIds.push(burstPromoId);
+
+    const burstProd = await prisma.product.create({
+      data: {
+        vendorId: cairoVendor.id,
+        categoryId: cat.id,
+        title: `Burst Concurrency Product ${suffix}`,
+        slug: `burst-conc-${suffix}`,
+        description: "Testing 10-request parallel race on promo and stock.",
+        basePrice: 600,
+        sizeChartJson: "{}",
+        isActive: true,
+        variants: {
+          create: [
+            {
+              size: ProductSize.M,
+              colorName: "أسود",
+              colorHex: "#141414",
+              sku: `BSTP-${suffix}`,
+              stockQuantity: 20,
+            },
+            {
+              size: ProductSize.L,
+              colorName: "أبيض",
+              colorHex: "#FFFFFF",
+              sku: `BSTS-${suffix}`,
+              stockQuantity: 1,
+            },
+          ],
+        },
+      },
+      include: { variants: true },
+    });
+    createdProductIds.push(burstProd.id);
+    const promoBurstVariant = burstProd.variants.find((v) => v.size === ProductSize.M)!;
+    const stockBurstVariant = burstProd.variants.find((v) => v.size === ProductSize.L)!;
+
+    const burstPromoPhone = `0127${String(crypto.randomInt(1000000, 9999999))}`;
+    const burstPromoJar = new CookieJar();
+    const burstPromoUserId = await registerAndVerifyUser(
+      burstPromoJar,
+      {
+        name: "Burst Promo Runner",
+        email: `burst-promo-${suffix}@khama.eg`,
+        phone: burstPromoPhone,
+        password: "BurstUser123",
+      },
+      "198.51.100.221"
+    );
+    createdUserIds.push(burstPromoUserId);
+    await prisma.user.update({
+      where: { id: burstPromoUserId },
+      data: { phoneVerifiedAt: new Date() },
+    });
+
+    const promoBurstResults = await Promise.all(
+      Array.from({ length: 10 }, () =>
+        api(burstPromoJar, "/api/checkout", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-forwarded-for": "198.51.100.221",
+          },
+          body: JSON.stringify({
+            customerName: "Burst Promo Runner",
+            customerPhone: burstPromoPhone,
+            shippingAddress: "القاهرة - المعادي",
+            governorate: "Cairo",
+            paymentMethod: "COD",
+            paymentScope: "NONE",
+            promoCode: burstPromoCode,
+            items: [{ variantId: promoBurstVariant.id, quantity: 1 }],
+          }),
+        })
+      )
+    );
+    for (const r of promoBurstResults) {
+      const oid = (r.json as { order?: { id?: string } } | null)?.order?.id;
+      if (r.status === 201 && oid) createdOrderIds.push(oid);
+    }
+    const promoBurstStatuses = promoBurstResults.map((r) => r.status);
+    const promoWins = promoBurstStatuses.filter((s) => s === 201).length;
+    const promoConflicts = promoBurstStatuses.filter((s) => s === 409).length;
+    assert.equal(
+      promoWins,
+      1,
+      `Expected strictly 1 winner in 10x promo race, got statuses=${JSON.stringify(promoBurstStatuses)}`
+    );
+    assert.equal(
+      promoConflicts,
+      9,
+      `Expected strictly 9 HTTP 409 rejections in 10x promo race, got statuses=${JSON.stringify(promoBurstStatuses)}`
+    );
+    const burstPromoAfter = await prisma.promoCode.findUniqueOrThrow({
+      where: { id: burstPromoId },
+      select: { usedCount: true },
+    });
+    assert.equal(burstPromoAfter.usedCount, 1);
+
+    const burstStockPhone = `0157${String(crypto.randomInt(1000000, 9999999))}`;
+    const burstStockJar = new CookieJar();
+    const burstStockUserId = await registerAndVerifyUser(
+      burstStockJar,
+      {
+        name: "Burst Stock Runner",
+        email: `burst-stock-${suffix}@khama.eg`,
+        phone: burstStockPhone,
+        password: "BurstUser123",
+      },
+      "198.51.100.222"
+    );
+    createdUserIds.push(burstStockUserId);
+    await prisma.user.update({
+      where: { id: burstStockUserId },
+      data: { phoneVerifiedAt: new Date() },
+    });
+
+    const stockBurstResults = await Promise.all(
+      Array.from({ length: 10 }, () =>
+        api(burstStockJar, "/api/checkout", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-forwarded-for": "198.51.100.222",
+          },
+          body: JSON.stringify({
+            customerName: "Burst Stock Runner",
+            customerPhone: burstStockPhone,
+            shippingAddress: "الجيزة - الدقي",
+            governorate: "Giza",
+            paymentMethod: "COD",
+            paymentScope: "NONE",
+            items: [{ variantId: stockBurstVariant.id, quantity: 1 }],
+          }),
+        })
+      )
+    );
+    for (const r of stockBurstResults) {
+      const oid = (r.json as { order?: { id?: string } } | null)?.order?.id;
+      if (r.status === 201 && oid) createdOrderIds.push(oid);
+    }
+    const stockBurstStatuses = stockBurstResults.map((r) => r.status);
+    const stockWins = stockBurstStatuses.filter((s) => s === 201).length;
+    const stockConflicts = stockBurstStatuses.filter((s) => s === 409).length;
+    assert.equal(
+      stockWins,
+      1,
+      `Expected strictly 1 winner in 10x stock race, got statuses=${JSON.stringify(stockBurstStatuses)}`
+    );
+    assert.equal(
+      stockConflicts,
+      9,
+      `Expected strictly 9 HTTP 409 rejections in 10x stock race, got statuses=${JSON.stringify(stockBurstStatuses)}`
+    );
+    const burstStockVariantAfter = await prisma.productVariant.findUniqueOrThrow({
+      where: { id: stockBurstVariant.id },
+      select: { stockQuantity: true },
+    });
+    assert.equal(burstStockVariantAfter.stockQuantity, 0);
+
+    console.log("✅ ALL 27 SECURITY HTTP REGRESSION ASSERTIONS PASSED!");
   } finally {
     await prisma.emailOtp.deleteMany({
       where: { createdAt: { gte: testStartedAt } },

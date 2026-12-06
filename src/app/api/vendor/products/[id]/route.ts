@@ -69,14 +69,19 @@ export async function PATCH(
     let nextSizeChartJson: string | undefined;
     if (parsed.data.cutType) {
       try {
-        const parsedChart = JSON.parse(product.sizeChartJson) as Record<
-          string,
-          unknown
-        >;
-        nextSizeChartJson = JSON.stringify({
-          ...parsedChart,
-          cutType: parsed.data.cutType,
-        });
+        const parsedChart = JSON.parse(product.sizeChartJson) as unknown;
+        if (
+          parsedChart &&
+          typeof parsedChart === "object" &&
+          !Array.isArray(parsedChart)
+        ) {
+          nextSizeChartJson = JSON.stringify({
+            ...(parsedChart as Record<string, unknown>),
+            cutType: parsed.data.cutType,
+          });
+        } else {
+          throw new Error("Invalid sizeChartJson object");
+        }
       } catch {
         nextSizeChartJson = JSON.stringify({
           cutType: parsed.data.cutType,

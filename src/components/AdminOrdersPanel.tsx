@@ -522,7 +522,7 @@ export function AdminOrdersPanel() {
                           <strong>{order.customerName}</strong>
                         </span>
                         <a
-                          href={`tel:${order.customerPhone}`}
+                          href={`tel:${order.customerPhone.replace(/[^\d+]/g, "")}`}
                           className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white border border-[#E6E0D6] font-mono font-bold hover:border-[#141414]"
                         >
                           <Phone className="w-3 h-3 text-[#A45A45]" />
