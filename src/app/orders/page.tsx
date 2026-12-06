@@ -4,6 +4,7 @@ import React, { Suspense, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
+  AlertTriangle,
   ArrowLeft,
   ArrowRight,
   CheckCircle2,
@@ -11,6 +12,7 @@ import {
   RefreshCw,
   Truck,
   X,
+  XCircle,
 } from "lucide-react";
 import type {
   CourierName,
@@ -122,6 +124,18 @@ interface MasterOrderDTO {
   vendorOrders: VendorOrderDTO[];
 }
 
+const CANCELLABLE_SUBORDER_STATUSES = new Set<VendorOrderStatus>([
+  "PENDING_CONFIRMATION",
+  "CONFIRMED",
+  "READY_FOR_PICKUP",
+]);
+
+const BLOCKED_AFTER_SHIPPED_STATUSES = new Set<VendorOrderStatus>([
+  "SHIPPED",
+  "DELIVERED",
+  "RETURNED",
+]);
+
 function OrdersContent() {
   const { user, switchDemoRole, showToast } = useAuthCart();
   const { locale, localize } = useLocale();
@@ -142,6 +156,16 @@ function OrdersContent() {
   const [requestedSize, setRequestedSize] = useState<ProductSize>("L");
   const [reason, setReason] = useState("");
   const [submittingReturn, setSubmittingReturn] = useState(false);
+
+  const [cancelTarget, setCancelTarget] = useState<{
+    orderId: string;
+    orderNumber: string;
+    vendorOrderId?: string;
+    storeName?: string;
+    paidAmount: number;
+  } | null>(null);
+  const [cancelReason, setCancelReason] = useState("");
+  const [cancellingOrder, setCancellingOrder] = useState(false);
 
   const loadOrders = useCallback(async () => {
     await Promise.resolve();
@@ -226,6 +250,61 @@ function OrdersContent() {
       );
     } finally {
       setSubmittingReturn(false);
+    }
+  };
+
+  const openCancelModal = (params: {
+    orderId: string;
+    orderNumber: string;
+    vendorOrderId?: string;
+    storeName?: string;
+    paidAmount: number;
+  }) => {
+    setCancelReason("");
+    setCancelTarget(params);
+  };
+
+  const handleConfirmCancel = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!cancelTarget) return;
+    setCancellingOrder(true);
+    try {
+      const res = await fetch(`/api/orders/${cancelTarget.orderId}/cancel`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          vendorOrderId: cancelTarget.vendorOrderId,
+          reason: cancelReason.trim() || undefined,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(
+          data.error ||
+            (isEn ? "Unable to cancel order" : "تعذر إلغاء الطلب حالياً"),
+          "error"
+        );
+        return;
+      }
+
+      showToast(
+        cancelTarget.vendorOrderId
+          ? isEn
+            ? "Store shipment cancelled and stock restored"
+            : "تم إلغاء الشحنة وإرجاع المخزون بنجاح"
+          : isEn
+          ? "Order cancelled and stock restored"
+          : "تم إلغاء الطلب وإرجاع المخزون بنجاح"
+      );
+      setCancelTarget(null);
+      await loadOrders();
+    } catch {
+      showToast(
+        isEn ? "An error occurred while cancelling" : "حدث خطأ أثناء إلغاء الطلب",
+        "error"
+      );
+    } finally {
+      setCancellingOrder(false);
     }
   };
 
@@ -329,11 +408,23 @@ function OrdersContent() {
         </div>
       ) : (
         <div className="space-y-8">
-          {orders.map((order) => (
-            <section
-              key={order.id}
-              className="bg-white rounded-3xl border border-[#E6E0D6] overflow-hidden shadow-sm"
-            >
+          {orders.map((order) => {
+            const hasShippedOrBeyond = order.vendorOrders.some((vo) =>
+              BLOCKED_AFTER_SHIPPED_STATUSES.has(vo.status)
+            );
+            const hasCancellableSubOrder = order.vendorOrders.some((vo) =>
+              CANCELLABLE_SUBORDER_STATUSES.has(vo.status)
+            );
+            const canCancelEntireOrder =
+              order.status !== "CANCELLED" &&
+              !hasShippedOrBeyond &&
+              hasCancellableSubOrder;
+
+            return (
+              <section
+                key={order.id}
+                className="bg-white rounded-3xl border border-[#E6E0D6] overflow-hidden shadow-sm"
+              >
               <div className="px-6 py-5 bg-[#FAF8F5] border-b border-[#E6E0D6] flex flex-wrap items-center justify-between gap-4">
                 <div className="space-y-1">
                   <div className="flex flex-wrap items-center gap-2.5">
@@ -433,7 +524,7 @@ function OrdersContent() {
                     )}
                 </div>
 
-                <div className="text-end space-y-0.5">
+                <div className="text-end space-y-1.5">
                   <span className="text-xs text-stone-500 block">
                     {isEn ? "Order Total" : "إجمالي الطلب"}
                   </span>
@@ -450,6 +541,23 @@ function OrdersContent() {
                     {isEn ? "Due on delivery: " : "المطلوب عند الاستلام: "}
                     {formatEGP(order.remainingCodAmount, locale)}
                   </span>
+                  {canCancelEntireOrder && (
+                    <button
+                      suppressHydrationWarning
+                      type="button"
+                      onClick={() =>
+                        openCancelModal({
+                          orderId: order.id,
+                          orderNumber: order.orderNumber,
+                          paidAmount: order.paidAmount,
+                        })
+                      }
+                      className="mt-1 px-3.5 py-1.5 rounded-full border border-red-200 bg-red-50 text-red-700 text-xs font-extrabold hover:bg-red-600 hover:text-white transition inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <XCircle className="w-3.5 h-3.5" />
+                      <span>{isEn ? "Cancel Order" : "إلغاء الطلب"}</span>
+                    </button>
+                  )}
                 </div>
               </div>
 
@@ -460,6 +568,9 @@ function OrdersContent() {
                     vo.vendor.storeName,
                     vo.vendor.storeNameEn
                   );
+                  const isSubOrderCancellable =
+                    order.vendorOrders.length > 1 &&
+                    CANCELLABLE_SUBORDER_STATUSES.has(vo.status);
 
                   return (
                     <div key={vo.id} className="p-6 space-y-5">
@@ -517,6 +628,34 @@ function OrdersContent() {
                               locale
                             )}
                           </span>
+                          {vo.status === "SHIPPED" && (
+                            <span className="px-2.5 py-1 rounded-full bg-stone-100 border border-stone-200 text-[11px] font-bold text-stone-600">
+                              {isEn
+                                ? "Shipped — cannot be cancelled"
+                                : "تم الشحن — لا يمكن الإلغاء"}
+                            </span>
+                          )}
+                          {isSubOrderCancellable && (
+                            <button
+                              suppressHydrationWarning
+                              type="button"
+                              onClick={() =>
+                                openCancelModal({
+                                  orderId: order.id,
+                                  orderNumber: order.orderNumber,
+                                  vendorOrderId: vo.id,
+                                  storeName,
+                                  paidAmount: 0,
+                                })
+                              }
+                              className="px-3 py-1 rounded-full border border-red-200 bg-red-50 text-red-700 text-xs font-extrabold hover:bg-red-600 hover:text-white transition inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <XCircle className="w-3.5 h-3.5" />
+                              <span>
+                                {isEn ? "Cancel Shipment" : "إلغاء الشحنة"}
+                              </span>
+                            </button>
+                          )}
                         </div>
                       </div>
 
@@ -650,7 +789,106 @@ function OrdersContent() {
                 })}
               </div>
             </section>
-          ))}
+            );
+          })}
+        </div>
+      )}
+
+      {cancelTarget && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 space-y-5 shadow-2xl border border-stone-200">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <AlertTriangle className="w-5 h-5 text-red-600" />
+                <h3 className="text-lg font-extrabold">
+                  {cancelTarget.vendorOrderId
+                    ? isEn
+                      ? "Confirm Shipment Cancellation"
+                      : "تأكيد إلغاء الشحنة"
+                    : isEn
+                    ? "Confirm Order Cancellation"
+                    : "تأكيد إلغاء الطلب"}
+                </h3>
+              </div>
+              <button
+                suppressHydrationWarning
+                type="button"
+                onClick={() => setCancelTarget(null)}
+                className="p-2 rounded-full hover:bg-stone-100 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="rounded-2xl bg-[#FAF8F5] border border-[#E6E0D6] p-3.5 text-xs space-y-1.5">
+              <p className="font-extrabold text-[#141414]">
+                {isEn
+                  ? `Order #${cancelTarget.orderNumber}`
+                  : `طلب #${cancelTarget.orderNumber}`}
+                {cancelTarget.storeName ? ` · ${cancelTarget.storeName}` : ""}
+              </p>
+              <p className="text-stone-600">
+                {isEn
+                  ? "Reserved stock will be returned immediately. Cancellation cannot be undone."
+                  : "سيتم إلغاء الطلب قبل الشحن وإرجاع القطع المحجوزة للمخزون فوراً ولا يمكن التراجع بعد التأكيد."}
+              </p>
+              {cancelTarget.paidAmount > 0 && (
+                <p className="text-amber-800 font-bold">
+                  {isEn
+                    ? `Note: ${formatEGP(cancelTarget.paidAmount, locale)} paid via transfer will be reviewed by support for refund.`
+                    : `ملحوظة: المبلغ المدفوع بالتحويل (${formatEGP(cancelTarget.paidAmount, locale)}) سيتم التنسيق لاسترداده عبر فريق مرسال.`}
+                </p>
+              )}
+            </div>
+
+            <form onSubmit={handleConfirmCancel} className="space-y-4">
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-stone-600 block">
+                  {isEn
+                    ? "Cancellation Reason (optional)"
+                    : "سبب الإلغاء (اختياري)"}
+                </label>
+                <textarea
+                  suppressHydrationWarning
+                  rows={2}
+                  maxLength={300}
+                  value={cancelReason}
+                  onChange={(e) => setCancelReason(e.target.value)}
+                  placeholder={
+                    isEn
+                      ? "e.g., Changed my mind or ordered wrong size..."
+                      : "مثال: تغيير الرأي أو اختيار مقاس مختلف..."
+                  }
+                  className="w-full rounded-xl border border-[#E6E0D6] bg-[#FAF8F5] p-3 text-sm focus:outline-none focus:border-[#141414]"
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2.5">
+                <button
+                  suppressHydrationWarning
+                  type="submit"
+                  disabled={cancellingOrder}
+                  className="flex-1 py-3 rounded-full bg-red-600 text-white font-extrabold text-sm hover:bg-red-700 disabled:opacity-50 transition cursor-pointer"
+                >
+                  {cancellingOrder
+                    ? isEn
+                      ? "Cancelling..."
+                      : "جاري الإلغاء..."
+                    : isEn
+                    ? "Confirm Cancel"
+                    : "تأكيد الإلغاء"}
+                </button>
+                <button
+                  suppressHydrationWarning
+                  type="button"
+                  onClick={() => setCancelTarget(null)}
+                  className="px-5 py-3 rounded-full border border-[#E6E0D6] text-sm font-bold hover:border-[#141414] transition cursor-pointer"
+                >
+                  {isEn ? "Keep Order" : "تراجع"}
+                </button>
+              </div>
+            </form>
+          </div>
         </div>
       )}
 

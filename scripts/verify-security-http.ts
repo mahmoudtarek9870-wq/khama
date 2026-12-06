@@ -2312,7 +2312,161 @@ async function run() {
     });
     assert.equal(burstStockVariantAfter.stockQuantity, 0);
 
-    console.log("✅ ALL 27 SECURITY HTTP REGRESSION ASSERTIONS PASSED!");
+    console.log(
+      "2️⃣8️⃣ Verifying customer order cancellation (auth, CSRF, IDOR, stock restore pre-ship, and blocked after SHIPPED)..."
+    );
+    const cancelPhone = `0108${String(crypto.randomInt(1000000, 9999999))}`;
+    const cancelJar = new CookieJar();
+    const cancelUserId = await registerAndVerifyUser(
+      cancelJar,
+      {
+        name: "Order Cancel Tester",
+        email: `cancel-test-${suffix}@khama.eg`,
+        phone: cancelPhone,
+        password: "CancelUser123",
+      },
+      "198.51.100.225"
+    );
+    createdUserIds.push(cancelUserId);
+    await prisma.user.update({
+      where: { id: cancelUserId },
+      data: { phoneVerifiedAt: new Date() },
+    });
+
+    const cancelVarBefore = await prisma.productVariant.findUniqueOrThrow({
+      where: { id: promoBurstVariant.id },
+      select: { stockQuantity: true },
+    });
+
+    const placeCancelableOrder = () =>
+      api(cancelJar, "/api/checkout", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-forwarded-for": "198.51.100.225",
+        },
+        body: JSON.stringify({
+          customerName: "Order Cancel Tester",
+          customerPhone: cancelPhone,
+          shippingAddress: "القاهرة - مصر الجديدة",
+          governorate: "Cairo",
+          paymentMethod: "COD",
+          paymentScope: "NONE",
+          items: [{ variantId: promoBurstVariant.id, quantity: 2 }],
+        }),
+      });
+
+    const ord1Res = await placeCancelableOrder();
+    assert.equal(ord1Res.status, 201);
+    const ord1Id = (ord1Res.json as { order: { id: string } }).order.id;
+    createdOrderIds.push(ord1Id);
+
+    // Unauth & CSRF & IDOR checks
+    const unauthCancel = await api(null, `/api/orders/${ord1Id}/cancel`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+    });
+    assert.equal(unauthCancel.status, 401);
+
+    const evilOriginCancel = await api(cancelJar, `/api/orders/${ord1Id}/cancel`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        origin: "https://evil.example",
+      },
+      body: "{}",
+    });
+    assert.equal(evilOriginCancel.status, 403);
+
+    const idorCancel = await api(buyerJar, `/api/orders/${ord1Id}/cancel`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+    });
+    assert.equal(idorCancel.status, 403);
+
+    // Valid cancellation before SHIPPED restores stock cleanly & records audit log
+    const validCancel = await api(cancelJar, `/api/orders/${ord1Id}/cancel`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ reason: "تغيير المقاس قبل التجهيز" }),
+    });
+    assert.equal(validCancel.status, 200, `Expected 200 cancel, got ${validCancel.status}: ${validCancel.text}`);
+
+    const ord1After = await prisma.order.findUniqueOrThrow({
+      where: { id: ord1Id },
+      include: { vendorOrders: true },
+    });
+    assert.equal(ord1After.status, "CANCELLED");
+    assert.equal(ord1After.vendorOrders[0]?.status, "CANCELLED");
+    assert.equal(ord1After.vendorOrders[0]?.cancelledByUserRole, "CUSTOMER");
+    assert.equal(ord1After.vendorOrders[0]?.stockRestored, true);
+
+    const varAfterRestore = await prisma.productVariant.findUniqueOrThrow({
+      where: { id: promoBurstVariant.id },
+      select: { stockQuantity: true },
+    });
+    assert.equal(varAfterRestore.stockQuantity, cancelVarBefore.stockQuantity);
+
+    const repeatCancel = await api(cancelJar, `/api/orders/${ord1Id}/cancel`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+    });
+    assert.equal(repeatCancel.status, 400);
+
+    // Order #2 transitions to SHIPPED -> customer cancellation MUST be blocked (400)
+    const ord2Res = await placeCancelableOrder();
+    assert.equal(ord2Res.status, 201);
+    const ord2Id = (ord2Res.json as { order: { id: string } }).order.id;
+    createdOrderIds.push(ord2Id);
+
+    const confirmOrd2 = await api(adminJar, `/api/admin/orders/${ord2Id}/confirm`, {
+      method: "POST",
+    });
+    assert.equal(confirmOrd2.status, 200);
+
+    const ord2SubOrder = await prisma.vendorOrder.findFirstOrThrow({
+      where: { orderId: ord2Id },
+      select: { id: true },
+    });
+
+    const shipOrd2 = await api(adminJar, `/api/admin/sub-orders/${ord2SubOrder.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        status: "SHIPPED",
+        courierName: "BOSTA",
+        trackingNumber: `BST-${suffix}`,
+      }),
+    });
+    assert.equal(shipOrd2.status, 200);
+
+    const blockedShippedCancel = await api(
+      cancelJar,
+      `/api/orders/${ord2Id}/cancel`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reason: "محاولة إلغاء بعد الشحن" }),
+      }
+    );
+    assert.equal(
+      blockedShippedCancel.status,
+      400,
+      "Customer MUST NOT be allowed to cancel an order once it reaches SHIPPED"
+    );
+
+    const ord2AfterBlocked = await prisma.order.findUniqueOrThrow({
+      where: { id: ord2Id },
+      include: { vendorOrders: true },
+    });
+    assert.equal(ord2AfterBlocked.status, "CONFIRMED");
+    assert.equal(ord2AfterBlocked.vendorOrders[0]?.status, "SHIPPED");
+    assert.equal(ord2AfterBlocked.vendorOrders[0]?.stockRestored, false);
+
+    console.log("✅ ALL 28 SECURITY HTTP REGRESSION ASSERTIONS PASSED!");
   } finally {
     await prisma.emailOtp.deleteMany({
       where: { createdAt: { gte: testStartedAt } },

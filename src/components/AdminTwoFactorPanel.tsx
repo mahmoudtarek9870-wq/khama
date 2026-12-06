@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { useAuthCart } from "@/components/AuthCartProvider";
 import { useLocale } from "@/components/I18nProvider";
+import { PasswordInput } from "@/components/PasswordInput";
 
 export function AdminTwoFactorPanel({
   onChanged,
@@ -279,9 +280,8 @@ export function AdminTwoFactorPanel({
           onSubmit={handleStartSetup}
           className="flex flex-wrap items-center gap-3 pt-1"
         >
-          <input
-            suppressHydrationWarning
-            type="password"
+          <PasswordInput
+            isEn={isEn}
             required
             value={setupPassword}
             onChange={(e) => setSetupPassword(e.target.value)}
@@ -290,7 +290,8 @@ export function AdminTwoFactorPanel({
                 ? "Confirm current password to start setup"
                 : "أدخل كلمة المرور الحالية لبدء التفعيل"
             }
-            className="w-full sm:w-72 rounded-xl border border-[#E6E0D6] bg-[#FAF8F5] px-3.5 py-2.5 text-xs focus:outline-none focus:border-[#141414]"
+            wrapperClassName="relative w-full sm:w-72"
+            className="w-full rounded-xl border border-[#E6E0D6] bg-[#FAF8F5] px-3.5 py-2.5 text-xs focus:outline-none focus:border-[#141414]"
           />
           <button
             suppressHydrationWarning
@@ -406,14 +407,14 @@ export function AdminTwoFactorPanel({
               : "إدارة المصادقة الثنائية النشطة (أدخل كلمة المرور الحالية + كود التطبيق السداسي):"}
           </p>
           <div className="flex flex-wrap items-center gap-2">
-            <input
-              suppressHydrationWarning
-              type="password"
+            <PasswordInput
+              isEn={isEn}
               required
               value={managePassword}
               onChange={(e) => setManagePassword(e.target.value)}
               placeholder={isEn ? "Current password" : "كلمة المرور الحالية"}
-              className="w-full sm:w-52 rounded-xl border border-[#E6E0D6] bg-white px-3 py-2 text-xs"
+              wrapperClassName="relative w-full sm:w-52"
+              className="w-full rounded-xl border border-[#E6E0D6] bg-white px-3 py-2 text-xs"
             />
             <input
               suppressHydrationWarning

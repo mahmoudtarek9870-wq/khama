@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import { useAuthCart } from "@/components/AuthCartProvider";
 import { useLocale } from "@/components/I18nProvider";
+import { MersalLogoMark } from "@/components/MersalLogoMark";
 import { ThemeToggle } from "@/components/ThemeToggle";
 
 const DEMO_VENDORS = [
@@ -385,9 +386,10 @@ export function Navbar() {
                 closeUserMenu();
                 setSearchOpen(false);
               }}
-              className="flex items-baseline gap-2 group shrink-0"
+              className="flex items-center gap-1 sm:gap-2 group shrink-0"
             >
-              <span className="text-base sm:text-2xl font-extrabold tracking-tight text-[#141414] whitespace-nowrap">
+              <MersalLogoMark className="w-[22px] h-[22px] sm:w-8 sm:h-8 shrink-0" />
+              <span className="text-[15px] sm:text-2xl font-extrabold tracking-tight text-[#141414] whitespace-nowrap leading-none">
                 {t("brandName")}
               </span>
               <span className="hidden xl:inline text-xs font-bold tracking-[0.18em] text-[#71717A] group-hover:text-[#A45A45] transition whitespace-nowrap">
@@ -432,7 +434,7 @@ export function Navbar() {
               aria-expanded={searchOpen}
               aria-label={t("searchAria")}
               title={t("searchPlaceholder")}
-              className={`p-1.5 sm:p-2 rounded-full border transition cursor-pointer shrink-0 ${
+              className={`p-1 sm:p-2 rounded-full border transition cursor-pointer shrink-0 ${
                 searchOpen
                   ? "bg-[#141414] text-white border-[#141414]"
                   : "border-transparent hover:bg-stone-200/70 text-[#141414]"
@@ -490,7 +492,7 @@ export function Navbar() {
 
             <Link
               href="/wishlist"
-              className="relative p-1.5 sm:p-2 rounded-full hover:bg-stone-200/70 transition shrink-0"
+              className="relative p-1 sm:p-2 rounded-full hover:bg-stone-200/70 transition shrink-0"
               aria-label={t("wishlistAria")}
             >
               <Heart className="w-[18px] h-[18px] sm:w-5 sm:h-5 text-[#141414]" />
@@ -503,7 +505,7 @@ export function Navbar() {
 
             <Link
               href="/cart"
-              className="relative p-1.5 sm:p-2 rounded-full hover:bg-stone-200/70 transition shrink-0"
+              className="relative p-1 sm:p-2 rounded-full hover:bg-stone-200/70 transition shrink-0"
               aria-label={t("cartAria")}
             >
               <ShoppingBag className="w-[18px] h-[18px] sm:w-5 sm:h-5 text-[#141414]" />

@@ -214,6 +214,17 @@ async function main() {
         emailVerifiedAt: verifiedNow,
       },
     }),
+    prisma.user.create({
+      data: {
+        name: "كريم محمود",
+        email: "user@khama.eg",
+        phone: "01077777777",
+        passwordHash: hashPassword("User1234"),
+        role: UserRole.CUSTOMER,
+        phoneVerifiedAt: verifiedNow,
+        emailVerifiedAt: verifiedNow,
+      },
+    }),
   ]);
 
   console.log("🏷️ Seeding Vendors (4 Approved + 1 Pending)...");

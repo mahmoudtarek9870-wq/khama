@@ -211,7 +211,7 @@ export function isBuyerUnjustifiedCancel(order: OfflineOrderInput): boolean {
   ) {
     return true;
   }
-  return order.cancelledByUserRole === "CUSTOMER" && !order.cancelledAfterConfirm;
+  return order.cancelledByUserRole === "CUSTOMER";
 }
 
 export function isDeliveredAndPaidOrder(order: OfflineOrderInput): boolean {

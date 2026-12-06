@@ -19,10 +19,33 @@ const alexandria = Alexandria({
   variable: "--font-alexandria",
 });
 
+function resolveMetadataBase(): URL {
+  const raw = process.env.NEXT_PUBLIC_APP_URL?.trim();
+  if (raw) {
+    try {
+      return new URL(raw);
+    } catch {
+      // fall through
+    }
+  }
+  return new URL("http://127.0.0.1:3000");
+}
+
 export const metadata: Metadata = {
+  metadataBase: resolveMetadataBase(),
   title: "مرسال | MERSAL — منصة المتاجر المصرية المحلية",
   description:
     "اكتشف وتسوق أحدث إصدارات متاجر الملابس المصرية — ستريت وير، بيزك قطن مصري، أزياء محتشمة ودنيم بتوصيل لجميع المحافظات.",
+  icons: {
+    icon: [{ url: "/icon.svg", type: "image/svg+xml" }],
+    apple: [{ url: "/mersal-icon.jpg", type: "image/jpeg" }],
+  },
+  openGraph: {
+    title: "مرسال | MERSAL — منصة المتاجر المصرية المحلية",
+    description:
+      "اكتشف وتسوق أحدث إصدارات متاجر الملابس المصرية — ستريت وير، بيزك قطن مصري، أزياء محتشمة ودنيم بتوصيل لجميع المحافظات.",
+    images: ["/mersal-icon.jpg"],
+  },
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

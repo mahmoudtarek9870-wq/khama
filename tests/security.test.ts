@@ -83,6 +83,7 @@ import {
   adminVendorKycReviewSchema,
   checkoutSchema,
   createPromoSchema,
+  customerCancelOrderSchema,
   emailOtpResendSchema,
   emailOtpVerifySchema,
   isSafeAssetUrl,
@@ -261,6 +262,11 @@ describe("Security Hardening — Auth, XSS, Validation, Rate Limiting & Atomic S
         returnPolicy: "14 days exchange",
         freeShippingThreshold: 9_000_000,
       }).success,
+      false
+    );
+    assert.equal(customerCancelOrderSchema.safeParse({}).success, true);
+    assert.equal(
+      customerCancelOrderSchema.safeParse({ reason: "a".repeat(301) }).success,
       false
     );
   });

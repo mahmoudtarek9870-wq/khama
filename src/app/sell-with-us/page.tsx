@@ -2,7 +2,6 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { CheckCircle2, ShieldCheck, Sparkles, Store } from "lucide-react";
 import { useAuthCart } from "@/components/AuthCartProvider";
 import { useLocale } from "@/components/I18nProvider";
@@ -16,8 +15,7 @@ const DEFAULT_POLICY_EN =
 type TargetAudience = "MEN" | "WOMEN" | "UNISEX";
 
 export default function SellWithUsPage() {
-  const router = useRouter();
-  const { showToast, switchDemoRole } = useAuthCart();
+  const { user, showToast, refreshUser } = useAuthCart();
   const { locale } = useLocale();
   const isEn = locale === "en";
 
@@ -93,6 +91,7 @@ export default function SellWithUsPage() {
       }
 
       setSubmittedVendor(data.vendor);
+      await refreshUser();
       showToast(
         isEn
           ? "Your store application has been submitted!"
@@ -136,35 +135,48 @@ export default function SellWithUsPage() {
           <p className="text-sm text-stone-600 max-w-lg mx-auto leading-relaxed">
             {isEn ? (
               <>
-                Your application is now saved with status{" "}
-                <strong>PENDING</strong> in the database. You can switch to the
-                Admin Portal from the Role Switcher to approve it right away!
+                Your store application is now saved with status{" "}
+                <strong>PENDING</strong>. The MERSAL team will review it and
+                email you an activation link upon approval so you can complete
+                payout setup and identity verification in the Vendor Dashboard.
               </>
             ) : (
               <>
-                الطلب مسجل الآن بحالة <strong>قيد المراجعة</strong> في قاعدة
-                البيانات. يمكنك الانتقال إلى لوحة الإدارة عبر مبدّل الأدوار
-                لاعتماده فوراً!
+                تم تسجيل طلبك بنجاح بحالة <strong>قيد المراجعة</strong>. سيقوم
+                فريق مرسال بمراجعة الطلب وإرسال رسالة تأكيد ورابط التفعيل على
+                بريدك الإلكتروني فور الموافقة لاستكمال بيانات التحصيل والتوثيق
+                عبر لوحة التاجر.
               </>
             )}
           </p>
           <div className="flex flex-wrap justify-center gap-3 pt-2">
-            <button
-              suppressHydrationWarning
-              type="button"
-              onClick={async () => {
-                await switchDemoRole("ADMIN");
-                router.push("/admin");
-              }}
-              className="px-6 py-3 rounded-full bg-[#141414] text-white text-sm font-bold hover:bg-[#A45A45] transition cursor-pointer"
-            >
-              {isEn
-                ? "Review & Approve in Admin Dashboard"
-                : "معاينة واعتماد الطلب من لوحة الإدارة"}
-            </button>
+            {user?.role === "ADMIN" ? (
+              <Link
+                href="/admin"
+                className="px-6 py-3 rounded-full bg-[#141414] text-white text-sm font-bold hover:bg-[#A45A45] transition"
+              >
+                {isEn
+                  ? "Review Application in Admin"
+                  : "مراجعة الطلب في لوحة الإدارة"}
+              </Link>
+            ) : user && (user.role === "VENDOR" || user.hasVendorAccess) ? (
+              <Link
+                href="/vendor"
+                className="px-6 py-3 rounded-full bg-[#141414] text-white text-sm font-bold hover:bg-[#A45A45] transition"
+              >
+                {isEn ? "Open Vendor Dashboard" : "فتح لوحة التاجر"}
+              </Link>
+            ) : (
+              <Link
+                href="/shop"
+                className="px-6 py-3 rounded-full bg-[#141414] text-white text-sm font-bold hover:bg-[#A45A45] transition"
+              >
+                {isEn ? "Explore Store Catalog" : "تصفح المنتجات"}
+              </Link>
+            )}
             <Link
               href="/"
-              className="px-6 py-3 rounded-full border border-[#E6E0D6] text-sm font-bold"
+              className="px-6 py-3 rounded-full border border-[#E6E0D6] text-sm font-bold hover:border-[#141414] transition"
             >
               {isEn ? "Back to Home" : "العودة للرئيسية"}
             </Link>

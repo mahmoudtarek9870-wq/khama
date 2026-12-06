@@ -283,6 +283,20 @@ export const updateReturnStatusSchema = z.object({
   status: z.enum(["APPROVED", "REJECTED", "COMPLETED"]),
 });
 
+export const customerCancelOrderSchema = z.object({
+  vendorOrderId: z.string().trim().min(1).optional(),
+  reason: z
+    .string()
+    .trim()
+    .max(300, "سبب الإلغاء أطول من الحد المسموح")
+    .optional()
+    .nullable()
+    .transform((v) => {
+      const trimmed = v?.trim();
+      return trimmed && trimmed.length > 0 ? trimmed : null;
+    }),
+});
+
 export const PRIVATE_KYC_KEY_REGEX =
   /^kyc_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|png|webp|pdf)$/i;
 

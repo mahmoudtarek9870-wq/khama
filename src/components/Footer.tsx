@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useLocale } from "@/components/I18nProvider";
+import { MersalLogoMark } from "@/components/MersalLogoMark";
 import { SocialLinksBar } from "@/components/SocialLinksBar";
 
 export function Footer() {
@@ -12,8 +13,19 @@ export function Footer() {
     <footer className="bg-[#141414] text-[#FAF8F5] mt-14 border-t border-stone-800">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 py-10 grid grid-cols-1 md:grid-cols-4 gap-8">
         <div className="md:col-span-2 space-y-3">
-          <div className="flex items-baseline gap-2">
-            <span className="text-2xl font-extrabold">{t("brandName")}</span>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <Link
+              href="/"
+              className="inline-flex items-center gap-2.5 group"
+            >
+              <MersalLogoMark
+                tone="onDark"
+                className="w-7 h-7 sm:w-8 sm:h-8 shrink-0"
+              />
+              <span className="text-2xl font-extrabold leading-none">
+                {t("brandName")}
+              </span>
+            </Link>
             <span className="text-xs tracking-[0.25em] text-stone-400 font-semibold">
               {isEn ? "EGYPTIAN MARKETPLACE" : "MERSAL MARKETPLACE"}
             </span>

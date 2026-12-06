@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowRight, CheckCircle2, KeyRound, LockKeyhole } from "lucide-react";
 import { useAuthCart } from "@/components/AuthCartProvider";
 import { useLocale } from "@/components/I18nProvider";
+import { PasswordInput } from "@/components/PasswordInput";
 
 function ResetPasswordInner() {
   const router = useRouter();
@@ -134,9 +135,8 @@ function ResetPasswordInner() {
               <label className="text-xs font-bold text-stone-600 block">
                 {isEn ? "New Password" : "كلمة المرور الجديدة"}
               </label>
-              <input
-                suppressHydrationWarning
-                type="password"
+              <PasswordInput
+                isEn={isEn}
                 required
                 minLength={8}
                 value={newPassword}
@@ -150,9 +150,8 @@ function ResetPasswordInner() {
               <label className="text-xs font-bold text-stone-600 block">
                 {isEn ? "Confirm Password" : "تأكيد كلمة المرور"}
               </label>
-              <input
-                suppressHydrationWarning
-                type="password"
+              <PasswordInput
+                isEn={isEn}
                 required
                 minLength={8}
                 value={confirmPassword}

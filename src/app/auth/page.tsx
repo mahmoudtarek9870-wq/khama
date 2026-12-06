@@ -23,6 +23,8 @@ import {
 } from "lucide-react";
 import { useAuthCart } from "@/components/AuthCartProvider";
 import { useLocale } from "@/components/I18nProvider";
+import { MersalLogoMark } from "@/components/MersalLogoMark";
+import { PasswordInput } from "@/components/PasswordInput";
 import {
   GENDER_PREFERENCES,
   getGenderPreferenceLabel,
@@ -1161,9 +1163,8 @@ function AuthPageInner() {
                         className="pt-3 border-t border-[#E6E0D6] space-y-2.5"
                       >
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                          <input
-                            suppressHydrationWarning
-                            type="password"
+                          <PasswordInput
+                            isEn={isEn}
                             required
                             value={currentPassword}
                             onChange={(e) => setCurrentPassword(e.target.value)}
@@ -1172,9 +1173,8 @@ function AuthPageInner() {
                             }
                             className="w-full rounded-xl border border-[#E6E0D6] bg-white px-3 py-2 text-xs focus:outline-none focus:border-[#141414]"
                           />
-                          <input
-                            suppressHydrationWarning
-                            type="password"
+                          <PasswordInput
+                            isEn={isEn}
                             required
                             minLength={8}
                             value={newPassword}
@@ -1277,7 +1277,8 @@ function AuthPageInner() {
                     </button>
                   </div>
                 ) : (
-                  <div className="text-center space-y-1">
+                  <div className="text-center space-y-1.5">
+                    <MersalLogoMark className="w-10 h-10 mx-auto mb-1" />
                     <h1 className="text-lg font-extrabold text-[#141414]">
                       {isEn ? "Welcome to MERSAL" : "أهلاً بك في مرسال"}
                     </h1>
@@ -1592,9 +1593,9 @@ function AuthPageInner() {
                       </button>
                     )}
                   </div>
-                  <input
-                    suppressHydrationWarning
-                    type="password"
+                  <PasswordInput
+                    key={mode}
+                    isEn={isEn}
                     required
                     minLength={mode === "register" ? 8 : undefined}
                     value={password}
