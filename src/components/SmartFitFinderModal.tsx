@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -96,6 +96,16 @@ export function SmartFitFinderModal({
   const fitOptions = useMemo(() => getFitPreferenceOptions(locale), [locale]);
   const buildOptions = useMemo(() => getBodyBuildOptions(locale), [locale]);
 
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        onClose();
+      }
+    };
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [onClose]);
+
   const handleCalculate = (e: React.FormEvent) => {
     e.preventDefault();
     setHasCalculated(true);
@@ -124,7 +134,12 @@ export function SmartFitFinderModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/55 backdrop-blur-sm flex items-center justify-center p-4">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={isEn ? "Smart Fit Finder" : "حاسبة المقاس الذكية"}
+      className="fixed inset-0 z-50 bg-black/55 backdrop-blur-sm flex items-center justify-center p-4"
+    >
       <div className="bg-white rounded-3xl max-w-xl w-full max-h-[92vh] overflow-y-auto p-6 sm:p-7 space-y-5 shadow-2xl border border-[#E6E0D6]">
         {/* Header */}
         <div className="flex items-start justify-between gap-3 pb-3 border-b border-stone-100">

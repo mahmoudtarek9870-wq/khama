@@ -996,8 +996,10 @@ describe("Security Hardening — Auth, XSS, Validation, Rate Limiting & Atomic S
   it("hashes/verifies Email OTPs securely, escapes OTP emails, and restricts Phone OTP schemas to VERIFY_PHONE", async () => {
     const prevSecret = process.env.SESSION_SECRET;
     const prevNodeEnv = process.env.NODE_ENV;
+    const prevResend = process.env.RESEND_API_KEY;
     clearDevEmailOutboxForTests();
     try {
+      delete process.env.RESEND_API_KEY;
       process.env.SESSION_SECRET = crypto.randomBytes(32).toString("hex");
       const hash = hashEmailOtpCode("Buyer@Khama.EG", "739201");
       assert.equal(verifyEmailOtpHash("buyer@khama.eg", "739201", hash), true);
@@ -1040,6 +1042,11 @@ describe("Security Hardening — Auth, XSS, Validation, Rate Limiting & Atomic S
       clearDevEmailOutboxForTests();
       (process.env as Record<string, string | undefined>).NODE_ENV = prevNodeEnv;
       process.env.SESSION_SECRET = prevSecret;
+      if (prevResend === undefined) {
+        delete process.env.RESEND_API_KEY;
+      } else {
+        process.env.RESEND_API_KEY = prevResend;
+      }
     }
   });
 
@@ -1188,8 +1195,10 @@ describe("Security Hardening — Auth, XSS, Validation, Rate Limiting & Atomic S
     );
 
     const prevNodeEnv = process.env.NODE_ENV;
+    const prevResend = process.env.RESEND_API_KEY;
     clearDevEmailOutboxForTests();
     try {
+      delete process.env.RESEND_API_KEY;
       (process.env as Record<string, string | undefined>).NODE_ENV = "test";
       await sendVendorKycStatusEmail({
         to: "vendor@khama.eg",
@@ -1207,6 +1216,11 @@ describe("Security Hardening — Auth, XSS, Validation, Rate Limiting & Atomic S
     } finally {
       clearDevEmailOutboxForTests();
       (process.env as Record<string, string | undefined>).NODE_ENV = prevNodeEnv;
+      if (prevResend === undefined) {
+        delete process.env.RESEND_API_KEY;
+      } else {
+        process.env.RESEND_API_KEY = prevResend;
+      }
     }
   });
 });

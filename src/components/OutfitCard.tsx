@@ -66,7 +66,10 @@ export function OutfitCard({
 
         {/* Mini Piece Thumbnails Strip at Bottom */}
         {pieceThumbnails.length > 0 && (
-          <div className="absolute bottom-2 inset-x-2 flex items-center justify-end pointer-events-none">
+          <div
+            aria-hidden="true"
+            className="absolute bottom-2 inset-x-2 flex items-center justify-end pointer-events-none"
+          >
             <div className="flex items-center -space-x-1.5 rtl:space-x-reverse">
               {pieceThumbnails.map((thumbUrl, idx) => (
                 <div

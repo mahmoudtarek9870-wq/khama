@@ -18,8 +18,10 @@ import {
   ShoppingBag,
   Smartphone,
   Store,
+  Trash2,
   User as UserIcon,
   UserPlus,
+  X,
 } from "lucide-react";
 import { useAuthCart } from "@/components/AuthCartProvider";
 import { useLocale } from "@/components/I18nProvider";
@@ -54,9 +56,11 @@ function AuthPageInner() {
   const isActivatedDone = searchParams.get("activated") === "1";
   const isOauthTwoFactor = searchParams.get("twoFactor") === "1";
   const oauthError = searchParams.get("oauth_error")?.trim() ?? "";
+  const initialModeParam =
+    searchParams.get("mode") === "register" ? "register" : "login";
 
   const [mode, setMode] = useState<"login" | "register" | "forgot">(
-    "login"
+    initialModeParam
   );
   const [twoFactorStep, setTwoFactorStep] = useState(isOauthTwoFactor);
   const [twoFactorCode, setTwoFactorCode] = useState("");
@@ -73,7 +77,24 @@ function AuthPageInner() {
   const [password, setPassword] = useState("");
   const [regShoppingPref, setRegShoppingPref] =
     useState<GenderPreference>("ALL");
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [forgotSent, setForgotSent] = useState(false);
+
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false);
+  const [deletePassword, setDeletePassword] = useState("");
+  const [deletingAccount, setDeletingAccount] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
+
+  useEffect(() => {
+    if (!deleteModalOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !deletingAccount) {
+        setDeleteModalOpen(false);
+      }
+    };
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [deleteModalOpen, deletingAccount]);
 
   const [loading, setLoading] = useState(false);
 
@@ -239,6 +260,7 @@ function AuthPageInner() {
     setIdentifier("");
     setPassword("");
     setRegShoppingPref("ALL");
+    setAcceptedTerms(false);
     setForgotSent(false);
     setEmailVerifyStep(false);
     setVerifyEmailAddress("");
@@ -473,8 +495,55 @@ function AuthPageInner() {
     }
   };
 
+  const handleDeleteAccount = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setDeleteError("");
+    setDeletingAccount(true);
+    try {
+      const res = await fetch("/api/account/delete", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ currentPassword: deletePassword }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setDeleteError(
+          data.error ||
+            (isEn ? "Unable to delete account" : "تعذر حذف الحساب حالياً")
+        );
+        return;
+      }
+      localStorage.removeItem("khama_cart");
+      localStorage.removeItem("khama_fit_profile");
+      localStorage.setItem("khama_manual_logout", "1");
+      setDeleteModalOpen(false);
+      setDeletePassword("");
+      resetAuthFormFields();
+      await refreshUser();
+      showToast(
+        isEn
+          ? "Your account has been permanently deleted"
+          : "تم حذف الحساب وإخفاء البيانات بنجاح"
+      );
+      router.push("/");
+    } catch {
+      setDeleteError(isEn ? "Connection error" : "حدث خطأ في الاتصال");
+    } finally {
+      setDeletingAccount(false);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (mode === "register" && !acceptedTerms) {
+      showToast(
+        isEn
+          ? "Please accept the Terms of Service and Privacy Policy first"
+          : "يرجى الموافقة على الشروط والأحكام وسياسة الخصوصية أولاً",
+        "error"
+      );
+      return;
+    }
     setLoading(true);
     try {
       const endpoint =
@@ -489,6 +558,7 @@ function AuthPageInner() {
               password,
               shoppingPreference: regShoppingPref,
               locale,
+              acceptedTerms,
             };
 
       const res = await fetch(endpoint, {
@@ -1225,6 +1295,34 @@ function AuthPageInner() {
                     ))}
                 </div>
 
+                {user.role !== "ADMIN" && (
+                  <div className="rounded-2xl border border-red-200 bg-red-50/50 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="space-y-0.5">
+                      <p className="text-xs font-extrabold text-red-700">
+                        {isEn ? "Danger Zone · Delete Account" : "منطقة الخطر · حذف الحساب"}
+                      </p>
+                      <p className="text-[11px] text-stone-600">
+                        {isEn
+                          ? "Permanently anonymize your personal data once all active orders are completed or cancelled."
+                          : "إخفاء بياناتك الشخصية نهائياً بعد انتهاء أو إلغاء جميع الطلبات الجارية."}
+                      </p>
+                    </div>
+                    <button
+                      suppressHydrationWarning
+                      type="button"
+                      onClick={() => {
+                        setDeletePassword("");
+                        setDeleteError("");
+                        setDeleteModalOpen(true);
+                      }}
+                      className="px-3.5 py-2 rounded-full border border-red-300 bg-white text-red-700 hover:bg-red-600 hover:text-white text-xs font-extrabold transition inline-flex items-center gap-1.5 cursor-pointer shrink-0 self-start sm:self-center"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>{isEn ? "Delete Account" : "حذف الحساب"}</span>
+                    </button>
+                  </div>
+                )}
+
                 {!showSwitchAccount && (
                   <div className="pt-1 text-center">
                     <button
@@ -1605,6 +1703,70 @@ function AuthPageInner() {
                   />
                 </div>
 
+                {mode === "register" && (
+                  <div className="flex items-start gap-2.5 rounded-2xl border border-[#E6E0D6] bg-[#FAF8F5] p-3.5">
+                    <input
+                      suppressHydrationWarning
+                      id="register-accept-terms"
+                      type="checkbox"
+                      required
+                      checked={acceptedTerms}
+                      onChange={(e) => setAcceptedTerms(e.target.checked)}
+                      className="mt-0.5 w-4 h-4 accent-[#141414] cursor-pointer shrink-0"
+                    />
+                    <label
+                      htmlFor="register-accept-terms"
+                      className="text-xs font-semibold text-[#141414] leading-relaxed cursor-pointer"
+                    >
+                      {isEn ? (
+                        <>
+                          I agree to the{" "}
+                          <Link
+                            href="/terms"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="font-extrabold text-[#A45A45] underline hover:opacity-80"
+                          >
+                            Terms of Service
+                          </Link>{" "}
+                          and{" "}
+                          <Link
+                            href="/privacy"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="font-extrabold text-[#A45A45] underline hover:opacity-80"
+                          >
+                            Privacy Policy
+                          </Link>
+                          .
+                        </>
+                      ) : (
+                        <>
+                          أوافق على{" "}
+                          <Link
+                            href="/terms"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="font-extrabold text-[#A45A45] underline hover:opacity-80"
+                          >
+                            الشروط والأحكام
+                          </Link>{" "}
+                          و{" "}
+                          <Link
+                            href="/privacy"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="font-extrabold text-[#A45A45] underline hover:opacity-80"
+                          >
+                            سياسة الخصوصية
+                          </Link>
+                          .
+                        </>
+                      )}
+                    </label>
+                  </div>
+                )}
+
                 <button
                   suppressHydrationWarning
                   type="submit"
@@ -1698,6 +1860,104 @@ function AuthPageInner() {
           </>
         )}
       </div>
+
+      {deleteModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-account-modal-title"
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <div className="bg-white rounded-3xl border border-[#E6E0D6] max-w-md w-full p-6 space-y-4 shadow-xl">
+            <div className="flex items-start justify-between gap-3">
+              <div className="space-y-1">
+                <h2
+                  id="delete-account-modal-title"
+                  className="text-base font-extrabold text-red-700 flex items-center gap-2"
+                >
+                  <Trash2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span>
+                    {isEn ? "Confirm Account Deletion" : "تأكيد حذف الحساب"}
+                  </span>
+                </h2>
+                <p className="text-xs text-stone-600 leading-relaxed">
+                  {isEn
+                    ? "This action cannot be undone. Your account will be closed, personal details anonymized, and active sessions revoked."
+                    : "هذا الإجراء نهائي ولا يمكن التراجع عنه. سيتم إغلاق الحساب وإخفاء بياناتك الشخصية وإنهاء جميع الجلسات."}
+                </p>
+              </div>
+              <button
+                suppressHydrationWarning
+                type="button"
+                disabled={deletingAccount}
+                aria-label={isEn ? "Close" : "إغلاق"}
+                onClick={() => setDeleteModalOpen(false)}
+                className="p-1.5 rounded-full hover:bg-stone-100 text-stone-500 cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            {user?.mustSetPassword ? (
+              <div className="rounded-2xl bg-amber-50 border border-amber-200 p-3.5 text-xs font-bold text-amber-900">
+                {isEn
+                  ? "Since you signed in with Google without a password, please use 'Set Password' in your Security section first before deleting your account."
+                  : "بما أنك مسجّل عبر Google بدون كلمة مرور، يرجى استخدام «تعيين كلمة مرور» أولاً قبل حذف الحساب."}
+              </div>
+            ) : (
+              <form onSubmit={handleDeleteAccount} className="space-y-3">
+                {deleteError && (
+                  <div className="rounded-xl bg-red-50 border border-red-200 p-3 text-xs font-bold text-red-700">
+                    {deleteError}
+                  </div>
+                )}
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-stone-700 block">
+                    {isEn
+                      ? "Enter your current password to confirm"
+                      : "أدخل كلمة المرور الحالية للتأكيد"}
+                  </label>
+                  <PasswordInput
+                    isEn={isEn}
+                    required
+                    value={deletePassword}
+                    onChange={(e) => setDeletePassword(e.target.value)}
+                    placeholder="••••••••"
+                    className="w-full rounded-xl border border-[#E6E0D6] bg-[#FAF8F5] px-4 py-2.5 text-sm focus:outline-none focus:border-red-600"
+                  />
+                </div>
+
+                <div className="flex items-center justify-end gap-2 pt-2">
+                  <button
+                    suppressHydrationWarning
+                    type="button"
+                    disabled={deletingAccount}
+                    onClick={() => setDeleteModalOpen(false)}
+                    className="px-4 py-2 rounded-full border border-[#E6E0D6] text-xs font-bold text-stone-700 hover:bg-stone-100 cursor-pointer"
+                  >
+                    {isEn ? "Cancel" : "إلغاء"}
+                  </button>
+                  <button
+                    suppressHydrationWarning
+                    type="submit"
+                    disabled={deletingAccount}
+                    className="px-5 py-2 rounded-full bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold disabled:opacity-50 transition cursor-pointer"
+                  >
+                    {deletingAccount
+                      ? isEn
+                        ? "Deleting..."
+                        : "جاري الحذف..."
+                      : isEn
+                      ? "Permanently Delete"
+                      : "حذف نهائي"}
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

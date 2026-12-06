@@ -98,7 +98,7 @@ async function registerAndVerifyUser(
   const regRes = await api(jar, "/api/auth/register", {
     method: "POST",
     headers: regHeaders,
-    body: JSON.stringify(params),
+    body: JSON.stringify({ ...params, acceptedTerms: true }),
   });
   assert.equal(regRes.status, 201, `Register failed: ${regRes.text}`);
   assert.equal(
@@ -568,6 +568,18 @@ async function run() {
     const secEmail = `sec-user-${suffix}@khama.eg`;
     const secPhone = `0109${String(crypto.randomInt(1000000, 9999999))}`;
 
+    const noConsentReg = await api(null, "/api/auth/register", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: "No Consent User",
+        email: `noconsent-${suffix}@khama.eg`,
+        phone: secPhone,
+        password: "InitPass123",
+      }),
+    });
+    assert.equal(noConsentReg.status, 400);
+
     const weakPwdReg = await api(null, "/api/auth/register", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -576,6 +588,7 @@ async function run() {
         email: secEmail,
         phone: secPhone,
         password: "short",
+        acceptedTerms: true,
       }),
     });
     assert.equal(weakPwdReg.status, 400);
@@ -1464,6 +1477,7 @@ async function run() {
         email: phEmail,
         phone: phIntl,
         password: phPass,
+        acceptedTerms: true,
       }),
     });
     assert.equal(phReg.status, 201);
@@ -1485,6 +1499,7 @@ async function run() {
         email: `dup-${suffix}@khama.eg`,
         phone: phLocal,
         password: phPass,
+        acceptedTerms: true,
       }),
     });
     assert.equal(dupPhoneReg.status, 409);
@@ -2015,6 +2030,7 @@ async function run() {
         email: massAssignEmail,
         phone: massAssignPhone,
         password: "SafePass123",
+        acceptedTerms: true,
         role: "ADMIN",
         isActive: false,
         emailVerifiedAt: new Date().toISOString(),

@@ -148,6 +148,17 @@ export function ProductDetailClient({
   const [activeImageIdx, setActiveImageIdx] = useState(0);
   const [sizeChartOpen, setSizeChartOpen] = useState(false);
   const [fitFinderOpen, setFitFinderOpen] = useState(false);
+
+  useEffect(() => {
+    if (!sizeChartOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setSizeChartOpen(false);
+      }
+    };
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [sizeChartOpen]);
   const [savedFitProfile, setSavedFitProfile] = useState<FitProfile | null>(
     null
   );
@@ -935,11 +946,16 @@ export function ProductDetailClient({
 
       {/* Size Chart Modal */}
       {sizeChartOpen && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={isEn ? "Size Chart" : "جدول المقاسات"}
+          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4"
+        >
           <div className="bg-white rounded-3xl max-w-lg w-full p-6 space-y-4 shadow-2xl border border-stone-200">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <Ruler className="w-5 h-5 text-[#A45A45]" />
+                <Ruler className="w-5 h-5 text-[#A45A45]" aria-hidden="true" />
                 <h3 className="text-lg font-extrabold">
                   {isEn
                     ? `Size Chart (${sizeChart.unit ?? "cm"})`
@@ -949,10 +965,11 @@ export function ProductDetailClient({
               <button
                 suppressHydrationWarning
                 type="button"
+                aria-label={isEn ? "Close" : "إغلاق"}
                 onClick={() => setSizeChartOpen(false)}
                 className="p-2 rounded-full hover:bg-stone-100 cursor-pointer"
               >
-                <X className="w-4 h-4" />
+                <X className="w-4 h-4" aria-hidden="true" />
               </button>
             </div>
 

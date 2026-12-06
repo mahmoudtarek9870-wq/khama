@@ -73,7 +73,7 @@ export function ProductCard({
           >
             <span className="truncate">{displayVendor}</span>
             {product.vendor.isVerified && (
-              <BadgeCheck className="w-3 h-3 text-[#A45A45] shrink-0" />
+              <BadgeCheck className="w-3 h-3 text-[#A45A45] shrink-0" aria-hidden="true" />
             )}
           </Link>
 
@@ -93,6 +93,7 @@ export function ProductCard({
             className="pointer-events-auto w-7 h-7 rounded-full bg-white/95 border border-stone-200/80 flex items-center justify-center hover:scale-105 transition cursor-pointer shrink-0"
           >
             <Heart
+              aria-hidden="true"
               className={`w-3.5 h-3.5 transition ${
                 isWishlisted
                   ? "fill-[#A45A45] text-[#A45A45]"
@@ -116,7 +117,7 @@ export function ProductCard({
             <span className="truncate">{displayCategory}</span>
             {product.reviewCount > 0 && (
               <span className="inline-flex items-center gap-0.5 font-semibold text-[#141414] shrink-0">
-                <Star className="w-3 h-3 fill-amber-400 text-amber-400" />
+                <Star className="w-3 h-3 fill-amber-400 text-amber-400" aria-hidden="true" />
                 {product.averageRating.toFixed(1)}
               </span>
             )}

@@ -167,6 +167,18 @@ function OrdersContent() {
   const [cancelReason, setCancelReason] = useState("");
   const [cancellingOrder, setCancellingOrder] = useState(false);
 
+  useEffect(() => {
+    if (!cancelTarget && !modalTarget) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        if (cancelTarget && !cancellingOrder) setCancelTarget(null);
+        if (modalTarget && !submittingReturn) setModalTarget(null);
+      }
+    };
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [cancelTarget, modalTarget, cancellingOrder, submittingReturn]);
+
   const loadOrders = useCallback(async () => {
     await Promise.resolve();
     if (!user) {
@@ -795,11 +807,16 @@ function OrdersContent() {
       )}
 
       {cancelTarget && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={isEn ? "Confirm Order Cancellation" : "تأكيد إلغاء الطلب"}
+          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4"
+        >
           <div className="bg-white rounded-3xl max-w-md w-full p-6 space-y-5 shadow-2xl border border-stone-200">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <AlertTriangle className="w-5 h-5 text-red-600" />
+                <AlertTriangle className="w-5 h-5 text-red-600" aria-hidden="true" />
                 <h3 className="text-lg font-extrabold">
                   {cancelTarget.vendorOrderId
                     ? isEn
@@ -813,10 +830,11 @@ function OrdersContent() {
               <button
                 suppressHydrationWarning
                 type="button"
+                aria-label={isEn ? "Close" : "إغلاق"}
                 onClick={() => setCancelTarget(null)}
                 className="p-2 rounded-full hover:bg-stone-100 cursor-pointer"
               >
-                <X className="w-4 h-4" />
+                <X className="w-4 h-4" aria-hidden="true" />
               </button>
             </div>
 
@@ -893,7 +911,12 @@ function OrdersContent() {
       )}
 
       {modalTarget && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={isEn ? "Request Exchange or Return" : "طلب استبدال أو استرجاع"}
+          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4"
+        >
           <div className="bg-white rounded-3xl max-w-md w-full p-6 space-y-5 shadow-2xl border border-stone-200">
             <div className="flex items-center justify-between">
               <h3 className="text-lg font-extrabold">
@@ -902,10 +925,11 @@ function OrdersContent() {
               <button
                 suppressHydrationWarning
                 type="button"
+                aria-label={isEn ? "Close" : "إغلاق"}
                 onClick={() => setModalTarget(null)}
                 className="p-2 rounded-full hover:bg-stone-100 cursor-pointer"
               >
-                <X className="w-4 h-4" />
+                <X className="w-4 h-4" aria-hidden="true" />
               </button>
             </div>
 

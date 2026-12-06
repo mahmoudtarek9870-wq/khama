@@ -10,6 +10,7 @@
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
     "rank:stores": "tsx scripts/run-offline-ranking.ts",
+    "test:compliance": "tsx --test tests/legal-and-deletion.test.ts",
     "test:images": "tsx --test tests/image-optimizer.test.ts",
     "test:ranking": "tsx --test tests/ranking-engine.test.ts",
     "test:outfits": "tsx --test tests/outfits-engine.test.ts",

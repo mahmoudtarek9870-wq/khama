@@ -16,8 +16,10 @@ function normalizeWhatsAppDigits(raw: string | undefined): {
   local: string;
   intl: string;
   display: string;
+  configured: boolean;
 } {
-  const digits = (raw ?? "201030990879").replace(/\D/g, "");
+  const trimmed = raw?.trim() ?? "";
+  const digits = (trimmed || "201030990879").replace(/\D/g, "");
   let intl = "201030990879";
   if (/^01[0125]\d{8}$/.test(digits)) {
     intl = `2${digits}`;
@@ -27,18 +29,37 @@ function normalizeWhatsAppDigits(raw: string | undefined): {
 
   const local = intl.startsWith("20") ? intl.slice(1) : "01030990879";
   const display = `+20 ${local.slice(1, 4)} ${local.slice(4, 7)} ${local.slice(7)}`;
-  return { local, intl, display };
+  return {
+    local,
+    intl,
+    display,
+    configured: Boolean(trimmed || process.env.NEXT_PUBLIC_WHATSAPP_NUMBER !== ""),
+  };
 }
 
-const wa = normalizeWhatsAppDigits(process.env.NEXT_PUBLIC_WHATSAPP_NUMBER);
+const explicitSupportWhatsapp = process.env.NEXT_PUBLIC_SUPPORT_WHATSAPP;
+const configuredWhatsAppRaw =
+  explicitSupportWhatsapp?.trim() ||
+  process.env.NEXT_PUBLIC_WHATSAPP_NUMBER?.trim();
+
+const wa = normalizeWhatsAppDigits(configuredWhatsAppRaw);
 
 export const SITE_CONTACT = {
   whatsappLocal: wa.local,
   whatsappIntl: wa.intl,
   whatsappDisplay: wa.display,
   whatsappUrl: `https://wa.me/${wa.intl}`,
+  hasWhatsApp:
+    explicitSupportWhatsapp !== undefined
+      ? explicitSupportWhatsapp.trim().length > 0 &&
+        explicitSupportWhatsapp.trim().toLowerCase() !== "off"
+      : true,
   supportEmail:
     process.env.NEXT_PUBLIC_SUPPORT_EMAIL?.trim() || "support@mersal.eg",
+  supportHoursAr: "يومياً 10:00 ص – 10:00 م (بتوقيت القاهرة)",
+  supportHoursEn: "Daily 10:00 AM – 10:00 PM Cairo Time",
+  locationAr: "القاهرة، مصر",
+  locationEn: "Cairo, Egypt",
 } as const;
 
 export type SocialChannelId = "whatsapp" | "facebook" | "instagram" | "tiktok";

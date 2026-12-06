@@ -133,6 +133,13 @@ export const registerSchema = z.object({
   password: strongPasswordSchema,
   shoppingPreference: genderPreferenceSchema.optional().default("ALL"),
   locale: z.enum(["ar", "en"]).optional(),
+  acceptedTerms: z.literal(true, {
+    message: "يجب الموافقة على الشروط والأحكام وسياسة الخصوصية",
+  }),
+});
+
+export const deleteAccountSchema = z.object({
+  currentPassword: z.string().min(1, "كلمة المرور الحالية مطلوبة لتأكيد حذف الحساب"),
 });
 
 export const emailOtpVerifySchema = z.object({

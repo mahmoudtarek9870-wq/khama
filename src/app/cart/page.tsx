@@ -57,6 +57,17 @@ export default function CartPage() {
     targetItem: QuotedLineItem;
   } | null>(null);
 
+  useEffect(() => {
+    if (!breakModal) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setBreakModal(null);
+      }
+    };
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [breakModal]);
+
   const totalCartQtyByVariant = useMemo(() => {
     const map = new Map<string, number>();
     for (const item of cart) {

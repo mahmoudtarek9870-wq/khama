@@ -1,9 +1,11 @@
 "use client";
 
 import Link from "next/link";
+import { Mail, MapPin, MessageCircle, Clock } from "lucide-react";
 import { useLocale } from "@/components/I18nProvider";
 import { MersalLogoMark } from "@/components/MersalLogoMark";
 import { SocialLinksBar } from "@/components/SocialLinksBar";
+import { SITE_CONTACT } from "@/lib/site-config";
 
 export function Footer() {
   const { t, locale } = useLocale();
@@ -11,8 +13,8 @@ export function Footer() {
 
   return (
     <footer className="bg-[#141414] text-[#FAF8F5] mt-14 border-t border-stone-800">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-10 grid grid-cols-1 md:grid-cols-4 gap-8">
-        <div className="md:col-span-2 space-y-3">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-10 grid grid-cols-1 md:grid-cols-12 gap-8">
+        <div className="md:col-span-4 space-y-3">
           <div className="flex flex-wrap items-center gap-2.5">
             <Link
               href="/"
@@ -41,7 +43,7 @@ export function Footer() {
           </div>
         </div>
 
-        <div className="space-y-2.5">
+        <div className="md:col-span-2 space-y-2.5">
           <h3 className="text-sm font-bold text-white">
             {t("footerExploreHeading")}
           </h3>
@@ -77,7 +79,7 @@ export function Footer() {
           </ul>
         </div>
 
-        <div className="space-y-2.5">
+        <div className="md:col-span-3 space-y-2.5">
           <h3 className="text-sm font-bold text-white">
             {t("footerUsersHeading")}
           </h3>
@@ -88,11 +90,6 @@ export function Footer() {
               </Link>
             </li>
             <li>
-              <Link href="/contact" className="hover:text-white transition">
-                {t("footerContact")}
-              </Link>
-            </li>
-            <li>
               <Link href="/sell-with-us" className="hover:text-white transition">
                 {t("footerSellWithUs")}
               </Link>
@@ -100,6 +97,73 @@ export function Footer() {
             <li>
               <Link href="/cart" className="hover:text-white transition">
                 {t("footerCart")}
+              </Link>
+            </li>
+            <li>
+              <Link href="/privacy" className="hover:text-white transition">
+                {isEn ? "Privacy Policy" : "سياسة الخصوصية"}
+              </Link>
+            </li>
+            <li>
+              <Link href="/terms" className="hover:text-white transition">
+                {isEn ? "Terms of Service" : "الشروط والأحكام"}
+              </Link>
+            </li>
+            <li>
+              <Link href="/returns-policy" className="hover:text-white transition">
+                {isEn ? "Returns & Refunds Policy" : "سياسة الاستبدال والاسترجاع"}
+              </Link>
+            </li>
+          </ul>
+        </div>
+
+        <div className="md:col-span-3 space-y-2.5">
+          <h3 className="text-sm font-bold text-white">
+            {isEn ? "Support & Business Info" : "الدعم وبيانات التواصل"}
+          </h3>
+          <ul className="space-y-2 text-xs text-stone-400">
+            <li>
+              <a
+                href={`mailto:${SITE_CONTACT.supportEmail}`}
+                className="inline-flex items-center gap-2 hover:text-white transition"
+              >
+                <Mail className="w-3.5 h-3.5 text-[#D99B52] shrink-0" aria-hidden="true" />
+                <span dir="ltr">{SITE_CONTACT.supportEmail}</span>
+              </a>
+            </li>
+            {SITE_CONTACT.hasWhatsApp && (
+              <li>
+                <a
+                  href={SITE_CONTACT.whatsappUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-2 hover:text-white transition"
+                >
+                  <MessageCircle className="w-3.5 h-3.5 text-emerald-400 shrink-0" aria-hidden="true" />
+                  <span dir="ltr">{SITE_CONTACT.whatsappDisplay}</span>
+                </a>
+              </li>
+            )}
+            <li className="inline-flex items-center gap-2">
+              <Clock className="w-3.5 h-3.5 text-stone-400 shrink-0" aria-hidden="true" />
+              <span>
+                {isEn
+                  ? SITE_CONTACT.supportHoursEn
+                  : SITE_CONTACT.supportHoursAr}
+              </span>
+            </li>
+            <li className="inline-flex items-center gap-2">
+              <MapPin className="w-3.5 h-3.5 text-stone-400 shrink-0" aria-hidden="true" />
+              <span>
+                {isEn ? SITE_CONTACT.locationEn : SITE_CONTACT.locationAr}
+              </span>
+            </li>
+            <li className="pt-1">
+              <Link
+                href="/contact"
+                className="text-xs font-bold text-[#D99B52] hover:underline"
+              >
+                {t("footerContact")}
               </Link>
             </li>
           </ul>

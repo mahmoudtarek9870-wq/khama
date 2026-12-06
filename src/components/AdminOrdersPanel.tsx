@@ -192,6 +192,18 @@ export function AdminOrdersPanel() {
     return () => clearTimeout(timer);
   }, [loadOrders]);
 
+  useEffect(() => {
+    if (!previewUrl && !rejectOrderId) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        if (previewUrl) setPreviewUrl(null);
+        if (rejectOrderId) setRejectOrderId(null);
+      }
+    };
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [previewUrl, rejectOrderId]);
+
   const handleVerifyPayment = async (
     orderId: string,
     decision: "APPROVE" | "REJECT",

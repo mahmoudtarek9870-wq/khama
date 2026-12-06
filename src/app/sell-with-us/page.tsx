@@ -398,21 +398,67 @@ export default function SellWithUsPage() {
             />
           </div>
 
-          <label className="flex items-start gap-3 rounded-2xl border border-[#E6E0D6] bg-[#FAF8F5] p-4 cursor-pointer">
+          <div className="flex items-start gap-3 rounded-2xl border border-[#E6E0D6] bg-[#FAF8F5] p-4">
             <input
               suppressHydrationWarning
+              id="vendor-accept-terms"
               type="checkbox"
               required
               checked={acceptedTerms}
               onChange={(e) => setAcceptedTerms(e.target.checked)}
               className="mt-0.5 w-4 h-4 accent-[#141414] cursor-pointer shrink-0"
             />
-            <span className="text-xs font-bold text-[#141414] leading-relaxed">
-              {isEn
-                ? "I agree to MERSAL Merchant Terms and the platform commission rate (10% of product sales)"
-                : "أوافق على شروط تجار مرسال ونسبة عمولة المنصة (10% من قيمة المبيعات)"}
-            </span>
-          </label>
+            <label
+              htmlFor="vendor-accept-terms"
+              className="text-xs font-bold text-[#141414] leading-relaxed cursor-pointer"
+            >
+              {isEn ? (
+                <>
+                  I agree to the{" "}
+                  <Link
+                    href="/terms"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-[#A45A45] underline hover:opacity-80"
+                  >
+                    Terms of Service
+                  </Link>{" "}
+                  and{" "}
+                  <Link
+                    href="/privacy"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-[#A45A45] underline hover:opacity-80"
+                  >
+                    Privacy Policy
+                  </Link>{" "}
+                  (including MERSAL merchant commission terms of 10% on sales).
+                </>
+              ) : (
+                <>
+                  أوافق على{" "}
+                  <Link
+                    href="/terms"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-[#A45A45] underline hover:opacity-80"
+                  >
+                    الشروط والأحكام
+                  </Link>{" "}
+                  و{" "}
+                  <Link
+                    href="/privacy"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-[#A45A45] underline hover:opacity-80"
+                  >
+                    سياسة الخصوصية
+                  </Link>{" "}
+                  (بما في ذلك شروط تجار مرسال ونسبة العمولة 10% من قيمة المبيعات).
+                </>
+              )}
+            </label>
+          </div>
 
           <div className="space-y-2.5">
             <button
