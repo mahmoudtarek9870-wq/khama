@@ -422,7 +422,9 @@ function AuthPageInner() {
           : "تم تأكيد البريد الإلكتروني وتفعيل حسابك بنجاح"
       );
       router.push(
-        data.user?.role === "ADMIN"
+        data.user?.role === "ADMIN" && data.user?.hasVendorAccess
+          ? "/"
+          : data.user?.role === "ADMIN"
           ? "/admin"
           : data.user?.role === "VENDOR"
           ? "/vendor"
@@ -561,7 +563,9 @@ function AuthPageInner() {
           : "تم إنشاء حسابك بنجاح"
       );
       router.push(
-        data.user?.role === "ADMIN"
+        data.user?.role === "ADMIN" && data.user?.hasVendorAccess
+          ? "/"
+          : data.user?.role === "ADMIN"
           ? "/admin"
           : data.user?.role === "VENDOR"
           ? "/vendor"
@@ -574,7 +578,10 @@ function AuthPageInner() {
     }
   };
 
-  const roleLabel = (role: string) => {
+  const roleLabel = (role: string, hasVendorAccess?: boolean) => {
+    if (role === "ADMIN" && hasVendorAccess) {
+      return isEn ? "Admin + Store + Buyer" : "إدارة + متجر + مشتري";
+    }
     if (!isEn) {
       if (role === "ADMIN") return "إدارة";
       if (role === "VENDOR") return "تاجر";
@@ -795,7 +802,7 @@ function AuthPageInner() {
                     </div>
                   </div>
                   <span className="px-3 py-1 rounded-full bg-[#FAF8F5] border border-[#E6E0D6] text-[11px] font-extrabold text-stone-700 shrink-0">
-                    {roleLabel(user.role)}
+                    {roleLabel(user.role, user.hasVendorAccess)}
                   </span>
                 </div>
 
@@ -1051,7 +1058,7 @@ function AuthPageInner() {
                   </Link>
                 </div>
 
-                {user.role === "VENDOR" && (
+                {(user.role === "VENDOR" || user.hasVendorAccess) && (
                   <Link
                     href="/vendor"
                     className="w-full py-3 px-4 rounded-2xl bg-[#141414] text-white text-xs font-extrabold hover:bg-[#A45A45] transition flex items-center justify-center gap-2"

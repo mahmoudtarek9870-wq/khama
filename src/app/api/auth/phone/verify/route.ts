@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import {
   requireAuthenticatedUser,
+  resolveUserVendorAndAccess,
+  VENDOR_SUMMARY_SELECT,
   verifyPhoneOtpHash,
 } from "@/lib/auth";
 import { assertSameOrigin, parseJsonBody, SafeDomainError } from "@/lib/http";
@@ -18,6 +20,7 @@ const USER_DTO_SELECT = {
   email: true,
   phone: true,
   role: true,
+  sandboxVendorSlug: true,
   shoppingPreference: true,
   isActive: true,
   mustSetPassword: true,
@@ -25,16 +28,7 @@ const USER_DTO_SELECT = {
   emailVerifiedAt: true,
   phoneVerifiedAt: true,
   vendor: {
-    select: {
-      id: true,
-      storeName: true,
-      storeNameEn: true,
-      slug: true,
-      status: true,
-      isVerified: true,
-      commissionRate: true,
-      freeShippingThreshold: true,
-    },
+    select: VENDOR_SUMMARY_SELECT,
   },
 } as const;
 
@@ -186,6 +180,12 @@ export async function POST(request: NextRequest) {
       request,
     });
 
+    const access = await resolveUserVendorAndAccess({
+      role: updatedUser.role,
+      directVendor: updatedUser.vendor,
+      sandboxVendorSlug: updatedUser.sandboxVendorSlug,
+    });
+
     return NextResponse.json({
       ok: true,
       user: {
@@ -203,7 +203,8 @@ export async function POST(request: NextRequest) {
         phoneVerifiedAt: updatedUser.phoneVerifiedAt
           ? updatedUser.phoneVerifiedAt.toISOString()
           : null,
-        vendor: updatedUser.vendor,
+        hasVendorAccess: access.hasVendorAccess,
+        vendor: access.vendor,
       },
     });
   } catch (err) {

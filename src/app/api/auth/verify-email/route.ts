@@ -3,8 +3,10 @@ import { prisma } from "@/lib/prisma";
 import {
   clearSessionCookie,
   clearTwoFactorChallengeCookie,
+  resolveUserVendorAndAccess,
   setSessionCookie,
   setTwoFactorChallengeCookie,
+  VENDOR_SUMMARY_SELECT,
   verifyEmailOtpHash,
 } from "@/lib/auth";
 import { assertSameOrigin, parseJsonBody, SafeDomainError } from "@/lib/http";
@@ -20,6 +22,7 @@ const USER_DTO_SELECT = {
   email: true,
   phone: true,
   role: true,
+  sandboxVendorSlug: true,
   shoppingPreference: true,
   isActive: true,
   tokenVersion: true,
@@ -28,16 +31,7 @@ const USER_DTO_SELECT = {
   emailVerifiedAt: true,
   phoneVerifiedAt: true,
   vendor: {
-    select: {
-      id: true,
-      storeName: true,
-      storeNameEn: true,
-      slug: true,
-      status: true,
-      isVerified: true,
-      commissionRate: true,
-      freeShippingThreshold: true,
-    },
+    select: VENDOR_SUMMARY_SELECT,
   },
 } as const;
 
@@ -184,6 +178,12 @@ export async function POST(request: NextRequest) {
     await clearTwoFactorChallengeCookie();
     await setSessionCookie(verifiedUser.id, verifiedUser.tokenVersion);
 
+    const access = await resolveUserVendorAndAccess({
+      role: verifiedUser.role,
+      directVendor: verifiedUser.vendor,
+      sandboxVendorSlug: verifiedUser.sandboxVendorSlug,
+    });
+
     return NextResponse.json({
       ok: true,
       user: {
@@ -201,7 +201,8 @@ export async function POST(request: NextRequest) {
         phoneVerifiedAt: verifiedUser.phoneVerifiedAt
           ? verifiedUser.phoneVerifiedAt.toISOString()
           : null,
-        vendor: verifiedUser.vendor,
+        hasVendorAccess: access.hasVendorAccess,
+        vendor: access.vendor,
       },
     });
   } catch (err) {

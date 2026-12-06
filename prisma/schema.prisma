@@ -138,6 +138,7 @@ model User {
   phone                    String
   passwordHash             String
   role                     UserRole  @default(CUSTOMER)
+  sandboxVendorSlug        String?
   tokenVersion             Int       @default(0)
   isActive                 Boolean   @default(true)
   shoppingPreference       String    @default("ALL")

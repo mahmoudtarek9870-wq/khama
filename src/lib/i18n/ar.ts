@@ -14,6 +14,7 @@ export const AR_DICTIONARY: TranslationDictionary = {
   roleVendorDemoCount: "التاجر (4 متاجر)",
   roleAdmin: "الإدارة",
   roleAdminFull: "الإدارة العليا (Super Admin)",
+  roleCombinedOwner: "إدارة + متجر + مشتري",
   roleActiveGuest: "زائر (غير مسجل)",
   roleActiveCustomer: "المشتري",
   roleActiveVendor: "تاجر",

@@ -101,7 +101,7 @@ export default function VendorFinancePage() {
   const [loading, setLoading] = useState(true);
 
   const loadFinance = useCallback(async () => {
-    if (!user || user.role !== "VENDOR") {
+    if (!user || (user.role !== "VENDOR" && !user.hasVendorAccess)) {
       setLoading(false);
       return;
     }
@@ -124,7 +124,7 @@ export default function VendorFinancePage() {
     return () => clearTimeout(timer);
   }, [loadFinance]);
 
-  if (!user || user.role !== "VENDOR") {
+  if (!user || (user.role !== "VENDOR" && !user.hasVendorAccess)) {
     return (
       <div className="max-w-3xl mx-auto px-4 py-16 text-center space-y-5">
         <Store className="w-12 h-12 text-[#A45A45] mx-auto" />

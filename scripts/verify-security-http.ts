@@ -1554,7 +1554,74 @@ async function run() {
       (unknownPhone.json as { error?: string }).error
     );
 
-    console.log("✅ ALL 24 SECURITY HTTP REGRESSION ASSERTIONS PASSED!");
+    // 2️⃣5️⃣ Combined Admin+Vendor+Customer test account (`owner@khama.eg`)
+    console.log(
+      "2️⃣5️⃣ Checking combined Admin + Store + Buyer test account (`owner@khama.eg` / `01088888888`)..."
+    );
+    const ownerJar = new CookieJar();
+    const ownerLoginRes = await api(ownerJar, "/api/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        identifier: "owner@khama.eg",
+        password: "Owner1234",
+      }),
+    });
+    assert.equal(ownerLoginRes.status, 200, `owner@khama.eg login failed: ${ownerLoginRes.text}`);
+    assert.ok(ownerJar.header().includes("khama_session="));
+    const ownerUser = (
+      ownerLoginRes.json as {
+        user?: {
+          role?: string;
+          hasVendorAccess?: boolean;
+          vendor?: { slug?: string } | null;
+        };
+      }
+    ).user;
+    assert.equal(ownerUser?.role, "ADMIN");
+    assert.equal(ownerUser?.hasVendorAccess, true);
+    assert.equal(ownerUser?.vendor?.slug, "cairo-street");
+
+    const ownerPhoneJar = new CookieJar();
+    const ownerPhoneRes = await api(ownerPhoneJar, "/api/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        identifier: "01088888888",
+        password: "Owner1234",
+      }),
+    });
+    assert.equal(ownerPhoneRes.status, 200, `owner phone login failed: ${ownerPhoneRes.text}`);
+
+    const ownerMe = await api(ownerJar, "/api/auth/me");
+    assert.equal(ownerMe.status, 200);
+    assert.equal(
+      (ownerMe.json as { user?: { hasVendorAccess?: boolean } }).user?.hasVendorAccess,
+      true
+    );
+
+    // Customer endpoints accessible
+    assert.equal((await api(ownerJar, "/api/orders")).status, 200);
+    assert.equal((await api(ownerJar, "/api/wishlist")).status, 200);
+
+    // Vendor endpoints accessible for assigned sandbox store (`cairo-street`)
+    const ownerVendorDash = await api(ownerJar, "/api/vendor/dashboard");
+    assert.equal(ownerVendorDash.status, 200, `owner vendor dash failed: ${ownerVendorDash.text}`);
+    assert.equal(
+      (ownerVendorDash.json as { vendor?: { slug?: string } }).vendor?.slug,
+      "cairo-street"
+    );
+    assert.equal((await api(ownerJar, "/api/vendor/finance")).status, 200);
+
+    // Admin endpoints accessible
+    assert.equal((await api(ownerJar, "/api/admin/dashboard")).status, 200);
+    assert.equal((await api(ownerJar, "/api/admin/finance")).status, 200);
+
+    // Regular ADMIN without sandboxVendorSlug remains isolated from vendor endpoints
+    assert.equal((await api(adminJar, "/api/vendor/dashboard")).status, 403);
+    assert.equal((await api(adminJar, "/api/vendor/finance")).status, 403);
+
+    console.log("✅ ALL 25 SECURITY HTTP REGRESSION ASSERTIONS PASSED!");
   } finally {
     await prisma.emailOtp.deleteMany({
       where: { createdAt: { gte: testStartedAt } },

@@ -218,7 +218,9 @@ export function Navbar() {
   const userFirstName = user?.name.trim().split(/\s+/)[0] || user?.name || "";
   const userAvatarInitial = Array.from(userFirstName)[0]?.toUpperCase() || "M";
   const userRoleBadgeLabel = user
-    ? user.role === "ADMIN"
+    ? user.role === "ADMIN" && user.hasVendorAccess
+      ? t("roleCombinedOwner")
+      : user.role === "ADMIN"
       ? t("roleAdmin")
       : user.role === "VENDOR"
       ? t("roleActiveVendor")
@@ -380,7 +382,7 @@ export function Navbar() {
                 <Sparkles className="w-3.5 h-3.5 text-[#A45A45]" />
                 <span>{t("navOutfits")}</span>
               </Link>
-              {user?.role === "VENDOR" && (
+              {(user?.role === "VENDOR" || user?.hasVendorAccess) && (
                 <Link
                   href="/vendor"
                   className="px-3 py-1 rounded-full bg-[#A45A45]/10 text-[#A45A45] hover:bg-[#A45A45]/20 text-xs transition"
@@ -567,7 +569,7 @@ export function Navbar() {
                         <span>{t("myOrdersNav")}</span>
                       </Link>
 
-                      {user.role === "VENDOR" && (
+                      {(user.role === "VENDOR" || user.hasVendorAccess) && (
                         <Link
                           role="menuitem"
                           href="/vendor"
@@ -799,9 +801,11 @@ export function Navbar() {
                 </Link>
               </div>
 
-              {(user?.role === "VENDOR" || user?.role === "ADMIN") && (
+              {(user?.role === "VENDOR" ||
+                user?.role === "ADMIN" ||
+                user?.hasVendorAccess) && (
                 <div className="flex flex-wrap gap-2 pt-2 border-t border-stone-100">
-                  {user?.role === "VENDOR" && (
+                  {(user?.role === "VENDOR" || user?.hasVendorAccess) && (
                     <Link
                       href="/vendor"
                       onClick={closeMenu}

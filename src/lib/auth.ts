@@ -339,12 +339,24 @@ export async function clearTwoFactorChallengeCookie() {
   });
 }
 
+export const VENDOR_SUMMARY_SELECT = {
+  id: true,
+  storeName: true,
+  storeNameEn: true,
+  slug: true,
+  status: true,
+  isVerified: true,
+  commissionRate: true,
+  freeShippingThreshold: true,
+} as const;
+
 export interface SessionUser {
   id: string;
   name: string;
   email: string;
   phone: string;
   role: UserRole;
+  hasVendorAccess: boolean;
   shoppingPreference: GenderPreference;
   mustSetPassword: boolean;
   twoFactorEnabled: boolean;
@@ -360,6 +372,38 @@ export interface SessionUser {
     commissionRate: number;
     freeShippingThreshold: number | null;
   } | null;
+}
+
+export async function resolveUserVendorAndAccess(params: {
+  role: UserRole;
+  directVendor: SessionUser["vendor"];
+  sandboxVendorSlug: string | null | undefined;
+}): Promise<{
+  vendor: SessionUser["vendor"];
+  hasVendorAccess: boolean;
+}> {
+  if (params.directVendor) {
+    return {
+      vendor: params.directVendor,
+      hasVendorAccess: params.role === "VENDOR",
+    };
+  }
+  if (params.role === "ADMIN" && params.sandboxVendorSlug) {
+    const sandboxVendor = await prisma.vendor.findUnique({
+      where: { slug: params.sandboxVendorSlug },
+      select: VENDOR_SUMMARY_SELECT,
+    });
+    if (sandboxVendor) {
+      return {
+        vendor: sandboxVendor,
+        hasVendorAccess: true,
+      };
+    }
+  }
+  return {
+    vendor: null,
+    hasVendorAccess: false,
+  };
 }
 
 export async function getCurrentUser(): Promise<SessionUser | null> {
@@ -386,6 +430,7 @@ export async function getCurrentUser(): Promise<SessionUser | null> {
         email: true,
         phone: true,
         role: true,
+        sandboxVendorSlug: true,
         isActive: true,
         shoppingPreference: true,
         tokenVersion: true,
@@ -394,16 +439,7 @@ export async function getCurrentUser(): Promise<SessionUser | null> {
         emailVerifiedAt: true,
         phoneVerifiedAt: true,
         vendor: {
-          select: {
-            id: true,
-            storeName: true,
-            storeNameEn: true,
-            slug: true,
-            status: true,
-            isVerified: true,
-            commissionRate: true,
-            freeShippingThreshold: true,
-          },
+          select: VENDOR_SUMMARY_SELECT,
         },
       },
     });
@@ -417,12 +453,19 @@ export async function getCurrentUser(): Promise<SessionUser | null> {
       return null;
     }
 
+    const resolved = await resolveUserVendorAndAccess({
+      role: user.role,
+      directVendor: user.vendor,
+      sandboxVendorSlug: user.sandboxVendorSlug,
+    });
+
     return {
       id: user.id,
       name: user.name,
       email: user.email,
       phone: user.phone,
       role: user.role,
+      hasVendorAccess: resolved.hasVendorAccess,
       shoppingPreference: normalizeGenderPreference(user.shoppingPreference),
       mustSetPassword: user.mustSetPassword,
       twoFactorEnabled: user.twoFactorEnabled,
@@ -432,7 +475,7 @@ export async function getCurrentUser(): Promise<SessionUser | null> {
       phoneVerifiedAt: user.phoneVerifiedAt
         ? user.phoneVerifiedAt.toISOString()
         : null,
-      vendor: user.vendor,
+      vendor: resolved.vendor,
     };
   } catch {
     return null;
@@ -528,10 +571,19 @@ export async function requireVendorSession(options?: {
   requireApproved?: boolean;
 }) {
   const roleCheck = await requireRole(
-    ["VENDOR"],
+    ["VENDOR", "ADMIN"],
     "هذه العملية متاحة لحسابات التجار فقط"
   );
   if (!roleCheck.user) return roleCheck;
+
+  if (roleCheck.user.role !== "VENDOR" && !roleCheck.user.hasVendorAccess) {
+    return {
+      errorResponse: NextResponse.json(
+        { error: "هذه العملية متاحة لحسابات التجار فقط" },
+        { status: 403 }
+      ),
+    };
+  }
 
   if (!roleCheck.user.vendor) {
     return {

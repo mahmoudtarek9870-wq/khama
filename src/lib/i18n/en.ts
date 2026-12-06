@@ -14,6 +14,7 @@ export const EN_DICTIONARY: TranslationDictionary = {
   roleVendorDemoCount: "Vendor (4 Stores)",
   roleAdmin: "Admin",
   roleAdminFull: "Super Admin",
+  roleCombinedOwner: "Admin + Store + Buyer",
   roleActiveGuest: "Guest (Signed Out)",
   roleActiveCustomer: "Shopper",
   roleActiveVendor: "Vendor",

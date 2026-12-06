@@ -278,7 +278,7 @@ export default function VendorDashboardPage() {
 
   const loadDashboard = useCallback(async () => {
     await Promise.resolve();
-    if (!user || user.role !== "VENDOR") {
+    if (!user || (user.role !== "VENDOR" && !user.hasVendorAccess)) {
       setData(null);
       setLoading(false);
       return;
@@ -675,7 +675,7 @@ export default function VendorDashboardPage() {
     await loadDashboard();
   };
 
-  if (!user || user.role !== "VENDOR") {
+  if (!user || (user.role !== "VENDOR" && !user.hasVendorAccess)) {
     return (
       <div className="max-w-3xl mx-auto px-4 sm:px-6 py-16">
         <div className="bg-white rounded-3xl border border-[#E6E0D6] p-10 text-center space-y-5">

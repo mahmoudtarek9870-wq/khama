@@ -4,8 +4,10 @@ import {
   clearSessionCookie,
   clearTwoFactorChallengeCookie,
   DUMMY_PASSWORD_HASH,
+  resolveUserVendorAndAccess,
   setSessionCookie,
   setTwoFactorChallengeCookie,
+  VENDOR_SUMMARY_SELECT,
   verifyPassword,
 } from "@/lib/auth";
 import { assertSameOrigin, parseJsonBody } from "@/lib/http";
@@ -22,6 +24,7 @@ const USER_LOGIN_SELECT = {
   email: true,
   phone: true,
   role: true,
+  sandboxVendorSlug: true,
   shoppingPreference: true,
   passwordHash: true,
   isActive: true,
@@ -31,16 +34,7 @@ const USER_LOGIN_SELECT = {
   emailVerifiedAt: true,
   phoneVerifiedAt: true,
   vendor: {
-    select: {
-      id: true,
-      storeName: true,
-      storeNameEn: true,
-      slug: true,
-      status: true,
-      isVerified: true,
-      commissionRate: true,
-      freeShippingThreshold: true,
-    },
+    select: VENDOR_SUMMARY_SELECT,
   },
 } as const;
 
@@ -157,6 +151,11 @@ export async function POST(request: NextRequest) {
 
     await clearTwoFactorChallengeCookie();
     await setSessionCookie(user.id, user.tokenVersion);
+    const access = await resolveUserVendorAndAccess({
+      role: user.role,
+      directVendor: user.vendor,
+      sandboxVendorSlug: user.sandboxVendorSlug,
+    });
     return NextResponse.json({
       user: {
         id: user.id,
@@ -171,7 +170,8 @@ export async function POST(request: NextRequest) {
         phoneVerifiedAt: user.phoneVerifiedAt
           ? user.phoneVerifiedAt.toISOString()
           : null,
-        vendor: user.vendor,
+        hasVendorAccess: access.hasVendorAccess,
+        vendor: access.vendor,
       },
     });
   } catch {

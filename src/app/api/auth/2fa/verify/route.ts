@@ -3,7 +3,9 @@ import { prisma } from "@/lib/prisma";
 import {
   clearTwoFactorChallengeCookie,
   getTwoFactorChallengeFromCookie,
+  resolveUserVendorAndAccess,
   setSessionCookie,
+  VENDOR_SUMMARY_SELECT,
 } from "@/lib/auth";
 import { assertSameOrigin, parseJsonBody } from "@/lib/http";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
@@ -58,6 +60,7 @@ export async function POST(request: NextRequest) {
         email: true,
         phone: true,
         role: true,
+        sandboxVendorSlug: true,
         isActive: true,
         tokenVersion: true,
         mustSetPassword: true,
@@ -66,16 +69,7 @@ export async function POST(request: NextRequest) {
         twoFactorBackupCodesJson: true,
         phoneVerifiedAt: true,
         vendor: {
-          select: {
-            id: true,
-            storeName: true,
-            storeNameEn: true,
-            slug: true,
-            status: true,
-            isVerified: true,
-            commissionRate: true,
-            freeShippingThreshold: true,
-          },
+          select: VENDOR_SUMMARY_SELECT,
         },
       },
     });
@@ -158,6 +152,12 @@ export async function POST(request: NextRequest) {
       metadata: { usedBackupCode },
     });
 
+    const access = await resolveUserVendorAndAccess({
+      role: user.role,
+      directVendor: user.vendor,
+      sandboxVendorSlug: user.sandboxVendorSlug,
+    });
+
     return NextResponse.json({
       usedBackupCode,
       user: {
@@ -171,7 +171,8 @@ export async function POST(request: NextRequest) {
         phoneVerifiedAt: user.phoneVerifiedAt
           ? user.phoneVerifiedAt.toISOString()
           : null,
-        vendor: user.vendor,
+        hasVendorAccess: access.hasVendorAccess,
+        vendor: access.vendor,
       },
     });
   } catch {

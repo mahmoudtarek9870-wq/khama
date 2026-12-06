@@ -202,6 +202,18 @@ async function main() {
         emailVerifiedAt: verifiedNow,
       },
     }),
+    prisma.user.create({
+      data: {
+        name: "حساب التجربة الشامل (مالك المنصة)",
+        email: "owner@khama.eg",
+        phone: "01088888888",
+        passwordHash: hashPassword("Owner1234"),
+        role: UserRole.ADMIN,
+        sandboxVendorSlug: "cairo-street",
+        phoneVerifiedAt: verifiedNow,
+        emailVerifiedAt: verifiedNow,
+      },
+    }),
   ]);
 
   console.log("🏷️ Seeding Vendors (4 Approved + 1 Pending)...");

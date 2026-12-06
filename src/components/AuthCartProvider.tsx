@@ -24,6 +24,7 @@ export interface ClientUser {
   email: string;
   phone: string;
   role: UserRole;
+  hasVendorAccess?: boolean;
   shoppingPreference?: GenderPreference;
   mustSetPassword?: boolean;
   twoFactorEnabled?: boolean;

@@ -18,6 +18,7 @@ export interface TranslationDictionary {
   roleVendorDemoCount: string;
   roleAdmin: string;
   roleAdminFull: string;
+  roleCombinedOwner: string;
   roleActiveGuest: string;
   roleActiveCustomer: string;
   roleActiveVendor: string;
