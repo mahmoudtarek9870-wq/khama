@@ -3,10 +3,33 @@ import type { NextConfig } from "next";
 const isDev = process.env.NODE_ENV === "development";
 const isProd = process.env.NODE_ENV === "production";
 
-const extraImageHosts = (process.env.NEXT_PUBLIC_IMAGE_HOSTS ?? "")
-  .split(/[\s,]+/)
-  .map((h) => h.trim())
-  .filter((h) => /^(https:\/\/)?[a-zA-Z0-9.-]+(:\d+)?$/i.test(h))
+function resolveConfiguredSupabaseHostname(): string | null {
+  const raw = process.env.SUPABASE_URL?.trim();
+  if (!raw) return null;
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol === "https:" && /^[a-zA-Z0-9.-]+$/.test(parsed.hostname)) {
+      return parsed.hostname;
+    }
+  } catch {
+    // ignore invalid URL
+  }
+  return null;
+}
+
+const supabaseHostname = resolveConfiguredSupabaseHostname();
+
+const extraImageHosts = [
+  "https://*.supabase.co",
+  ...(supabaseHostname && !supabaseHostname.endsWith(".supabase.co")
+    ? [`https://${supabaseHostname}`]
+    : []),
+  ...(process.env.NEXT_PUBLIC_IMAGE_HOSTS ?? "")
+    .split(/[\s,]+/)
+    .map((h) => h.trim())
+    .filter((h) => /^(https:\/\/)?[a-zA-Z0-9.*-]+(:\d+)?$/i.test(h) && h !== "*"),
+]
+  .filter(Boolean)
   .join(" ");
 
 const appCspHeader = [
@@ -47,6 +70,20 @@ const nextConfig: NextConfig = {
   allowedDevOrigins: ["*.trycloudflare.com"],
   images: {
     unoptimized: true,
+    remotePatterns: [
+      {
+        protocol: "https",
+        hostname: "*.supabase.co",
+      },
+      ...(supabaseHostname && !supabaseHostname.endsWith(".supabase.co")
+        ? [
+            {
+              protocol: "https" as const,
+              hostname: supabaseHostname,
+            },
+          ]
+        : []),
+    ],
   },
   turbopack: {
     rules: {
@@ -83,7 +120,8 @@ const nextConfig: NextConfig = {
         ],
       },
       {
-        source: "/((?!api/brand-svg|api/garment-svg|api/vendor/kyc/file|uploads/).*)",
+        source:
+          "/((?!api/brand-svg|api/garment-svg|api/vendor/kyc/file|api/receipts/file|uploads/).*)",
         headers: [
           ...baseSecurityHeaders,
           {

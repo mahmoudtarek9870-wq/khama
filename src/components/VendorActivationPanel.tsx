@@ -124,7 +124,7 @@ export function VendorActivationPanel({
     try {
       const fd = new FormData();
       fd.append("file", file);
-      fd.append("purpose", "asset");
+      fd.append("purpose", "logo");
       const res = await fetch("/api/upload", { method: "POST", body: fd });
       const json = (await res.json()) as { url?: string; error?: string };
       if (!res.ok || !json.url) {

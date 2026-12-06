@@ -1,18 +1,21 @@
 import crypto from "node:crypto";
-import fs from "node:fs/promises";
-import path from "node:path";
 import { NextRequest, NextResponse } from "next/server";
 import { requireAuthenticatedUser } from "@/lib/auth";
 import { assertSameOrigin } from "@/lib/http";
 import {
-  inspectAndSanitizeRasterImage,
-  UnsafeImageError,
-} from "@/lib/image-security";
+  detectRasterMagicBytes,
+  InvalidImageOptimizationError,
+  optimizeUploadedImage,
+  type ImageOptimizationProfile,
+  type SupportedRasterInputKind,
+} from "@/lib/image-optimizer";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
+import {
+  uploadPrivateObject,
+  uploadPublicAsset,
+} from "@/lib/storage-provider";
 
-type DetectedImageType = "jpg" | "png" | "webp";
-
-const MIME_TO_KIND: Record<string, DetectedImageType> = {
+const MIME_TO_KIND: Record<string, SupportedRasterInputKind> = {
   "image/jpeg": "jpg",
   "image/jpg": "jpg",
   "image/png": "png",
@@ -20,39 +23,6 @@ const MIME_TO_KIND: Record<string, DetectedImageType> = {
 };
 
 const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
-
-function detectImageMagicBytes(buf: Buffer): DetectedImageType | null {
-  if (buf.length < 12) return null;
-
-  // JPEG: FF D8 FF
-  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) {
-    return "jpg";
-  }
-
-  // PNG: 89 50 4E 47 0D 0A 1A 0A
-  if (
-    buf[0] === 0x89 &&
-    buf[1] === 0x50 &&
-    buf[2] === 0x4e &&
-    buf[3] === 0x47 &&
-    buf[4] === 0x0d &&
-    buf[5] === 0x0a &&
-    buf[6] === 0x1a &&
-    buf[7] === 0x0a
-  ) {
-    return "png";
-  }
-
-  // WEBP: "RIFF" at 0..3 and "WEBP" at 8..11
-  if (
-    buf.subarray(0, 4).toString("ascii") === "RIFF" &&
-    buf.subarray(8, 12).toString("ascii") === "WEBP"
-  ) {
-    return "webp";
-  }
-
-  return null;
-}
 
 export async function POST(request: NextRequest) {
   const csrfError = assertSameOrigin(request);
@@ -73,10 +43,12 @@ export async function POST(request: NextRequest) {
 
     const formData = await request.formData();
     const file = formData.get("file");
-    const purpose = formData.get("purpose");
+    const purposeRaw = formData.get("purpose");
+    const purpose = typeof purposeRaw === "string" ? purposeRaw.trim() : "asset";
     const isReceipt = purpose === "receipt";
+    const isLogo = purpose === "logo";
 
-    // General marketplace asset uploads (products, outfits, brand covers) are restricted to Vendors/Admins
+    // General marketplace asset uploads (products, outfits, store logos) are restricted to Vendors/Admins
     if (!isReceipt && user.role !== "VENDOR" && user.role !== "ADMIN") {
       return NextResponse.json(
         { error: "رفع صور المنتجات والأطقم متاح لحسابات التجار والإدارة فقط" },
@@ -120,8 +92,8 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const buffer = Buffer.from(await file.arrayBuffer());
-    const detectedKind = detectImageMagicBytes(buffer);
+    const rawBuffer = Buffer.from(await file.arrayBuffer());
+    const detectedKind = detectRasterMagicBytes(rawBuffer);
     if (!detectedKind || detectedKind !== claimedKind) {
       return NextResponse.json(
         {
@@ -132,29 +104,67 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    let sanitizedBuffer: Buffer;
+    const profile: ImageOptimizationProfile = isReceipt
+      ? "receipt"
+      : isLogo
+      ? "logo"
+      : "product";
+
+    let optimized;
     try {
-      const sanitized = inspectAndSanitizeRasterImage(
-        buffer,
-        detectedKind === "jpg" ? "jpeg" : detectedKind
-      );
-      sanitizedBuffer = sanitized.buffer;
+      optimized = await optimizeUploadedImage({
+        buffer: rawBuffer,
+        expectedKind: detectedKind,
+        profile,
+      });
     } catch (err) {
       const msg =
-        err instanceof UnsafeImageError
-          ? "بنية الصورة غير صالحة أو أبعادها تتجاوز الحد المسموح"
+        err instanceof InvalidImageOptimizationError
+          ? err.message
           : "محتوى الملف لا يطابق صورة صالحة بصيغة JPG أو PNG أو WEBP";
       return NextResponse.json({ error: msg }, { status: 400 });
     }
 
-    const uploadDir = path.join(process.cwd(), "public", "uploads");
-    await fs.mkdir(uploadDir, { recursive: true });
+    if (isReceipt) {
+      const receiptKey = `rcpt_${crypto.randomUUID()}.${optimized.extension}`;
+      await uploadPrivateObject({
+        namespace: "receipts",
+        key: receiptKey,
+        buffer: optimized.buffer,
+        contentType: optimized.contentType,
+        metadata: {
+          uploadedByUserId: user.id,
+          role: user.role,
+          uploadedAt: new Date().toISOString(),
+        },
+      });
+      return NextResponse.json(
+        {
+          url: `/api/receipts/file/${receiptKey}`,
+          key: receiptKey,
+          contentType: optimized.contentType,
+        },
+        { status: 201 }
+      );
+    }
 
-    const prefix = isReceipt ? "receipt-" : "asset-";
-    const filename = `${prefix}${Date.now()}-${crypto.randomUUID()}.${detectedKind}`;
-    await fs.writeFile(path.join(uploadDir, filename), sanitizedBuffer);
+    const prefix = isLogo ? "logo-" : "asset-";
+    const objectKey = `${prefix}${Date.now()}-${crypto.randomUUID()}.${optimized.extension}`;
+    const uploaded = await uploadPublicAsset({
+      objectKey,
+      buffer: optimized.buffer,
+      contentType: optimized.contentType,
+      cacheControl: "31536000",
+    });
 
-    return NextResponse.json({ url: `/uploads/${filename}` }, { status: 201 });
+    return NextResponse.json(
+      {
+        url: uploaded.url,
+        key: uploaded.key,
+        contentType: optimized.contentType,
+      },
+      { status: 201 }
+    );
   } catch {
     return NextResponse.json(
       { error: "حدث خطأ أثناء رفع الصورة" },

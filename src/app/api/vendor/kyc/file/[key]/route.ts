@@ -1,8 +1,8 @@
-import fs from "node:fs/promises";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAuthenticatedUser } from "@/lib/auth";
 import {
+  readKycPrivateFile,
   readKycSidecarVendorId,
   resolveSafeKycFile,
 } from "@/lib/kyc-storage";
@@ -27,7 +27,11 @@ export async function GET(
 
   let authorized = auth.user.role === "ADMIN";
 
-  if (!authorized && auth.user.vendor && (auth.user.role === "VENDOR" || auth.user.hasVendorAccess)) {
+  if (
+    !authorized &&
+    auth.user.vendor &&
+    (auth.user.role === "VENDOR" || auth.user.hasVendorAccess)
+  ) {
     const ownedRecord = await prisma.vendor.findFirst({
       where: {
         id: auth.user.vendor.id,
@@ -44,7 +48,7 @@ export async function GET(
     if (ownedRecord) {
       authorized = true;
     } else {
-      const sidecarVendorId = await readKycSidecarVendorId(resolved.fullPath);
+      const sidecarVendorId = await readKycSidecarVendorId(resolved.key);
       if (sidecarVendorId && sidecarVendorId === auth.user.vendor.id) {
         authorized = true;
       }
@@ -58,24 +62,24 @@ export async function GET(
     );
   }
 
-  try {
-    const fileBuffer = await fs.readFile(resolved.fullPath);
-    return new NextResponse(fileBuffer, {
-      status: 200,
-      headers: {
-        "Content-Type": resolved.contentType,
-        "Content-Disposition": `inline; filename="${resolved.key}"`,
-        "Cache-Control": "private, no-store, max-age=0",
-        "X-Content-Type-Options": "nosniff",
-        "Content-Security-Policy": "sandbox",
-        "X-Frame-Options": "DENY",
-        "Referrer-Policy": "no-referrer",
-      },
-    });
-  } catch {
+  const fileBuffer = await readKycPrivateFile(resolved.key);
+  if (!fileBuffer) {
     return NextResponse.json(
       { error: "مستند التوثيق غير موجود" },
       { status: 404 }
     );
   }
+
+  return new NextResponse(new Uint8Array(fileBuffer), {
+    status: 200,
+    headers: {
+      "Content-Type": resolved.contentType,
+      "Content-Disposition": `inline; filename="${resolved.key}"`,
+      "Cache-Control": "private, no-store, max-age=0",
+      "X-Content-Type-Options": "nosniff",
+      "Content-Security-Policy": "sandbox",
+      "X-Frame-Options": "DENY",
+      "Referrer-Policy": "no-referrer",
+    },
+  });
 }

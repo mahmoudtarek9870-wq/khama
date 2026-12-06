@@ -96,7 +96,17 @@ export async function GET(request: NextRequest) {
       limit,
     });
 
-    return NextResponse.json({ products });
+    return NextResponse.json(
+      { products },
+      {
+        headers: {
+          "Cache-Control": boundedAffinity
+            ? "private, no-store"
+            : "public, s-maxage=60, stale-while-revalidate=300",
+          Vary: "x-mersal-affinity",
+        },
+      }
+    );
   } catch {
     return NextResponse.json(
       { error: "تعذر تحميل المنتجات حالياً" },

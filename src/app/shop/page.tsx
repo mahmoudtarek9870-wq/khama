@@ -1,4 +1,5 @@
 import React, { Suspense } from "react";
+import { connection } from "next/server";
 import type { ProductSize } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { queryCatalogProducts } from "@/lib/catalog";
@@ -11,6 +12,7 @@ async function ShopLoader({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
+  await connection();
   const sp = await searchParams;
   const str = (key: string) => {
     const val = sp[key];

@@ -34,7 +34,9 @@ function sanitizeHeaderValue(value: string): string {
 }
 
 export function resolveAppBaseUrl(request?: Request): string {
-  const configured = process.env.APP_BASE_URL?.trim();
+  const configured =
+    process.env.NEXT_PUBLIC_APP_URL?.trim() ||
+    process.env.APP_BASE_URL?.trim();
   if (configured) {
     try {
       const parsed = new URL(configured);
@@ -64,6 +66,13 @@ export function resolveAppBaseUrl(request?: Request): string {
     }
   }
 
+  const vercelHost =
+    process.env.VERCEL_PROJECT_PRODUCTION_URL?.trim() ||
+    process.env.VERCEL_URL?.trim();
+  if (vercelHost && /^[a-zA-Z0-9.-]+$/.test(vercelHost)) {
+    return `https://${vercelHost}`;
+  }
+
   return "http://127.0.0.1:3000";
 }
 
@@ -86,7 +95,9 @@ export async function sendTransactionalEmail(
 
   const resendKey = process.env.RESEND_API_KEY?.trim();
   const fromAddress = sanitizeHeaderValue(
-    process.env.EMAIL_FROM?.trim() || "MERSAL <onboarding@resend.dev>"
+    process.env.MAIL_FROM?.trim() ||
+      process.env.EMAIL_FROM?.trim() ||
+      "MERSAL <onboarding@resend.dev>"
   );
 
   if (resendKey) {

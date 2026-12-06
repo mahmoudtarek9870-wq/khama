@@ -86,13 +86,18 @@ async function HomeProductsSection({
         </div>
       ) : (
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-3 gap-3 sm:gap-4">
-          {feedItems.map((entry) =>
+          {feedItems.map((entry, idx) =>
             entry.kind === "outfit" ? (
-              <OutfitCard key={`outfit-${entry.item.id}`} outfit={entry.item} />
+              <OutfitCard
+                key={`outfit-${entry.item.id}`}
+                outfit={entry.item}
+                priority={idx < 3}
+              />
             ) : (
               <ProductCard
                 key={`product-${entry.item.id}`}
                 product={entry.item}
+                priority={idx < 3}
               />
             )
           )}

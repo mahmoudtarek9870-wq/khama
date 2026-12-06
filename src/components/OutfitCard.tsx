@@ -7,7 +7,13 @@ import type { OutfitDTO } from "@/lib/outfits";
 import { formatEGP } from "@/lib/constants";
 import { useLocale } from "@/components/I18nProvider";
 
-export function OutfitCard({ outfit }: { outfit: OutfitDTO }) {
+export function OutfitCard({
+  outfit,
+  priority = false,
+}: {
+  outfit: OutfitDTO;
+  priority?: boolean;
+}) {
   const { locale, localize, t } = useLocale();
   const isEn = locale === "en";
   const ForwardArrow = isEn ? ArrowRight : ArrowLeft;
@@ -31,6 +37,9 @@ export function OutfitCard({ outfit }: { outfit: OutfitDTO }) {
           <img
             src={outfit.imageUrl}
             alt={displayTitle}
+            loading={priority ? "eager" : "lazy"}
+            decoding="async"
+            fetchPriority={priority ? "high" : undefined}
             className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
           />
         </Link>
@@ -67,6 +76,8 @@ export function OutfitCard({ outfit }: { outfit: OutfitDTO }) {
                   <img
                     src={thumbUrl}
                     alt=""
+                    loading="lazy"
+                    decoding="async"
                     className="w-full h-full object-cover"
                   />
                 </div>

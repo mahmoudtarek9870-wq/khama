@@ -300,6 +300,9 @@ export const customerCancelOrderSchema = z.object({
 export const PRIVATE_KYC_KEY_REGEX =
   /^kyc_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|png|webp|pdf)$/i;
 
+export const PRIVATE_RECEIPT_KEY_REGEX =
+  /^rcpt_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.webp$/i;
+
 export const governorateSchema = z.enum([
   "Cairo",
   "Giza",

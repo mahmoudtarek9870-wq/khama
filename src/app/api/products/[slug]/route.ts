@@ -52,15 +52,14 @@ export async function GET(
     void _vendorStatus;
 
     // Compute brand rating across all its reviews
-    const brandReviews = await prisma.review.findMany({
+    const brandReviewAgg = await prisma.review.aggregate({
       where: { product: { vendorId: product.vendorId } },
-      select: { rating: true },
+      _avg: { rating: true },
+      _count: { _all: true },
     });
     const brandAverageRating =
-      brandReviews.length > 0
-        ? roundMoney(
-            brandReviews.reduce((s, r) => s + r.rating, 0) / brandReviews.length
-          )
+      brandReviewAgg._count._all > 0 && brandReviewAgg._avg.rating !== null
+        ? roundMoney(brandReviewAgg._avg.rating)
         : 4.8;
 
     const totalReviews = product.reviews.length;
@@ -91,19 +90,26 @@ export async function GET(
         totalReviews > 0 ? Math.round((runsLargeCount / totalReviews) * 100) : 0,
     };
 
-    return NextResponse.json({
-      product: {
-        ...product,
-        vendor: publicVendor,
-        averageRating,
-        reviewCount: totalReviews,
-        fitSummary,
-        brandStats: {
-          averageRating: brandAverageRating,
-          reviewCount: brandReviews.length,
+    return NextResponse.json(
+      {
+        product: {
+          ...product,
+          vendor: publicVendor,
+          averageRating,
+          reviewCount: totalReviews,
+          fitSummary,
+          brandStats: {
+            averageRating: brandAverageRating,
+            reviewCount: brandReviewAgg._count._all,
+          },
         },
       },
-    });
+      {
+        headers: {
+          "Cache-Control": "public, s-maxage=60, stale-while-revalidate=300",
+        },
+      }
+    );
   } catch {
     return NextResponse.json(
       { error: "حدث خطأ أثناء تحميل تفاصيل المنتج" },

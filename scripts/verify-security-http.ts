@@ -838,11 +838,45 @@ async function run() {
     });
     assert.equal(polyUpRes.status, 201);
     const polyUrl = (polyUpRes.json as { url: string }).url;
+    assert.match(polyUrl, /\.webp$/i);
     const polyDiskPath = path.join(process.cwd(), "public", polyUrl);
     createdUploadPaths.push(polyDiskPath);
     const writtenDiskBytes = await fs.readFile(polyDiskPath);
     assert.equal(writtenDiskBytes.includes(Buffer.from("<script")), false);
-    assert.equal(writtenDiskBytes.equals(pngBytes), true);
+    assert.equal(writtenDiskBytes.subarray(0, 4).toString("ascii"), "RIFF");
+    assert.equal(writtenDiskBytes.subarray(8, 12).toString("ascii"), "WEBP");
+
+    // Verify private receipt upload + strict access control (401/403/200 + sandbox CSP)
+    const rcptFd = new FormData();
+    rcptFd.append("purpose", "receipt");
+    rcptFd.append("file", new Blob([polyPng], { type: "image/png" }), "receipt.png");
+    const rcptUpRes = await api(buyerJar, "/api/upload", {
+      method: "POST",
+      body: rcptFd,
+    });
+    assert.equal(rcptUpRes.status, 201);
+    const rcptJson = rcptUpRes.json as { url: string; key: string };
+    assert.match(rcptJson.key, /^rcpt_[0-9a-f-]{36}\.webp$/i);
+    assert.equal(rcptJson.url, `/api/receipts/file/${rcptJson.key}`);
+    const privRcptPath = path.join(
+      process.cwd(),
+      "storage",
+      "private-receipts",
+      rcptJson.key
+    );
+    createdUploadPaths.push(privRcptPath, `${privRcptPath}.meta.json`);
+    assert.equal((await api(null, rcptJson.url)).status, 401);
+    assert.equal((await api(cairoJar, rcptJson.url)).status, 403);
+    for (const authRcptJar of [buyerJar, adminJar]) {
+      const rcptFileRes = await fetch(`${BASE}${rcptJson.url}`, {
+        headers: { cookie: authRcptJar.header() },
+      });
+      assert.equal(rcptFileRes.status, 200);
+      assert.equal(rcptFileRes.headers.get("content-security-policy"), "sandbox");
+      assert.equal(rcptFileRes.headers.get("x-content-type-options"), "nosniff");
+      assert.ok((rcptFileRes.headers.get("cache-control") ?? "").includes("no-store"));
+      await rcptFileRes.arrayBuffer();
+    }
 
     const staticUploadRes = await api(null, polyUrl);
     assert.equal(staticUploadRes.status, 200);
@@ -1720,7 +1754,7 @@ async function run() {
     });
     assert.equal(goodKycUp.status, 201, `KYC upload failed: ${goodKycUp.text}`);
     const kycKey = (goodKycUp.json as { key: string }).key;
-    assert.match(kycKey, /^kyc_[0-9a-f-]{36}\.png$/i);
+    assert.match(kycKey, /^kyc_[0-9a-f-]{36}\.webp$/i);
 
     const privateKycFilePath = path.join(
       process.cwd(),

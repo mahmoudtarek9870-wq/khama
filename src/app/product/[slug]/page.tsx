@@ -1,5 +1,6 @@
 import React, { Suspense } from "react";
 import { notFound } from "next/navigation";
+import { connection } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { roundMoney } from "@/lib/constants";
 import {
@@ -13,6 +14,7 @@ async function ProductLoader({
 }: {
   params: Promise<{ slug: string }>;
 }) {
+  await connection();
   const { slug } = await params;
 
   const product = await prisma.product.findUnique({
@@ -49,16 +51,15 @@ async function ProductLoader({
     notFound();
   }
 
-  const brandReviews = await prisma.review.findMany({
+  const brandReviewStats = await prisma.review.aggregate({
     where: { product: { vendorId: product.vendorId } },
-    select: { rating: true },
+    _avg: { rating: true },
+    _count: { _all: true },
   });
 
   const brandAverageRating =
-    brandReviews.length > 0
-      ? roundMoney(
-          brandReviews.reduce((s, r) => s + r.rating, 0) / brandReviews.length
-        )
+    brandReviewStats._count._all > 0 && brandReviewStats._avg.rating !== null
+      ? roundMoney(brandReviewStats._avg.rating)
       : 4.8;
 
   const totalReviews = product.reviews.length;
@@ -114,7 +115,7 @@ async function ProductLoader({
     },
     brandStats: {
       averageRating: brandAverageRating,
-      reviewCount: brandReviews.length,
+      reviewCount: brandReviewStats._count._all,
     },
   };
 

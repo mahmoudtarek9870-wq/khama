@@ -1,5 +1,6 @@
 import React, { Suspense } from "react";
 import { notFound } from "next/navigation";
+import { connection } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { queryCatalogProducts } from "@/lib/catalog";
 import { queryPublicOutfits } from "@/lib/outfits";
@@ -7,6 +8,7 @@ import { roundMoney } from "@/lib/constants";
 import { BrandStoreClient } from "@/components/BrandStoreClient";
 
 async function BrandLoader({ params }: { params: Promise<{ slug: string }> }) {
+  await connection();
   const { slug } = await params;
 
   const vendor = await prisma.vendor.findUnique({
@@ -37,20 +39,19 @@ async function BrandLoader({ params }: { params: Promise<{ slug: string }> }) {
     notFound();
   }
 
-  const [products, outfits, reviews] = await Promise.all([
+  const [products, outfits, reviewAgg] = await Promise.all([
     queryCatalogProducts({ vendorIdOnly: vendor.id }),
     queryPublicOutfits({ vendorId: vendor.id, includeUnavailable: false }),
-    prisma.review.findMany({
+    prisma.review.aggregate({
       where: { product: { vendorId: vendor.id } },
-      select: { rating: true },
+      _avg: { rating: true },
+      _count: { _all: true },
     }),
   ]);
 
   const averageRating =
-    reviews.length > 0
-      ? roundMoney(
-          reviews.reduce((sum, r) => sum + r.rating, 0) / reviews.length
-        )
+    reviewAgg._count._all > 0 && reviewAgg._avg.rating !== null
+      ? roundMoney(reviewAgg._avg.rating)
       : roundMoney(vendor.bayesianRating);
 
   let styleTags: string[] = [vendor.primaryStyleTag];
@@ -80,7 +81,7 @@ async function BrandLoader({ params }: { params: Promise<{ slug: string }> }) {
         freeShippingThreshold: vendor.freeShippingThreshold,
         isVerified: vendor.isVerified,
         averageRating,
-        reviewCount: reviews.length,
+        reviewCount: reviewAgg._count._all,
         primaryStyleTag: vendor.primaryStyleTag,
         styleTags,
         priceTier: vendor.priceTier,

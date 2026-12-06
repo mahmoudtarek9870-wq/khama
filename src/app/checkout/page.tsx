@@ -916,16 +916,23 @@ export default function CheckoutPage() {
                   </label>
                   {paymentReceiptUrl && (
                     <div className="flex items-center justify-between gap-2 bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2 text-[11px] text-emerald-800 font-bold">
-                      <span>
-                        {isEn
-                          ? "✓ Receipt uploaded"
-                          : "✓ تم رفع الإيصال بنجاح"}
-                      </span>
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <img
+                          src={paymentReceiptUrl}
+                          alt={isEn ? "Uploaded receipt preview" : "معاينة إيصال التحويل"}
+                          className="w-10 h-10 rounded-lg object-cover border border-emerald-300 bg-white shrink-0"
+                        />
+                        <span className="truncate">
+                          {isEn
+                            ? "✓ Receipt uploaded"
+                            : "✓ تم رفع الإيصال بنجاح"}
+                        </span>
+                      </div>
                       <button
                         suppressHydrationWarning
                         type="button"
                         onClick={() => setPaymentReceiptUrl("")}
-                        className="text-red-600 hover:underline inline-flex items-center gap-0.5 cursor-pointer"
+                        className="text-red-600 hover:underline inline-flex items-center gap-0.5 cursor-pointer shrink-0"
                       >
                         <X className="w-3 h-3" />
                         {isEn ? "Remove" : "حذف"}

@@ -60,7 +60,31 @@ export function assertSameOrigin(request: Request): NextResponse | null {
       expectedHost = "";
     }
   }
-  if (!expectedHost) {
+
+  const allowedHosts = new Set<string>();
+  if (expectedHost) {
+    allowedHosts.add(expectedHost);
+  }
+
+  const normalizeEnvHost = (raw: string | undefined) => {
+    const val = raw?.trim();
+    if (!val) return;
+    try {
+      const url = val.includes("://") ? new URL(val) : new URL(`https://${val}`);
+      if (url.host) {
+        allowedHosts.add(url.host.toLowerCase());
+      }
+    } catch {
+      // ignore invalid env host
+    }
+  };
+
+  normalizeEnvHost(process.env.NEXT_PUBLIC_APP_URL);
+  normalizeEnvHost(process.env.APP_BASE_URL);
+  normalizeEnvHost(process.env.VERCEL_PROJECT_PRODUCTION_URL);
+  normalizeEnvHost(process.env.VERCEL_URL);
+
+  if (allowedHosts.size === 0) {
     return forbidden();
   }
 
@@ -71,7 +95,7 @@ export function assertSameOrigin(request: Request): NextResponse | null {
     }
     try {
       const originHost = new URL(origin).host.toLowerCase();
-      if (originHost !== expectedHost) {
+      if (!allowedHosts.has(originHost)) {
         return forbidden();
       }
       return null;
@@ -84,7 +108,7 @@ export function assertSameOrigin(request: Request): NextResponse | null {
   if (referer !== undefined) {
     try {
       const refererHost = new URL(referer).host.toLowerCase();
-      if (refererHost !== expectedHost) {
+      if (!allowedHosts.has(refererHost)) {
         return forbidden();
       }
       return null;

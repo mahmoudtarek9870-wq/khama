@@ -530,7 +530,7 @@ export function BrandsDirectoryClient({
             loading ? "opacity-60 pointer-events-none" : "opacity-100"
           }`}
         >
-          {brands.map((store) => {
+          {brands.map((store, idx) => {
             const displayStoreName = localize(store.storeName, store.storeNameEn);
             const displayBio = localize(store.bio, store.bioEn);
 
@@ -545,6 +545,11 @@ export function BrandsDirectoryClient({
                     <img
                       src={store.logoUrl}
                       alt={displayStoreName}
+                      width={48}
+                      height={48}
+                      loading={idx < 3 ? "eager" : "lazy"}
+                      decoding="async"
+                      fetchPriority={idx < 3 ? "high" : undefined}
                       className="w-12 h-12 rounded-xl object-cover border border-stone-200 shrink-0"
                     />
                     <div className="min-w-0 flex-1">

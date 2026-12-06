@@ -10,22 +10,34 @@ import { Footer } from "@/components/Footer";
 const cairo = Cairo({
   subsets: ["arabic", "latin"],
   weight: ["400", "500", "600", "700", "800"],
+  display: "swap",
   variable: "--font-cairo",
 });
 
 const alexandria = Alexandria({
   subsets: ["arabic", "latin"],
   weight: ["500", "600", "700", "800"],
+  display: "swap",
   variable: "--font-alexandria",
 });
 
 function resolveMetadataBase(): URL {
-  const raw = process.env.NEXT_PUBLIC_APP_URL?.trim();
-  if (raw) {
+  const candidates = [
+    process.env.NEXT_PUBLIC_APP_URL?.trim(),
+    process.env.APP_BASE_URL?.trim(),
+    process.env.VERCEL_PROJECT_PRODUCTION_URL?.trim()
+      ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL.trim()}`
+      : "",
+    process.env.VERCEL_URL?.trim()
+      ? `https://${process.env.VERCEL_URL.trim()}`
+      : "",
+  ];
+  for (const raw of candidates) {
+    if (!raw) continue;
     try {
       return new URL(raw);
     } catch {
-      // fall through
+      // keep checking fallbacks
     }
   }
   return new URL("http://127.0.0.1:3000");

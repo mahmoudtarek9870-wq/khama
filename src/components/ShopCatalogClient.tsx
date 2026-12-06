@@ -578,8 +578,12 @@ export function ShopCatalogClient({
           {loading ? (
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4 opacity-70 transition-opacity">
               {visibleProducts.length > 0
-                ? visibleProducts.map((product) => (
-                    <ProductCard key={product.id} product={product} />
+                ? visibleProducts.map((product, idx) => (
+                    <ProductCard
+                      key={product.id}
+                      product={product}
+                      priority={safePage === 1 && idx < 3}
+                    />
                   ))
                 : Array.from({ length: 6 }).map((_, i) => (
                     <div
@@ -613,8 +617,12 @@ export function ShopCatalogClient({
           ) : (
             <>
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4">
-                {visibleProducts.map((product) => (
-                  <ProductCard key={product.id} product={product} />
+                {visibleProducts.map((product, idx) => (
+                  <ProductCard
+                    key={product.id}
+                    product={product}
+                    priority={safePage === 1 && idx < 3}
+                  />
                 ))}
               </div>
 

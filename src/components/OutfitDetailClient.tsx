@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -24,7 +25,13 @@ import {
   type FitFinderResult,
   type FitProfile,
 } from "@/lib/fit-finder";
-import { SmartFitFinderModal } from "@/components/SmartFitFinderModal";
+const SmartFitFinderModal = dynamic(
+  () =>
+    import("@/components/SmartFitFinderModal").then(
+      (mod) => mod.SmartFitFinderModal
+    ),
+  { ssr: false }
+);
 import { useAuthCart } from "@/components/AuthCartProvider";
 import { useLocale } from "@/components/I18nProvider";
 import { VisitorAffinityTracker } from "@/lib/ranking/VisitorAffinityTracker";
@@ -402,6 +409,9 @@ export function OutfitDetailClient({
             <img
               src={outfit.imageUrl}
               alt={displayTitle}
+              loading="eager"
+              decoding="async"
+              fetchPriority="high"
               className="w-full h-full object-cover"
             />
             <div className="absolute top-3 inset-x-3 flex items-center justify-between gap-2">
@@ -431,6 +441,10 @@ export function OutfitDetailClient({
                 <img
                   src={outfit.vendor.logoUrl}
                   alt={displayVendor}
+                  width={44}
+                  height={44}
+                  loading="lazy"
+                  decoding="async"
                   className="w-11 h-11 rounded-xl border border-stone-200 object-cover"
                 />
                 <div>
@@ -648,6 +662,8 @@ export function OutfitDetailClient({
                         <img
                           src={pieceImageUrl}
                           alt={pieceTitle}
+                          loading="lazy"
+                          decoding="async"
                           className="w-full h-full object-cover"
                         />
                         <span className="absolute top-1 start-1 w-5 h-5 rounded-full bg-[#141414]/85 text-white text-[10px] font-extrabold flex items-center justify-center">

@@ -3,8 +3,9 @@ generator client {
 }
 
 datasource db {
-  provider = "sqlite"
-  url      = env("DATABASE_URL")
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
 }
 
 enum UserRole {
@@ -282,6 +283,9 @@ model Product {
   @@index([categoryId])
   @@index([gender])
   @@index([isActive, createdAt])
+  @@index([isActive, gender, createdAt])
+  @@index([vendorId, isActive])
+  @@index([categoryId, isActive])
 }
 
 model ProductVariant {
@@ -300,6 +304,7 @@ model ProductVariant {
 
   @@index([productId])
   @@index([size])
+  @@index([productId, stockQuantity])
 }
 
 model ProductImage {
@@ -346,8 +351,10 @@ model Order {
   vendorOrders VendorOrder[]
 
   @@index([customerId])
+  @@index([customerId, createdAt])
   @@index([status])
   @@index([paymentVerificationStatus])
+  @@index([paymentMethod, status, createdAt])
   @@index([createdAt])
 }
 
@@ -385,6 +392,8 @@ model VendorOrder {
   @@index([orderId])
   @@index([vendorId])
   @@index([status])
+  @@index([vendorId, status])
+  @@index([vendorId, status, deliveredAt])
 }
 
 model OrderItem {
@@ -429,6 +438,8 @@ model Outfit {
   @@index([vendorId])
   @@index([gender])
   @@index([isActive, createdAt])
+  @@index([vendorId, isActive])
+  @@index([isActive, gender, createdAt])
 }
 
 model OutfitItem {

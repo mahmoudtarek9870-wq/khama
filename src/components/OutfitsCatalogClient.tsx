@@ -238,8 +238,8 @@ export function OutfitsCatalogClient({
         </div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-          {filteredOutfits.map((outfit) => (
-            <OutfitCard key={outfit.id} outfit={outfit} />
+          {filteredOutfits.map((outfit, idx) => (
+            <OutfitCard key={outfit.id} outfit={outfit} priority={idx < 3} />
           ))}
         </div>
       )}

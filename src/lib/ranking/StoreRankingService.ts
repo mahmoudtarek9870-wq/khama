@@ -219,7 +219,7 @@ export async function queryRankedStoresFromDb(
     andClauses.push({
       OR: [
         { primaryStyleTag: normStyle },
-        { styleTagsJson: { contains: `"${normStyle}"` } },
+        { styleTagsJson: { contains: `"${normStyle}"`, mode: "insensitive" } },
       ],
     });
   }
@@ -229,17 +229,17 @@ export async function queryRankedStoresFromDb(
     const searchOr: Prisma.VendorWhereInput[] = [];
     for (const term of expanded.terms) {
       searchOr.push(
-        { storeName: { contains: term } },
-        { storeNameEn: { contains: term } },
-        { bio: { contains: term } },
-        { bioEn: { contains: term } },
-        { slug: { contains: term } }
+        { storeName: { contains: term, mode: "insensitive" } },
+        { storeNameEn: { contains: term, mode: "insensitive" } },
+        { bio: { contains: term, mode: "insensitive" } },
+        { bioEn: { contains: term, mode: "insensitive" } },
+        { slug: { contains: term, mode: "insensitive" } }
       );
     }
     for (const st of expanded.matchedStyleTags) {
       searchOr.push(
         { primaryStyleTag: st },
-        { styleTagsJson: { contains: `"${st}"` } }
+        { styleTagsJson: { contains: `"${st}"`, mode: "insensitive" } }
       );
     }
     if (searchOr.length > 0) {

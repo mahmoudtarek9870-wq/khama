@@ -1,13 +1,19 @@
 import crypto from "node:crypto";
-import fs from "node:fs/promises";
 import path from "node:path";
 import {
-  inspectAndSanitizeRasterImage,
-  UnsafeImageError,
-} from "@/lib/image-security";
+  InvalidImageOptimizationError,
+  optimizeUploadedImage,
+} from "@/lib/image-optimizer";
+import {
+  downloadPrivateObject,
+  getPrivateLocalRoot,
+  readPrivateObjectMetadata,
+  uploadPrivateObject,
+} from "@/lib/storage-provider";
 import { PRIVATE_KYC_KEY_REGEX } from "@/lib/validations";
 
 export type KycDocKind = "jpg" | "png" | "webp" | "pdf";
+export type KycStoredKind = "webp" | "pdf";
 export type KycDocType =
   | "national_id_front"
   | "national_id_back"
@@ -22,11 +28,7 @@ export const ALLOWED_KYC_DOC_TYPES: ReadonlySet<KycDocType> = new Set([
 ]);
 
 export const MAX_KYC_UPLOAD_BYTES = 5 * 1024 * 1024;
-export const PRIVATE_KYC_ROOT = path.resolve(
-  process.cwd(),
-  "storage",
-  "private-kyc"
-);
+export const PRIVATE_KYC_ROOT = getPrivateLocalRoot("kyc");
 
 const MIME_TO_KIND: Record<string, KycDocKind> = {
   "image/jpeg": "jpg",
@@ -95,7 +97,7 @@ export async function validateAndPersistPrivateKycFile(params: {
   file: File;
   docType: KycDocType;
   vendorId: string;
-}): Promise<{ key: string; kind: KycDocKind }> {
+}): Promise<{ key: string; kind: KycStoredKind; contentType: string }> {
   const { file, docType, vendorId } = params;
   const declaredMime = (file.type || "").toLowerCase().trim();
 
@@ -127,42 +129,42 @@ export async function validateAndPersistPrivateKycFile(params: {
   }
 
   let outputBuffer: Buffer = rawBuffer;
+  let storedKind: KycStoredKind = "pdf";
+  let contentType = "application/pdf";
+
   if (detectedKind !== "pdf") {
     try {
-      const sanitized = inspectAndSanitizeRasterImage(
-        rawBuffer,
-        detectedKind === "jpg" ? "jpeg" : detectedKind
-      );
-      outputBuffer = sanitized.buffer;
+      const optimized = await optimizeUploadedImage({
+        buffer: rawBuffer,
+        expectedKind: detectedKind,
+        profile: "kyc",
+      });
+      outputBuffer = optimized.buffer;
+      storedKind = "webp";
+      contentType = optimized.contentType;
     } catch (err) {
-      if (err instanceof UnsafeImageError) {
-        throw new InvalidKycUploadError(
-          "بنية الصورة غير صالحة أو أبعادها تتجاوز الحد المسموح"
-        );
+      if (err instanceof InvalidImageOptimizationError) {
+        throw new InvalidKycUploadError(err.message);
       }
       throw new InvalidKycUploadError("تعذر معالجة صورة المستند بأمان");
     }
   }
 
-  await fs.mkdir(PRIVATE_KYC_ROOT, { recursive: true });
-  const key = `kyc_${crypto.randomUUID()}.${detectedKind}`;
-  const fullPath = path.resolve(PRIVATE_KYC_ROOT, key);
-  if (!fullPath.startsWith(`${PRIVATE_KYC_ROOT}${path.sep}`)) {
-    throw new InvalidKycUploadError("مسار الحفظ غير صالح");
-  }
-
-  await fs.writeFile(fullPath, outputBuffer);
-  await fs.writeFile(
-    `${fullPath}.meta.json`,
-    JSON.stringify({
+  const key = `kyc_${crypto.randomUUID()}.${storedKind}`;
+  await uploadPrivateObject({
+    namespace: "kyc",
+    key,
+    buffer: outputBuffer,
+    contentType,
+    metadata: {
       vendorId,
       docType,
+      originalKind: detectedKind,
       uploadedAt: new Date().toISOString(),
-    }),
-    "utf8"
-  );
+    },
+  });
 
-  return { key, kind: detectedKind };
+  return { key, kind: storedKind, contentType };
 }
 
 export function resolveSafeKycFile(rawKey: string): {
@@ -186,14 +188,19 @@ export function resolveSafeKycFile(rawKey: string): {
   return { key, fullPath, contentType };
 }
 
+export async function readKycPrivateFile(key: string): Promise<Buffer | null> {
+  if (!PRIVATE_KYC_KEY_REGEX.test(key.trim())) return null;
+  return downloadPrivateObject({ namespace: "kyc", key: key.trim() });
+}
+
 export async function readKycSidecarVendorId(
-  fullPath: string
+  keyOrPath: string
 ): Promise<string | null> {
-  try {
-    const raw = await fs.readFile(`${fullPath}.meta.json`, "utf8");
-    const parsed = JSON.parse(raw) as { vendorId?: unknown };
-    return typeof parsed.vendorId === "string" ? parsed.vendorId : null;
-  } catch {
-    return null;
-  }
+  const key = path.basename(keyOrPath.trim());
+  if (!PRIVATE_KYC_KEY_REGEX.test(key)) return null;
+  const parsed = await readPrivateObjectMetadata<{ vendorId?: unknown }>({
+    namespace: "kyc",
+    key,
+  });
+  return parsed && typeof parsed.vendorId === "string" ? parsed.vendorId : null;
 }

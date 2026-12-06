@@ -52,7 +52,14 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json(
       { outfits },
-      { headers: { "Cache-Control": "no-store" } }
+      {
+        headers: {
+          "Cache-Control": boundedAffinity
+            ? "private, no-store"
+            : "public, s-maxage=60, stale-while-revalidate=300",
+          Vary: "x-mersal-affinity",
+        },
+      }
     );
   } catch {
     return NextResponse.json(

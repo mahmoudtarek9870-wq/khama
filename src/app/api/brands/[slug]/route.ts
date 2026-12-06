@@ -36,39 +36,48 @@ export async function GET(
       );
     }
 
-    const products = await queryCatalogProducts({ vendorIdOnly: vendor.id });
-    const reviews = await prisma.review.findMany({
-      where: { product: { vendorId: vendor.id } },
-      select: { rating: true },
-    });
+    const [products, reviewAgg] = await Promise.all([
+      queryCatalogProducts({ vendorIdOnly: vendor.id }),
+      prisma.review.aggregate({
+        where: { product: { vendorId: vendor.id } },
+        _avg: { rating: true },
+        _count: { _all: true },
+      }),
+    ]);
 
     const averageRating =
-      reviews.length > 0
-        ? roundMoney(
-            reviews.reduce((sum, r) => sum + r.rating, 0) / reviews.length
-          )
+      reviewAgg._count._all > 0 && reviewAgg._avg.rating !== null
+        ? roundMoney(reviewAgg._avg.rating)
         : 4.8;
 
-    return NextResponse.json({
-      brand: {
-        id: vendor.id,
-        storeName: vendor.storeName,
-        storeNameEn: vendor.storeNameEn,
-        slug: vendor.slug,
-        logoUrl: vendor.logoUrl,
-        coverUrl: vendor.coverUrl,
-        bio: vendor.bio,
-        bioEn: vendor.bioEn,
-        returnPolicy: vendor.returnPolicy,
-        returnPolicyEn: vendor.returnPolicyEn,
-        socialHandle: vendor.socialHandle,
-        freeShippingThreshold: vendor.freeShippingThreshold,
-        isVerified: vendor.isVerified,
-        averageRating,
-        reviewCount: reviews.length,
+    return NextResponse.json(
+      {
+        brand: {
+          id: vendor.id,
+          storeName: vendor.storeName,
+          storeNameEn: vendor.storeNameEn,
+          slug: vendor.slug,
+          logoUrl: vendor.logoUrl,
+          coverUrl: vendor.coverUrl,
+          bio: vendor.bio,
+          bioEn: vendor.bioEn,
+          returnPolicy: vendor.returnPolicy,
+          returnPolicyEn: vendor.returnPolicyEn,
+          socialHandle: vendor.socialHandle,
+          freeShippingThreshold: vendor.freeShippingThreshold,
+          isVerified: vendor.isVerified,
+          averageRating,
+          reviewCount: reviewAgg._count._all,
+        },
+        products,
       },
-      products,
-    });
+      {
+        headers: {
+          "Cache-Control": "public, s-maxage=60, stale-while-revalidate=300",
+          Vary: "x-mersal-affinity, x-mersal-cart, x-mersal-session",
+        },
+      }
+    );
   } catch {
     return NextResponse.json(
       { error: "تعذر تحميل صفحة البراند" },

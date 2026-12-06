@@ -12,7 +12,11 @@ import {
 import { isOnlineGatewaysEnabled, roundMoney } from "@/lib/constants";
 import { assertSameOrigin } from "@/lib/http";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
-import { checkoutSchema } from "@/lib/validations";
+import { readPrivateObjectMetadata } from "@/lib/storage-provider";
+import {
+  checkoutSchema,
+  PRIVATE_RECEIPT_KEY_REGEX,
+} from "@/lib/validations";
 
 function normalizePhoneDigits(phone: string): string {
   return phone.replace(/\D/g, "");
@@ -23,12 +27,24 @@ function getMaxOpenCodOrders(): number {
   return Number.isFinite(parsed) && parsed >= 1 ? Math.floor(parsed) : 3;
 }
 
-function isTransientSqliteWriteConflict(err: unknown): boolean {
+function isTransientDbWriteConflict(err: unknown): boolean {
   if (!err || typeof err !== "object") return false;
   const code = (err as { code?: unknown }).code;
-  if (code === "P2034" || code === "P2028" || code === "P1008") return true;
+  if (
+    code === "P2034" ||
+    code === "P2028" ||
+    code === "P1008" ||
+    code === "40001" ||
+    code === "40P01"
+  ) {
+    return true;
+  }
+  const metaCode = (err as { meta?: { code?: unknown } }).meta?.code;
+  if (metaCode === "40001" || metaCode === "40P01") {
+    return true;
+  }
   const msg = err instanceof Error ? err.message : "";
-  return /database is locked|SQLITE_BUSY|write conflict|deadlock|unable to start a transaction|transaction already closed|timed out/i.test(
+  return /database is locked|SQLITE_BUSY|write conflict|deadlock|could not serialize access|40001|40P01|unable to start a transaction|transaction already closed|timed out/i.test(
     msg
   );
 }
@@ -92,6 +108,32 @@ export async function POST(request: NextRequest) {
           },
           { status: 403 }
         );
+      }
+    }
+
+    // Prevent attaching another user's private receipt key during checkout (IDOR defense)
+    const rawReceipt = input.paymentReceiptUrl?.trim() || "";
+    if (rawReceipt.startsWith("/api/receipts/file/")) {
+      const receiptKey = rawReceipt.slice("/api/receipts/file/".length);
+      if (!PRIVATE_RECEIPT_KEY_REGEX.test(receiptKey)) {
+        return NextResponse.json(
+          { error: "مفتاح إيصال التحويل غير صالح" },
+          { status: 400 }
+        );
+      }
+      if (user.role !== "ADMIN") {
+        const meta = await readPrivateObjectMetadata<{
+          uploadedByUserId?: unknown;
+        }>({
+          namespace: "receipts",
+          key: receiptKey,
+        });
+        if (!meta || meta.uploadedByUserId !== user.id) {
+          return NextResponse.json(
+            { error: "إيصال التحويل المرفق لا يخص حسابك الحالي" },
+            { status: 403 }
+          );
+        }
       }
     }
 
@@ -339,7 +381,7 @@ export async function POST(request: NextRequest) {
       } catch (err) {
         if (
           !(err instanceof CheckoutBusinessError) &&
-          isTransientSqliteWriteConflict(err) &&
+          isTransientDbWriteConflict(err) &&
           attempt < maxAttempts - 1
         ) {
           const jitterMax = Math.min(240, 45 * (attempt + 1));

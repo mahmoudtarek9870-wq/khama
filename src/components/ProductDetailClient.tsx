@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import {
   BadgeCheck,
   Check,
@@ -25,7 +26,13 @@ import {
   localizeRecordLabel,
 } from "@/lib/constants";
 import { calculateSmartFit, type FitProfile } from "@/lib/fit-finder";
-import { SmartFitFinderModal } from "@/components/SmartFitFinderModal";
+const SmartFitFinderModal = dynamic(
+  () =>
+    import("@/components/SmartFitFinderModal").then(
+      (mod) => mod.SmartFitFinderModal
+    ),
+  { ssr: false }
+);
 import { useAuthCart } from "@/components/AuthCartProvider";
 import { useLocale } from "@/components/I18nProvider";
 import { VisitorAffinityTracker } from "@/lib/ranking/VisitorAffinityTracker";
@@ -372,6 +379,9 @@ export function ProductDetailClient({
             <img
               src={activeImageSrc}
               alt={displayTitle}
+              loading="eager"
+              decoding="async"
+              fetchPriority="high"
               className="w-full h-full object-cover"
             />
           </div>
@@ -393,6 +403,8 @@ export function ProductDetailClient({
                   <img
                     src={url}
                     alt={`${displayTitle} ${idx + 1}`}
+                    loading="lazy"
+                    decoding="async"
                     className="w-full h-full object-cover"
                   />
                 </button>
@@ -621,7 +633,11 @@ export function ProductDetailClient({
                 <img
                   src={product.vendor.logoUrl}
                   alt={displayVendor}
-                  className="w-12 h-12 rounded-xl border border-stone-200"
+                  width={48}
+                  height={48}
+                  loading="lazy"
+                  decoding="async"
+                  className="w-12 h-12 rounded-xl border border-stone-200 object-cover"
                 />
                 <div>
                   <div className="flex items-center gap-1.5">

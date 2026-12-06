@@ -13,7 +13,13 @@ import {
   inferStyleTagsFromText,
 } from "@/lib/ranking/ranking_config";
 
-export function ProductCard({ product }: { product: ProductCardDTO }) {
+export function ProductCard({
+  product,
+  priority = false,
+}: {
+  product: ProductCardDTO;
+  priority?: boolean;
+}) {
   const { wishlistIds, toggleWishlist } = useAuthCart();
   const { locale, localize } = useLocale();
   const isEn = locale === "en";
@@ -52,6 +58,9 @@ export function ProductCard({ product }: { product: ProductCardDTO }) {
           <img
             src={displayImage}
             alt={displayTitle}
+            loading={priority ? "eager" : "lazy"}
+            decoding="async"
+            fetchPriority={priority ? "high" : undefined}
             className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
           />
         </Link>

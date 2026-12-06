@@ -116,29 +116,46 @@ export async function GET(request: NextRequest) {
       formatRankedStoreCardDTO(item, includeDebug)
     );
 
-    return NextResponse.json({
-      brands,
-      meta: {
-        totalCount: ranked.totalMatchingCount,
-        page: ranked.page,
-        pageSize: ranked.pageSize,
-        totalPages: ranked.totalPages,
-        sortMode: ranked.sortMode,
-        genderPreference,
-        personalizationAndPostProcessingBypassed:
-          ranked.personalizationAndPostProcessingBypassed,
-        availableStyleTags: ranked.availableStyleTags,
+    const isUnpersonalizedPublic =
+      !debugRequested &&
+      !rawAffinity &&
+      !rawCartHeader &&
+      !rawSessionHeader &&
+      !currentUser;
+
+    return NextResponse.json(
+      {
+        brands,
+        meta: {
+          totalCount: ranked.totalMatchingCount,
+          page: ranked.page,
+          pageSize: ranked.pageSize,
+          totalPages: ranked.totalPages,
+          sortMode: ranked.sortMode,
+          genderPreference,
+          personalizationAndPostProcessingBypassed:
+            ranked.personalizationAndPostProcessingBypassed,
+          availableStyleTags: ranked.availableStyleTags,
+        },
+        ...(includeDebug
+          ? {
+              debug_meta: {
+                sort_mode: ranked.sortMode,
+                personalization_and_post_processing_bypassed:
+                  ranked.personalizationAndPostProcessingBypassed,
+              },
+            }
+          : {}),
       },
-      ...(includeDebug
-        ? {
-            debug_meta: {
-              sort_mode: ranked.sortMode,
-              personalization_and_post_processing_bypassed:
-                ranked.personalizationAndPostProcessingBypassed,
-            },
-          }
-        : {}),
-    });
+      {
+        headers: {
+          "Cache-Control": isUnpersonalizedPublic
+            ? "public, s-maxage=60, stale-while-revalidate=300"
+            : "private, no-store",
+          Vary: "x-mersal-affinity, x-mersal-cart, x-mersal-session, Cookie",
+        },
+      }
+    );
   } catch {
     return NextResponse.json(
       { error: "تعذر تحميل قائمة المتاجر" },

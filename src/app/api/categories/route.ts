@@ -1,7 +1,8 @@
-import { NextResponse } from "next/server";
+import { NextResponse, connection } from "next/server";
 import { prisma } from "@/lib/prisma";
 
 export async function GET() {
+  await connection();
   try {
     const categories = await prisma.category.findMany({
       include: {
@@ -12,7 +13,14 @@ export async function GET() {
       orderBy: [{ parentId: "asc" }, { name: "asc" }],
     });
 
-    return NextResponse.json({ categories });
+    return NextResponse.json(
+      { categories },
+      {
+        headers: {
+          "Cache-Control": "public, s-maxage=60, stale-while-revalidate=300",
+        },
+      }
+    );
   } catch {
     return NextResponse.json(
       { error: "تعذر تحميل الأقسام" },

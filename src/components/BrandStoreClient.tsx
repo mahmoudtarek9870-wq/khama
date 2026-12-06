@@ -113,6 +113,9 @@ export function BrandStoreClient({
           <img
             src={brand.coverUrl}
             alt={storeTitle}
+            loading="eager"
+            decoding="async"
+            fetchPriority="high"
             className="w-full h-full object-cover"
           />
         </div>
@@ -122,6 +125,10 @@ export function BrandStoreClient({
             <img
               src={brand.logoUrl}
               alt={storeTitle}
+              width={96}
+              height={96}
+              loading="eager"
+              decoding="async"
               className="w-24 h-24 rounded-2xl border-4 border-white shadow-md bg-white object-cover shrink-0"
             />
             <div className="space-y-1.5 pt-2">
@@ -214,8 +221,8 @@ export function BrandStoreClient({
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-            {outfits.map((outfit) => (
-              <OutfitCard key={outfit.id} outfit={outfit} />
+            {outfits.map((outfit, idx) => (
+              <OutfitCard key={outfit.id} outfit={outfit} priority={idx < 3} />
             ))}
           </div>
         </section>
@@ -298,8 +305,12 @@ export function BrandStoreClient({
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-            {filtered.map((product) => (
-              <ProductCard key={product.id} product={product} />
+            {filtered.map((product, idx) => (
+              <ProductCard
+                key={product.id}
+                product={product}
+                priority={outfits.length === 0 && idx < 3}
+              />
             ))}
           </div>
         )}

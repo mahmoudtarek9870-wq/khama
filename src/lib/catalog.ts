@@ -83,21 +83,21 @@ export async function queryCatalogProducts(
     const searchOr: Prisma.ProductWhereInput[] = [];
     for (const term of expanded.terms) {
       searchOr.push(
-        { title: { contains: term } },
-        { titleEn: { contains: term } },
-        { description: { contains: term } },
-        { descriptionEn: { contains: term } },
-        { vendor: { storeName: { contains: term } } },
-        { vendor: { storeNameEn: { contains: term } } },
-        { category: { name: { contains: term } } },
-        { category: { nameEn: { contains: term } } },
-        { category: { slug: { contains: term } } }
+        { title: { contains: term, mode: "insensitive" } },
+        { titleEn: { contains: term, mode: "insensitive" } },
+        { description: { contains: term, mode: "insensitive" } },
+        { descriptionEn: { contains: term, mode: "insensitive" } },
+        { vendor: { storeName: { contains: term, mode: "insensitive" } } },
+        { vendor: { storeNameEn: { contains: term, mode: "insensitive" } } },
+        { category: { name: { contains: term, mode: "insensitive" } } },
+        { category: { nameEn: { contains: term, mode: "insensitive" } } },
+        { category: { slug: { contains: term, mode: "insensitive" } } }
       );
     }
     for (const styleTag of expanded.matchedStyleTags) {
       searchOr.push(
         { vendor: { primaryStyleTag: styleTag } },
-        { vendor: { styleTagsJson: { contains: `"${styleTag}"` } } }
+        { vendor: { styleTagsJson: { contains: `"${styleTag}"`, mode: "insensitive" } } }
       );
     }
     if (searchOr.length > 0) {
@@ -163,7 +163,16 @@ export async function queryCatalogProducts(
   const rawProducts = await prisma.product.findMany({
     where,
     orderBy,
-    include: {
+    select: {
+      id: true,
+      title: true,
+      titleEn: true,
+      slug: true,
+      gender: true,
+      description: true,
+      descriptionEn: true,
+      basePrice: true,
+      createdAt: true,
       category: { select: { id: true, name: true, nameEn: true, slug: true } },
       vendor: {
         select: {
@@ -175,8 +184,21 @@ export async function queryCatalogProducts(
           freeShippingThreshold: true,
         },
       },
-      images: { orderBy: { sortOrder: "asc" } },
-      variants: true,
+      images: {
+        orderBy: { sortOrder: "asc" },
+        select: { id: true, imageUrl: true, variantId: true, sortOrder: true },
+      },
+      variants: {
+        select: {
+          id: true,
+          size: true,
+          colorName: true,
+          colorHex: true,
+          sku: true,
+          stockQuantity: true,
+          priceOverride: true,
+        },
+      },
       reviews: { select: { rating: true } },
     },
   });
