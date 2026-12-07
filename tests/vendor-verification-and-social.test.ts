@@ -7,6 +7,11 @@ import { NextRequest } from "next/server";
 import { POST as forgotPasswordPost } from "../src/app/api/auth/forgot-password/route";
 import { AR_DICTIONARY } from "../src/lib/i18n/ar";
 import { EN_DICTIONARY } from "../src/lib/i18n/en";
+import {
+  SENTRY_DATA_COLLECTION,
+  sanitizeSentryEvent,
+  sanitizeSentryLog,
+} from "../src/lib/sentry-privacy";
 import { parseSocialHandle, normalizeSocialHandleForSave } from "../src/lib/social";
 import {
   canGrantVerifiedBadge,
@@ -313,4 +318,64 @@ test("default theme strictly uses light mode without prefers-color-scheme fallba
     "utf8"
   );
   assert.ok(layoutSrc.includes('mode === "dark"'));
+});
+
+test("Sentry privacy config disables PII/cookies/headers and strips sensitive fields", () => {
+  assert.equal(SENTRY_DATA_COLLECTION.userInfo, false);
+  assert.equal(SENTRY_DATA_COLLECTION.cookies, false);
+  assert.equal(SENTRY_DATA_COLLECTION.httpHeaders, false);
+  assert.deepEqual(SENTRY_DATA_COLLECTION.httpBodies, []);
+  assert.equal(SENTRY_DATA_COLLECTION.urlQueryParams, false);
+
+  const sanitized = sanitizeSentryEvent({
+    type: undefined,
+    user: { id: "u1", email: "user@example.com", ip_address: "1.2.3.4" },
+    request: {
+      url: "https://mersal.eg/api/checkout",
+      cookies: { khama_session: "secret" },
+      headers: { authorization: "Bearer secret", cookie: "khama_session=secret" },
+      data: { password: "secret" },
+      query_string: "token=secret",
+    },
+    extra: {
+      password: "123",
+      kycNationalIdFrontUrl: "kyc_123.webp",
+      payoutDestination: "user@instapay",
+      phone: "01012345678",
+      safeField: "ok",
+    },
+  });
+  assert.equal("user" in sanitized, false);
+  assert.equal(sanitized.request?.cookies, undefined);
+  assert.equal(sanitized.request?.headers, undefined);
+  assert.equal(sanitized.request?.data, undefined);
+  assert.equal(sanitized.request?.query_string, undefined);
+  assert.equal(sanitized.extra?.password, "[Filtered]");
+  assert.equal(sanitized.extra?.kycNationalIdFrontUrl, "[Filtered]");
+  assert.equal(sanitized.extra?.payoutDestination, "[Filtered]");
+  assert.equal(sanitized.extra?.phone, "[Filtered]");
+  assert.equal(sanitized.extra?.safeField, "ok");
+
+  const scrubbedLog = sanitizeSentryLog({
+    level: "info",
+    message: "test",
+    attributes: {
+      token: "secret",
+      orderCode: "MRS-1001",
+    },
+  });
+  assert.equal(scrubbedLog.attributes?.token, "[Filtered]");
+  assert.equal(scrubbedLog.attributes?.orderCode, "MRS-1001");
+
+  const root = process.cwd();
+  assert.equal(
+    fs.existsSync(path.join(root, "src/app/sentry-example-page")),
+    false
+  );
+  assert.equal(
+    fs.existsSync(path.join(root, "src/app/api/sentry-example-api")),
+    false
+  );
+  const gitignore = fs.readFileSync(path.join(root, ".gitignore"), "utf8");
+  assert.ok(gitignore.includes(".env.sentry-build-plugin"));
 });
