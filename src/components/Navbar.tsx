@@ -65,6 +65,10 @@ export function Navbar() {
   const pathname = usePathname();
 
   const headerRef = useRef<HTMLElement | null>(null);
+  const drawerRef = useRef<HTMLElement | null>(null);
+  const menuButtonRef = useRef<HTMLButtonElement | null>(null);
+  const drawerCloseBtnRef = useRef<HTMLButtonElement | null>(null);
+  const wasMenuOpenRef = useRef(false);
   const userMenuRef = useRef<HTMLDivElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const [searchTerm, setSearchTerm] = useState("");
@@ -147,6 +151,12 @@ export function Navbar() {
   };
 
   const closeMenu = () => {
+    if (
+      typeof document !== "undefined" &&
+      drawerRef.current?.contains(document.activeElement)
+    ) {
+      menuButtonRef.current?.focus({ preventScroll: true });
+    }
     setMenuOpen(false);
     setCategoriesOpen(false);
     setStoresOpen(false);
@@ -200,13 +210,44 @@ export function Navbar() {
   }, [searchOpen]);
 
   useEffect(() => {
+    if (menuOpen) {
+      wasMenuOpenRef.current = true;
+      const prevBodyOverflow = document.body.style.overflow;
+      const prevBodyPaddingRight = document.body.style.paddingRight;
+      const scrollbarGap =
+        window.innerWidth - document.documentElement.clientWidth;
+      document.body.style.overflow = "hidden";
+      if (scrollbarGap > 0) {
+        document.body.style.paddingRight = `${scrollbarGap}px`;
+      }
+      const frame = requestAnimationFrame(() => {
+        drawerCloseBtnRef.current?.focus({ preventScroll: true });
+      });
+      return () => {
+        cancelAnimationFrame(frame);
+        document.body.style.overflow = prevBodyOverflow;
+        document.body.style.paddingRight = prevBodyPaddingRight;
+      };
+    } else if (wasMenuOpenRef.current) {
+      wasMenuOpenRef.current = false;
+      const frame = requestAnimationFrame(() => {
+        menuButtonRef.current?.focus({ preventScroll: true });
+      });
+      return () => cancelAnimationFrame(frame);
+    }
+  }, [menuOpen]);
+
+  useEffect(() => {
     if (!menuOpen && !vendorDropdownOpen && !userMenuOpen && !searchOpen) return;
 
     const handlePointerDown = (e: PointerEvent) => {
       const target = e.target;
       if (!(target instanceof Node)) return;
 
-      if (headerRef.current && !headerRef.current.contains(target)) {
+      const insideHeader = headerRef.current?.contains(target) ?? false;
+      const insideDrawer = drawerRef.current?.contains(target) ?? false;
+
+      if (!insideHeader && !insideDrawer) {
         closeMenu();
         setVendorDropdownOpen(false);
         setSearchOpen(false);
@@ -254,7 +295,11 @@ export function Navbar() {
       : user.phone
     : "";
 
+  const isEn = locale === "en";
+  const drawerId = "mersal-nav-drawer";
+
   return (
+    <>
     <header ref={headerRef} className="sticky top-0 z-40">
       {/* Top Demo Role Switcher Bar (hidden cleanly in production) */}
       {demoSwitchEnabled && (
@@ -365,18 +410,31 @@ export function Navbar() {
           {/* 3-line Menu Toggle + Brand Logo + Portal Pill */}
           <div className="flex items-center gap-1 sm:gap-4 shrink-0">
             <button
+              ref={menuButtonRef}
               suppressHydrationWarning
               type="button"
               onClick={toggleMenu}
               aria-expanded={menuOpen}
+              aria-controls={drawerId}
               className="p-1.5 sm:p-2 rounded-lg hover:bg-stone-200/70 transition cursor-pointer shrink-0"
               aria-label={menuOpen ? t("closeMenuAria") : t("openMenuAria")}
             >
-              {menuOpen ? (
-                <X className="w-5 h-5 text-[#141414]" />
-              ) : (
-                <Menu className="w-5 h-5 text-[#141414]" />
-              )}
+              <span className="relative block w-5 h-5" aria-hidden="true">
+                <Menu
+                  className={`w-5 h-5 text-[#141414] absolute inset-0 transition-[transform,opacity] duration-200 motion-reduce:transition-none ${
+                    menuOpen
+                      ? "opacity-0 rotate-90 scale-75"
+                      : "opacity-100 rotate-0 scale-100"
+                  }`}
+                />
+                <X
+                  className={`w-5 h-5 text-[#141414] absolute inset-0 transition-[transform,opacity] duration-200 motion-reduce:transition-none ${
+                    menuOpen
+                      ? "opacity-100 rotate-0 scale-100"
+                      : "opacity-0 -rotate-90 scale-75"
+                  }`}
+                />
+              </span>
             </button>
 
             <Link
@@ -704,218 +762,277 @@ export function Navbar() {
           </div>
         )}
 
-        {/* 3-Bar Menu Drawer */}
-        {menuOpen && (
-          <div className="border-t border-[#E6E0D6] bg-white shadow-xl">
-            <div className="max-w-7xl mx-auto px-4 sm:px-6 py-5 space-y-4">
-              {/* Mobile Search */}
-              <form
-                onSubmit={handleSearch}
-                className="flex md:hidden items-center bg-[#FAF8F5] border border-[#E6E0D6] rounded-xl px-3 py-2"
+      </div>
+    </header>
+
+      {/* Slide-In Side Navigation Drawer (Animated Open & Close, RTL Right / LTR Left) */}
+      <div
+        id={drawerId}
+        aria-hidden={!menuOpen}
+        inert={!menuOpen}
+        className={`fixed inset-0 z-50 ${
+          menuOpen ? "pointer-events-auto" : "pointer-events-none"
+        }`}
+      >
+        {/* Dimmed Backdrop */}
+        <div
+          onClick={closeMenu}
+          aria-hidden="true"
+          className={`fixed inset-0 bg-black/45 backdrop-blur-[2px] transition-opacity duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
+            menuOpen ? "opacity-100" : "opacity-0"
+          }`}
+        />
+
+        {/* Drawer Panel */}
+        <aside
+          ref={drawerRef}
+          role="dialog"
+          aria-modal={menuOpen ? "true" : undefined}
+          aria-label={t("openMenuAria")}
+          className={`fixed top-0 bottom-0 z-10 w-[min(90vw,390px)] sm:w-[410px] bg-white border-[#E6E0D6] shadow-2xl flex flex-col will-change-transform transition-[transform,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
+            isEn ? "left-0 border-r" : "right-0 border-l"
+          } ${
+            menuOpen
+              ? "translate-x-0 opacity-100"
+              : isEn
+              ? "-translate-x-full opacity-0"
+              : "translate-x-full opacity-0"
+          }`}
+        >
+          {/* Drawer Header */}
+          <div className="flex items-center justify-between px-4 sm:px-5 h-16 border-b border-[#E6E0D6] shrink-0">
+            <Link
+              href="/"
+              onClick={closeMenu}
+              className="flex items-center gap-2"
+            >
+              <MersalLogoMark className="w-7 h-7 shrink-0" />
+              <span className="text-lg font-extrabold tracking-tight text-[#141414] leading-none">
+                {t("brandName")}
+              </span>
+              <span className="text-[11px] font-bold tracking-[0.16em] text-[#71717A]">
+                {t("brandSub")}
+              </span>
+            </Link>
+            <button
+              ref={drawerCloseBtnRef}
+              suppressHydrationWarning
+              type="button"
+              onClick={closeMenu}
+              aria-label={t("closeMenuAria")}
+              className="p-2 rounded-full border border-[#E6E0D6] bg-[#FAF8F5] text-[#141414] hover:border-[#141414] transition cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          {/* Drawer Content */}
+          <nav
+            aria-label={t("openMenuAria")}
+            className="flex-1 overflow-y-auto overscroll-contain px-4 sm:px-5 py-5 space-y-4"
+          >
+            {/* Mobile Search */}
+            <form
+              onSubmit={handleSearch}
+              className="flex md:hidden items-center bg-[#FAF8F5] border border-[#E6E0D6] rounded-xl px-3 py-2"
+            >
+              <input
+                suppressHydrationWarning
+                type="text"
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                placeholder={t("drawerMobileSearchPlaceholder")}
+                className="bg-transparent text-sm w-full focus:outline-none"
+              />
+              <button
+                suppressHydrationWarning
+                type="submit"
+                aria-label={t("searchAria")}
+                className="p-1 cursor-pointer"
               >
-                <input
-                  suppressHydrationWarning
-                  type="text"
-                  value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
-                  placeholder={t("drawerMobileSearchPlaceholder")}
-                  className="bg-transparent text-sm w-full focus:outline-none"
-                />
-                <button
-                  suppressHydrationWarning
-                  type="submit"
-                  aria-label={t("searchAria")}
-                >
-                  <Search className="w-4 h-4 text-stone-600" />
-                </button>
-              </form>
+                <Search className="w-4 h-4 text-stone-600" />
+              </button>
+            </form>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
-                {/* Featured: Shop the Look / Outfits */}
-                <Link
-                  href="/outfits"
-                  onClick={closeMenu}
-                  className="rounded-2xl bg-[#A45A45]/10 border border-[#A45A45]/30 p-4 hover:border-[#A45A45] transition flex flex-col justify-between gap-2"
-                >
-                  <div className="flex items-center gap-2 text-sm font-extrabold text-[#141414]">
-                    <Sparkles className="w-4 h-4 text-[#A45A45]" />
-                    <span>{t("navOutfits")}</span>
-                  </div>
-                  <p className="text-xs text-stone-600">
-                    {t("drawerOutfitsDesc")}
-                  </p>
-                </Link>
-
-                {/* 1. Categories */}
-                <div className="rounded-2xl bg-[#FAF8F5] border border-[#E6E0D6] p-4 space-y-2.5">
-                  <button
-                    suppressHydrationWarning
-                    type="button"
-                    aria-expanded={categoriesOpen}
-                    onClick={() => setCategoriesOpen((v) => !v)}
-                    className="w-full flex items-center justify-between text-sm font-extrabold text-[#141414] cursor-pointer"
-                  >
-                    <span className="inline-flex items-center gap-2">
-                      <Layers className="w-4 h-4 text-[#A45A45]" />
-                      <span>{t("drawerCategories")}</span>
-                    </span>
-                    <ChevronDown
-                      className={`w-4 h-4 transition-transform ${
-                        categoriesOpen ? "rotate-180" : ""
-                      }`}
-                    />
-                  </button>
-
-                  {categoriesOpen && (
-                    <div className="flex flex-wrap gap-1.5 pt-1">
-                      <Link
-                        href="/shop"
-                        onClick={closeMenu}
-                        className="px-3 py-1 rounded-full bg-[#141414] text-white text-xs font-bold"
-                      >
-                        {t("drawerAllCategoriesChip")}
-                      </Link>
-                      {(categories.length > 0
-                        ? categories
-                        : [
-                            { id: "men", name: "رجالي", nameEn: "Men", slug: "men", parentId: null },
-                            { id: "women", name: "حريمي", nameEn: "Women", slug: "women", parentId: null },
-                            { id: "streetwear", name: "ستريت وير", nameEn: "Streetwear", slug: "streetwear", parentId: null },
-                            { id: "basics", name: "بيزكس", nameEn: "Basics", slug: "basics", parentId: null },
-                          ]
-                      ).map((cat) => (
-                        <Link
-                          key={cat.id}
-                          href={`/shop?category=${cat.slug}`}
-                          onClick={closeMenu}
-                          className="px-3 py-1 rounded-full bg-white border border-[#E6E0D6] text-xs font-semibold hover:border-[#141414] transition"
-                        >
-                          {localize(cat.name, cat.nameEn)}
-                        </Link>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                {/* 2. Stores */}
-                <div className="rounded-2xl bg-[#FAF8F5] border border-[#E6E0D6] p-4 space-y-2.5">
-                  <button
-                    suppressHydrationWarning
-                    type="button"
-                    aria-expanded={storesOpen}
-                    onClick={() => setStoresOpen((v) => !v)}
-                    className="w-full flex items-center justify-between text-sm font-extrabold text-[#141414] cursor-pointer"
-                  >
-                    <span className="inline-flex items-center gap-2">
-                      <Store className="w-4 h-4 text-[#A45A45]" />
-                      <span>{t("drawerStores")}</span>
-                    </span>
-                    <ChevronDown
-                      className={`w-4 h-4 transition-transform ${
-                        storesOpen ? "rotate-180" : ""
-                      }`}
-                    />
-                  </button>
-
-                  {storesOpen && (
-                    <div className="space-y-1.5 pt-1">
-                      <div className="max-h-52 overflow-y-auto space-y-1.5 pe-1">
-                        {stores.map((st) => (
-                          <Link
-                            key={st.id}
-                            href={`/brand/${st.slug}`}
-                            onClick={closeMenu}
-                            className="flex items-center justify-between rounded-xl bg-white border border-[#E6E0D6] px-3 py-1.5 text-xs font-bold hover:border-[#141414] transition"
-                          >
-                            <span className="flex items-center gap-2">
-                              <img
-                                src={st.logoUrl}
-                                alt={localize(st.storeName, st.storeNameEn)}
-                                className="w-5 h-5 rounded object-cover"
-                              />
-                              <span>{localize(st.storeName, st.storeNameEn)}</span>
-                            </span>
-                            <span className="text-[11px] text-stone-400">
-                              {t("drawerItemsSuffix", { count: st.productCount })}
-                            </span>
-                          </Link>
-                        ))}
-                      </div>
-                      <Link
-                        href="/brands"
-                        onClick={closeMenu}
-                        className="block text-center text-xs font-extrabold text-[#A45A45] hover:underline pt-1"
-                      >
-                        {t("drawerViewAllStores", { count: stores.length })}
-                      </Link>
-                    </div>
-                  )}
-                </div>
-
-                {/* 3. My Orders */}
-                <Link
-                  href="/orders"
-                  onClick={closeMenu}
-                  className="rounded-2xl bg-[#FAF8F5] border border-[#E6E0D6] p-4 hover:border-[#141414] transition flex flex-col justify-between gap-2"
-                >
-                  <div className="flex items-center gap-2 text-sm font-extrabold text-[#141414]">
-                    <Package className="w-4 h-4 text-[#A45A45]" />
-                    <span>{t("drawerMyOrders")}</span>
-                  </div>
-                  <p className="text-xs text-stone-500">
-                    {t("drawerMyOrdersDesc")}
-                  </p>
-                </Link>
-
-                {/* 4. Contact Us */}
-                <Link
-                  href="/contact"
-                  onClick={closeMenu}
-                  className="rounded-2xl bg-[#FAF8F5] border border-[#E6E0D6] p-4 hover:border-[#141414] transition flex flex-col justify-between gap-2"
-                >
-                  <div className="flex items-center gap-2 text-sm font-extrabold text-[#141414]">
-                    <MessageCircle className="w-4 h-4 text-[#A45A45]" />
-                    <span>{t("drawerContactUs")}</span>
-                  </div>
-                  <p className="text-xs text-stone-500">
-                    {t("drawerContactUsDesc")}
-                  </p>
-                </Link>
+            {/* Featured: Shop the Look / Outfits */}
+            <Link
+              href="/outfits"
+              onClick={closeMenu}
+              className="rounded-2xl bg-[#A45A45]/10 border border-[#A45A45]/30 p-4 hover:border-[#A45A45] transition flex flex-col justify-between gap-2"
+            >
+              <div className="flex items-center gap-2 text-sm font-extrabold text-[#141414]">
+                <Sparkles className="w-4 h-4 text-[#A45A45]" />
+                <span>{t("navOutfits")}</span>
               </div>
+              <p className="text-xs text-stone-600">{t("drawerOutfitsDesc")}</p>
+            </Link>
 
-              {(user?.role === "VENDOR" ||
-                user?.role === "ADMIN" ||
-                user?.hasVendorAccess) && (
-                <div className="flex flex-wrap gap-2 pt-2 border-t border-stone-100">
-                  {(user?.role === "VENDOR" || user?.hasVendorAccess) && (
+            {/* 1. Categories */}
+            <div className="rounded-2xl bg-[#FAF8F5] border border-[#E6E0D6] p-4 space-y-2.5">
+              <button
+                suppressHydrationWarning
+                type="button"
+                aria-expanded={categoriesOpen}
+                onClick={() => setCategoriesOpen((v) => !v)}
+                className="w-full flex items-center justify-between text-sm font-extrabold text-[#141414] cursor-pointer"
+              >
+                <span className="inline-flex items-center gap-2">
+                  <Layers className="w-4 h-4 text-[#A45A45]" />
+                  <span>{t("drawerCategories")}</span>
+                </span>
+                <ChevronDown
+                  className={`w-4 h-4 transition-transform duration-200 ${
+                    categoriesOpen ? "rotate-180" : ""
+                  }`}
+                />
+              </button>
+
+              {categoriesOpen && (
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  <Link
+                    href="/shop"
+                    onClick={closeMenu}
+                    className="px-3 py-1 rounded-full bg-[#141414] text-white text-xs font-bold"
+                  >
+                    {t("drawerAllCategoriesChip")}
+                  </Link>
+                  {(categories.length > 0
+                    ? categories
+                    : [
+                        { id: "men", name: "رجالي", nameEn: "Men", slug: "men", parentId: null },
+                        { id: "women", name: "حريمي", nameEn: "Women", slug: "women", parentId: null },
+                        { id: "streetwear", name: "ستريت وير", nameEn: "Streetwear", slug: "streetwear", parentId: null },
+                        { id: "basics", name: "بيزكس", nameEn: "Basics", slug: "basics", parentId: null },
+                      ]
+                  ).map((cat) => (
                     <Link
-                      href="/vendor"
+                      key={cat.id}
+                      href={`/shop?category=${cat.slug}`}
                       onClick={closeMenu}
-                      className="px-4 py-2 rounded-xl bg-[#A45A45]/10 text-[#A45A45] text-xs font-extrabold"
+                      className="px-3 py-1 rounded-full bg-white border border-[#E6E0D6] text-xs font-semibold hover:border-[#141414] transition"
                     >
-                      {t("drawerVendorPortalStore", {
-                        store: localize(
-                          user.vendor?.storeName ?? "",
-                          user.vendor?.storeNameEn
-                        ),
-                      })}
+                      {localize(cat.name, cat.nameEn)}
                     </Link>
-                  )}
-                  {user?.role === "ADMIN" && (
-                    <Link
-                      href="/admin"
-                      onClick={closeMenu}
-                      className="px-4 py-2 rounded-xl bg-emerald-50 text-emerald-900 text-xs font-extrabold"
-                    >
-                      {t("drawerAdminControlPanel")}
-                    </Link>
-                  )}
+                  ))}
                 </div>
               )}
             </div>
-          </div>
-        )}
+
+            {/* 2. Stores */}
+            <div className="rounded-2xl bg-[#FAF8F5] border border-[#E6E0D6] p-4 space-y-2.5">
+              <button
+                suppressHydrationWarning
+                type="button"
+                aria-expanded={storesOpen}
+                onClick={() => setStoresOpen((v) => !v)}
+                className="w-full flex items-center justify-between text-sm font-extrabold text-[#141414] cursor-pointer"
+              >
+                <span className="inline-flex items-center gap-2">
+                  <Store className="w-4 h-4 text-[#A45A45]" />
+                  <span>{t("drawerStores")}</span>
+                </span>
+                <ChevronDown
+                  className={`w-4 h-4 transition-transform duration-200 ${
+                    storesOpen ? "rotate-180" : ""
+                  }`}
+                />
+              </button>
+
+              {storesOpen && (
+                <div className="space-y-1.5 pt-1">
+                  <div className="max-h-52 overflow-y-auto space-y-1.5 pe-1">
+                    {stores.map((st) => (
+                      <Link
+                        key={st.id}
+                        href={`/brand/${st.slug}`}
+                        onClick={closeMenu}
+                        className="flex items-center justify-between rounded-xl bg-white border border-[#E6E0D6] px-3 py-1.5 text-xs font-bold hover:border-[#141414] transition"
+                      >
+                        <span className="flex items-center gap-2">
+                          <img
+                            src={st.logoUrl}
+                            alt={localize(st.storeName, st.storeNameEn)}
+                            className="w-5 h-5 rounded object-cover"
+                          />
+                          <span>{localize(st.storeName, st.storeNameEn)}</span>
+                        </span>
+                        <span className="text-[11px] text-stone-400">
+                          {t("drawerItemsSuffix", { count: st.productCount })}
+                        </span>
+                      </Link>
+                    ))}
+                  </div>
+                  <Link
+                    href="/brands"
+                    onClick={closeMenu}
+                    className="block text-center text-xs font-extrabold text-[#A45A45] hover:underline pt-1"
+                  >
+                    {t("drawerViewAllStores", { count: stores.length })}
+                  </Link>
+                </div>
+              )}
+            </div>
+
+            {/* 3. My Orders */}
+            <Link
+              href="/orders"
+              onClick={closeMenu}
+              className="rounded-2xl bg-[#FAF8F5] border border-[#E6E0D6] p-4 hover:border-[#141414] transition flex flex-col justify-between gap-2"
+            >
+              <div className="flex items-center gap-2 text-sm font-extrabold text-[#141414]">
+                <Package className="w-4 h-4 text-[#A45A45]" />
+                <span>{t("drawerMyOrders")}</span>
+              </div>
+              <p className="text-xs text-stone-500">{t("drawerMyOrdersDesc")}</p>
+            </Link>
+
+            {/* 4. Contact Us */}
+            <Link
+              href="/contact"
+              onClick={closeMenu}
+              className="rounded-2xl bg-[#FAF8F5] border border-[#E6E0D6] p-4 hover:border-[#141414] transition flex flex-col justify-between gap-2"
+            >
+              <div className="flex items-center gap-2 text-sm font-extrabold text-[#141414]">
+                <MessageCircle className="w-4 h-4 text-[#A45A45]" />
+                <span>{t("drawerContactUs")}</span>
+              </div>
+              <p className="text-xs text-stone-500">
+                {t("drawerContactUsDesc")}
+              </p>
+            </Link>
+
+            {(user?.role === "VENDOR" ||
+              user?.role === "ADMIN" ||
+              user?.hasVendorAccess) && (
+              <div className="flex flex-wrap gap-2 pt-2 border-t border-stone-100">
+                {(user?.role === "VENDOR" || user?.hasVendorAccess) && (
+                  <Link
+                    href="/vendor"
+                    onClick={closeMenu}
+                    className="px-4 py-2 rounded-xl bg-[#A45A45]/10 text-[#A45A45] text-xs font-extrabold"
+                  >
+                    {t("drawerVendorPortalStore", {
+                      store: localize(
+                        user.vendor?.storeName ?? "",
+                        user.vendor?.storeNameEn
+                      ),
+                    })}
+                  </Link>
+                )}
+                {user?.role === "ADMIN" && (
+                  <Link
+                    href="/admin"
+                    onClick={closeMenu}
+                    className="px-4 py-2 rounded-xl bg-emerald-50 text-emerald-900 text-xs font-extrabold"
+                  >
+                    {t("drawerAdminControlPanel")}
+                  </Link>
+                )}
+              </div>
+            )}
+          </nav>
+        </aside>
       </div>
-    </header>
+    </>
   );
 }
