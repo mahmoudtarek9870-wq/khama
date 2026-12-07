@@ -16,7 +16,6 @@ import {
   RefreshCw,
   Settings,
   ShieldCheck,
-  Store,
   Tag,
   Trash2,
   Truck,
@@ -41,6 +40,10 @@ import type {
   VendorStatus,
 } from "@prisma/client";
 import { useAuthCart } from "@/components/AuthCartProvider";
+import {
+  DashboardAuthSkeleton,
+  VendorGateState,
+} from "@/components/DashboardAccessStates";
 import { useLocale } from "@/components/I18nProvider";
 import {
   VendorOutfitsManager,
@@ -213,7 +216,7 @@ type VariantDraft = {
 };
 
 export default function VendorDashboardPage() {
-  const { user, switchDemoRole, showToast } = useAuthCart();
+  const { user, authLoading, showToast } = useAuthCart();
   const { locale, localize } = useLocale();
   const isEn = locale === "en";
 
@@ -289,6 +292,7 @@ export default function VendorDashboardPage() {
 
   const loadDashboard = useCallback(async () => {
     await Promise.resolve();
+    if (authLoading) return;
     if (!user || (user.role !== "VENDOR" && !user.hasVendorAccess)) {
       setData(null);
       setLoading(false);
@@ -324,7 +328,7 @@ export default function VendorDashboardPage() {
     } finally {
       setLoading(false);
     }
-  }, [user]);
+  }, [authLoading, user]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -695,52 +699,16 @@ export default function VendorDashboardPage() {
     await loadDashboard();
   };
 
-  if (!user || (user.role !== "VENDOR" && !user.hasVendorAccess)) {
-    return (
-      <div className="max-w-3xl mx-auto px-4 sm:px-6 py-16">
-        <div className="bg-white rounded-3xl border border-[#E6E0D6] p-10 text-center space-y-5">
-          <Store className="w-12 h-12 text-[#A45A45] mx-auto" />
-          <h1 className="text-2xl font-extrabold">
-            {isEn ? "Vendor Control Panel" : "لوحة تحكم التاجر"}
-          </h1>
-          <p className="text-sm text-stone-600">
-            {isEn
-              ? "Choose one of the 4 demo Egyptian brands below for instant preview or sign in with a merchant account."
-              : "اختر أحد المتاجر المصرية الـ 4 للمعاينة الفورية أو سجّل الدخول بحساب تاجر."}
-          </p>
-          <div className="flex flex-wrap justify-center gap-2.5">
-            {[
-              {
-                slug: "cairo-street",
-                label: isEn ? "Cairo Street" : "كايرو ستريت",
-              },
-              {
-                slug: "nile-basics",
-                label: isEn ? "Nile Basics" : "نيل بيزكس",
-              },
-              {
-                slug: "setti-style",
-                label: isEn ? "Setti Style" : "سِتّي ستايل",
-              },
-              {
-                slug: "urban-denim",
-                label: isEn ? "Urban Denim" : "أوربان دنيم",
-              },
-            ].map((b) => (
-              <button
-                suppressHydrationWarning
-                key={b.slug}
-                type="button"
-                onClick={() => switchDemoRole("VENDOR", b.slug)}
-                className="px-5 py-2.5 rounded-full bg-[#141414] text-white text-xs font-bold hover:bg-[#A45A45] transition cursor-pointer"
-              >
-                {isEn ? `Sign in as: ${b.label}` : `الدخول كتاجر: ${b.label}`}
-              </button>
-            ))}
-          </div>
-        </div>
-      </div>
-    );
+  if (authLoading) {
+    return <DashboardAuthSkeleton isEn={isEn} />;
+  }
+
+  if (!user) {
+    return <VendorGateState mode="unauthenticated" isEn={isEn} />;
+  }
+
+  if (user.role !== "VENDOR" && !user.hasVendorAccess) {
+    return <VendorGateState mode="unauthorized" isEn={isEn} />;
   }
 
   if (loading || !data) {

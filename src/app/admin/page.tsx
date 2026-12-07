@@ -28,6 +28,10 @@ import {
   type AdminKycVendorRow,
 } from "@/components/AdminKycReviewPanel";
 import { useAuthCart } from "@/components/AuthCartProvider";
+import {
+  AdminUnauthorizedState,
+  DashboardAuthSkeleton,
+} from "@/components/DashboardAccessStates";
 import { useLocale } from "@/components/I18nProvider";
 import {
   VENDOR_STATUS_LABELS,
@@ -114,7 +118,7 @@ interface AdminDashboardPayload {
 }
 
 export default function AdminDashboardPage() {
-  const { user, switchDemoRole, showToast } = useAuthCart();
+  const { user, authLoading, showToast } = useAuthCart();
   const { locale, localize } = useLocale();
   const isEn = locale === "en";
 
@@ -154,6 +158,7 @@ export default function AdminDashboardPage() {
 
   const loadDashboard = useCallback(async () => {
     await Promise.resolve();
+    if (authLoading) return;
     if (!user || user.role !== "ADMIN") {
       setData(null);
       setLoading(false);
@@ -188,7 +193,7 @@ export default function AdminDashboardPage() {
     } finally {
       setLoading(false);
     }
-  }, [user]);
+  }, [authLoading, user]);
 
   const loadAuditLogs = useCallback(
     async (pageNum = auditPage, actionFilter = auditActionFilter) => {
@@ -409,32 +414,12 @@ export default function AdminDashboardPage() {
     await loadDashboard();
   };
 
+  if (authLoading) {
+    return <DashboardAuthSkeleton isEn={isEn} />;
+  }
+
   if (!user || user.role !== "ADMIN") {
-    return (
-      <div className="max-w-3xl mx-auto px-4 sm:px-6 py-16">
-        <div className="bg-white rounded-3xl border border-[#E6E0D6] p-10 text-center space-y-5">
-          <ShieldCheck className="w-12 h-12 text-emerald-700 mx-auto" />
-          <h1 className="text-2xl font-extrabold">
-            {isEn ? "Super Admin Dashboard" : "لوحة الإدارة العليا"}
-          </h1>
-          <p className="text-sm text-stone-600">
-            {isEn
-              ? "This section is restricted to platform administrators for store approvals, commission management, and settlements."
-              : "هذا القسم مخصص لإدارة المنصة لاعتماد المتاجر ومتابعة العمولات والتسويات المالية."}
-          </p>
-          <button
-            suppressHydrationWarning
-            type="button"
-            onClick={() => switchDemoRole("ADMIN")}
-            className="px-6 py-3 rounded-full bg-[#141414] text-white text-sm font-extrabold hover:bg-[#A45A45] transition cursor-pointer"
-          >
-            {isEn
-              ? "Switch to Super Admin Account"
-              : "التبديل إلى حساب الإدارة العليا"}
-          </button>
-        </div>
-      </div>
-    );
+    return <AdminUnauthorizedState isEn={isEn} />;
   }
 
   if (requires2faSetup) {

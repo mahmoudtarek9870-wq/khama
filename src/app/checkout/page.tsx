@@ -33,6 +33,7 @@ export default function CheckoutPage() {
   const router = useRouter();
   const {
     user,
+    authLoading,
     demoSwitchEnabled,
     cart,
     removeVariantsFromCart,
@@ -477,7 +478,7 @@ export default function CheckoutPage() {
         </div>
       )}
 
-      {!user && (
+      {!authLoading && !user && (
         <div className="mb-6 bg-amber-50 border border-amber-200 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
           <span className="text-sm font-bold text-amber-950">
             {demoSwitchEnabled

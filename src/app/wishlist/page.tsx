@@ -9,7 +9,7 @@ import { useLocale } from "@/components/I18nProvider";
 import { ProductCard } from "@/components/ProductCard";
 
 export default function WishlistPage() {
-  const { user, wishlistIds } = useAuthCart();
+  const { user, authLoading, wishlistIds } = useAuthCart();
   const { locale } = useLocale();
   const isEn = locale === "en";
   const [items, setItems] = useState<ProductCardDTO[]>([]);
@@ -17,6 +17,7 @@ export default function WishlistPage() {
 
   useEffect(() => {
     const load = async () => {
+      if (authLoading) return;
       if (!user) {
         setItems([]);
         setLoading(false);
@@ -34,7 +35,7 @@ export default function WishlistPage() {
       }
     };
     void load();
-  }, [user, wishlistIds.length]);
+  }, [authLoading, user, wishlistIds.length]);
 
   const visibleItems = items.filter((item) => wishlistIds.includes(item.id));
   const BrowseArrow = isEn ? ArrowRight : ArrowLeft;
@@ -61,7 +62,7 @@ export default function WishlistPage() {
         </Link>
       </div>
 
-      {loading ? (
+      {authLoading || loading ? (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
           {Array.from({ length: 4 }).map((_, i) => (
             <div key={i} className="h-96 rounded-2xl bg-stone-200 animate-pulse" />

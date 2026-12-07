@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
 import { parseSocialHandle, normalizeSocialHandleForSave } from "../src/lib/social";
 import {
   canGrantVerifiedBadge,
@@ -174,4 +176,57 @@ test("canGrantVerifiedBadge & getVendorVerificationReadiness enforce approval + 
   assert.equal(adminVendorVerifySchema.safeParse({ isVerified: true }).success, true);
   assert.equal(adminVendorVerifySchema.safeParse({ isVerified: false }).success, true);
   assert.equal(adminVendorVerifySchema.safeParse({ isVerified: "yes" }).success, false);
+});
+
+test("admin and vendor dashboard routes remove demo switchers and wait on authLoading", () => {
+  const root = process.cwd();
+  const protectedPages = [
+    "src/app/admin/page.tsx",
+    "src/app/admin/finance/page.tsx",
+    "src/app/vendor/page.tsx",
+    "src/app/vendor/finance/page.tsx",
+  ];
+  const forbiddenLiterals = [
+    "switchDemoRole",
+    "التبديل إلى حساب الإدارة العليا",
+    "للمعاينة الفورية",
+    "كايرو ستريت",
+    "نيل بيزكس",
+    "سِتّي ستايل",
+    "أوربان دنيم",
+    "Switch to Demo Admin",
+    "Switch to Demo Vendor",
+  ];
+
+  for (const rel of protectedPages) {
+    const src = fs.readFileSync(path.join(root, rel), "utf8");
+    assert.ok(src.includes("authLoading"), `${rel} must wait for authLoading`);
+    assert.ok(
+      src.includes("DashboardAuthSkeleton"),
+      `${rel} must render DashboardAuthSkeleton during authLoading`
+    );
+    for (const bad of forbiddenLiterals) {
+      assert.equal(
+        src.includes(bad),
+        false,
+        `${rel} must not contain leftover demo UI "${bad}"`
+      );
+    }
+  }
+
+  const ordersSrc = fs.readFileSync(
+    path.join(root, "src/app/orders/page.tsx"),
+    "utf8"
+  );
+  assert.ok(ordersSrc.includes("authLoading"));
+  assert.ok(ordersSrc.includes("demoSwitchEnabled &&"));
+
+  const statesSrc = fs.readFileSync(
+    path.join(root, "src/components/DashboardAccessStates.tsx"),
+    "utf8"
+  );
+  assert.ok(statesSrc.includes("غير مصرح لك بالدخول لهذه الصفحة"));
+  assert.ok(statesSrc.includes("You are not authorized to access this page"));
+  assert.ok(statesSrc.includes("يرجى تسجيل الدخول للوصول إلى لوحة تحكم التاجر"));
+  assert.ok(statesSrc.includes("Please sign in to access the Vendor Dashboard"));
 });

@@ -12,7 +12,6 @@ import {
   Landmark,
   Percent,
   RefreshCw,
-  Store,
   Wallet,
 } from "lucide-react";
 import type {
@@ -22,6 +21,10 @@ import type {
   PayoutMethod,
 } from "@prisma/client";
 import { useAuthCart } from "@/components/AuthCartProvider";
+import {
+  DashboardAuthSkeleton,
+  VendorGateState,
+} from "@/components/DashboardAccessStates";
 import { useLocale } from "@/components/I18nProvider";
 import {
   COURIER_LABELS,
@@ -92,7 +95,7 @@ interface VendorFinancePayload {
 }
 
 export default function VendorFinancePage() {
-  const { user, switchDemoRole } = useAuthCart();
+  const { user, authLoading } = useAuthCart();
   const { locale, localize } = useLocale();
   const isEn = locale === "en";
   const BackArrow = isEn ? ArrowLeft : ArrowRight;
@@ -101,6 +104,7 @@ export default function VendorFinancePage() {
   const [loading, setLoading] = useState(true);
 
   const loadFinance = useCallback(async () => {
+    if (authLoading) return;
     if (!user || (user.role !== "VENDOR" && !user.hasVendorAccess)) {
       setLoading(false);
       return;
@@ -115,7 +119,7 @@ export default function VendorFinancePage() {
     } finally {
       setLoading(false);
     }
-  }, [user]);
+  }, [authLoading, user]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -124,28 +128,16 @@ export default function VendorFinancePage() {
     return () => clearTimeout(timer);
   }, [loadFinance]);
 
-  if (!user || (user.role !== "VENDOR" && !user.hasVendorAccess)) {
-    return (
-      <div className="max-w-3xl mx-auto px-4 py-16 text-center space-y-5">
-        <Store className="w-12 h-12 text-[#A45A45] mx-auto" />
-        <h1 className="text-2xl font-extrabold">
-          {isEn ? "Vendor Financial Ledger" : "الحسابات المالية للتاجر"}
-        </h1>
-        <p className="text-sm text-stone-600">
-          {isEn
-            ? "Sign in with an approved merchant account to view your payouts and statements."
-            : "يجب تسجيل الدخول بحساب متجر معتمد لعرض مستحقاتك وكشف التحويلات."}
-        </p>
-        <button
-          suppressHydrationWarning
-          type="button"
-          onClick={() => switchDemoRole("VENDOR", "cairo-street")}
-          className="px-6 py-3 rounded-full bg-[#141414] text-white font-bold text-sm hover:bg-[#A45A45] transition cursor-pointer"
-        >
-          {isEn ? "Switch to Demo Vendor" : "تبديل الحساب إلى تاجر (تجريبي)"}
-        </button>
-      </div>
-    );
+  if (authLoading) {
+    return <DashboardAuthSkeleton isEn={isEn} />;
+  }
+
+  if (!user) {
+    return <VendorGateState mode="unauthenticated" isEn={isEn} />;
+  }
+
+  if (user.role !== "VENDOR" && !user.hasVendorAccess) {
+    return <VendorGateState mode="unauthorized" isEn={isEn} />;
   }
 
   if (loading || !data) {

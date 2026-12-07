@@ -13,7 +13,6 @@ import {
   Landmark,
   Percent,
   RefreshCw,
-  ShieldCheck,
   Upload,
   Wallet,
   X,
@@ -27,6 +26,10 @@ import type {
   VendorStatus,
 } from "@prisma/client";
 import { useAuthCart } from "@/components/AuthCartProvider";
+import {
+  AdminUnauthorizedState,
+  DashboardAuthSkeleton,
+} from "@/components/DashboardAccessStates";
 import { useLocale } from "@/components/I18nProvider";
 import {
   COURIER_LABELS,
@@ -121,7 +124,7 @@ interface AdminFinanceData {
 }
 
 export default function AdminFinancePage() {
-  const { user, switchDemoRole, showToast } = useAuthCart();
+  const { user, authLoading, showToast } = useAuthCart();
   const { locale, localize } = useLocale();
   const isEn = locale === "en";
   const BackArrow = isEn ? ArrowLeft : ArrowRight;
@@ -142,6 +145,7 @@ export default function AdminFinancePage() {
   const [settling, setSettling] = useState(false);
 
   const loadFinance = useCallback(async () => {
+    if (authLoading) return;
     if (!user || user.role !== "ADMIN") {
       setLoading(false);
       return;
@@ -156,7 +160,7 @@ export default function AdminFinancePage() {
     } finally {
       setLoading(false);
     }
-  }, [user]);
+  }, [authLoading, user]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -284,30 +288,12 @@ export default function AdminFinancePage() {
     }
   };
 
+  if (authLoading) {
+    return <DashboardAuthSkeleton isEn={isEn} />;
+  }
+
   if (!user || user.role !== "ADMIN") {
-    return (
-      <div className="max-w-3xl mx-auto px-4 py-16 text-center space-y-5">
-        <ShieldCheck className="w-12 h-12 text-[#A45A45] mx-auto" />
-        <h1 className="text-2xl font-extrabold">
-          {isEn
-            ? "Finance & Vendor Settlements — MERSAL Admin"
-            : "لوحة الحسابات والتسويات المالية — إدارة مرسال"}
-        </h1>
-        <p className="text-sm text-stone-600">
-          {isEn
-            ? "Platform administrator permissions are required to view commissions and settle vendor payouts."
-            : "تتطلب هذه الصفحة صلاحية مدير المنصة للاطلاع على العمولات وتسوية مستحقات التجار."}
-        </p>
-        <button
-          suppressHydrationWarning
-          type="button"
-          onClick={() => switchDemoRole("ADMIN")}
-          className="px-6 py-3 rounded-full bg-[#141414] text-white font-bold text-sm hover:bg-[#A45A45] transition cursor-pointer"
-        >
-          {isEn ? "Switch to Demo Admin" : "تبديل الحساب إلى مدير المنصة"}
-        </button>
-      </div>
-    );
+    return <AdminUnauthorizedState isEn={isEn} />;
   }
 
   if (loading || !data) {

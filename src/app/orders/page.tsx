@@ -26,6 +26,7 @@ import type {
   VendorOrderStatus,
 } from "@prisma/client";
 import { useAuthCart } from "@/components/AuthCartProvider";
+import { DashboardAuthSkeleton } from "@/components/DashboardAccessStates";
 import { useLocale } from "@/components/I18nProvider";
 import {
   COURIER_LABELS,
@@ -137,7 +138,8 @@ const BLOCKED_AFTER_SHIPPED_STATUSES = new Set<VendorOrderStatus>([
 ]);
 
 function OrdersContent() {
-  const { user, switchDemoRole, showToast } = useAuthCart();
+  const { user, authLoading, demoSwitchEnabled, switchDemoRole, showToast } =
+    useAuthCart();
   const { locale, localize } = useLocale();
   const isEn = locale === "en";
   const ForwardArrow = isEn ? ArrowRight : ArrowLeft;
@@ -181,6 +183,7 @@ function OrdersContent() {
 
   const loadOrders = useCallback(async () => {
     await Promise.resolve();
+    if (authLoading) return;
     if (!user) {
       setOrders([]);
       setLoading(false);
@@ -198,7 +201,7 @@ function OrdersContent() {
     } finally {
       setLoading(false);
     }
-  }, [user]);
+  }, [authLoading, user]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -320,32 +323,42 @@ function OrdersContent() {
     }
   };
 
+  if (authLoading) {
+    return <DashboardAuthSkeleton isEn={isEn} />;
+  }
+
   if (!user && !loading) {
     return (
       <div className="max-w-3xl mx-auto px-4 sm:px-6 py-16">
-        <div className="bg-white rounded-3xl border border-[#E6E0D6] p-10 text-center space-y-4">
+        <div className="bg-white rounded-3xl border border-[#E6E0D6] p-10 text-center space-y-5">
           <h1 className="text-2xl font-extrabold">
             {isEn
               ? "Sign in to track your orders"
               : "سجّل دخولك لمتابعة طلباتك"}
           </h1>
           <p className="text-sm text-stone-500">
-            {isEn
-              ? "Sign in to your account or activate the demo buyer account to view existing orders."
-              : "يمكنك الدخول بحسابك أو تفعيل حساب المشتري التجريبي لاستعراض الطلبات الجاهزة."}
+            {demoSwitchEnabled
+              ? isEn
+                ? "Sign in to your account or activate the demo buyer account to view existing orders."
+                : "يمكنك الدخول بحسابك أو تفعيل حساب المشتري التجريبي لاستعراض الطلبات الجاهزة."
+              : isEn
+              ? "Sign in to your MERSAL account to view your orders and track shipments."
+              : "سجّل الدخول بحسابك في مرسال لمتابعة طلباتك وحالة الشحنات."}
           </p>
           <div className="flex flex-wrap justify-center gap-3">
-            <button
-              suppressHydrationWarning
-              type="button"
-              onClick={() => switchDemoRole("CUSTOMER")}
-              className="px-6 py-3 rounded-full bg-[#141414] text-white text-sm font-bold cursor-pointer"
-            >
-              {isEn ? "Use Demo Customer" : "تفعيل المشتري التجريبي"}
-            </button>
+            {demoSwitchEnabled && (
+              <button
+                suppressHydrationWarning
+                type="button"
+                onClick={() => switchDemoRole("CUSTOMER")}
+                className="px-6 py-3 rounded-full border border-[#E6E0D6] text-sm font-bold cursor-pointer"
+              >
+                {isEn ? "Use Demo Customer" : "تفعيل المشتري التجريبي"}
+              </button>
+            )}
             <Link
               href="/auth"
-              className="px-6 py-3 rounded-full border border-[#E6E0D6] text-sm font-bold"
+              className="px-6 py-3 rounded-full bg-[#141414] text-white text-sm font-extrabold hover:bg-[#A45A45] transition"
             >
               {isEn ? "Sign In" : "تسجيل الدخول"}
             </Link>
