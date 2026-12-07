@@ -248,6 +248,9 @@ export default function VendorDashboardPage() {
   const [promoMin, setPromoMin] = useState("500");
 
   // Add Product Modal
+  const [liveCategories, setLiveCategories] = useState<
+    { id: string; name: string; nameEn?: string | null; slug: string }[]
+  >([]);
   const [addProductOpen, setAddProductOpen] = useState(false);
   const [newTitle, setNewTitle] = useState("");
   const [newTitleEn, setNewTitleEn] = useState("");
@@ -284,6 +287,7 @@ export default function VendorDashboardPage() {
   );
   const [editTitle, setEditTitle] = useState("");
   const [editTitleEn, setEditTitleEn] = useState("");
+  const [editCategoryId, setEditCategoryId] = useState("");
   const [editDescription, setEditDescription] = useState("");
   const [editDescriptionEn, setEditDescriptionEn] = useState("");
   const [editGender, setEditGender] = useState<ProductGender>("UNISEX");
@@ -315,7 +319,12 @@ export default function VendorDashboardPage() {
         );
         setTelegramChatId(json.vendor.telegramChatId ?? "");
         setTelegramEnabled(json.vendor.telegramNotificationsEnabled ?? true);
-        setNewCategoryId((prev) => prev || (json.categories[0]?.id ?? ""));
+        setLiveCategories(json.categories);
+        setNewCategoryId((prev) =>
+          prev && json.categories.some((c) => c.id === prev)
+            ? prev
+            : (json.categories[0]?.id ?? "")
+        );
 
         const sd: Record<string, number> = {};
         for (const p of json.products) {
@@ -465,10 +474,41 @@ export default function VendorDashboardPage() {
     }
   };
 
+  const refreshCategories = useCallback(async () => {
+    try {
+      const res = await fetch("/api/categories", { cache: "no-store" });
+      if (!res.ok) return;
+      const json = (await res.json()) as {
+        categories?: {
+          id: string;
+          name: string;
+          nameEn?: string | null;
+          slug: string;
+        }[];
+      };
+      if (Array.isArray(json.categories)) {
+        const fetched = json.categories;
+        setLiveCategories(fetched);
+        setNewCategoryId((prev) =>
+          prev && fetched.some((c) => c.id === prev)
+            ? prev
+            : (fetched[0]?.id ?? "")
+        );
+      }
+    } catch {
+      // Keep dashboard-loaded categories as fallback
+    }
+  }, []);
+
   const openEditProductModal = (product: VendorProductRow) => {
+    void refreshCategories();
     setEditingProduct(product);
     setEditTitle(product.title);
     setEditTitleEn(product.titleEn ?? "");
+    setEditCategoryId(
+      product.category?.id ??
+        (liveCategories[0]?.id || data?.categories[0]?.id || "")
+    );
     setEditDescription(product.description ?? "");
     setEditDescriptionEn(product.descriptionEn ?? "");
     setEditGender(product.gender ?? "UNISEX");
@@ -485,6 +525,7 @@ export default function VendorDashboardPage() {
         titleEn: editTitleEn,
         descriptionEn: editDescriptionEn,
         gender: editGender,
+        ...(editCategoryId ? { categoryId: editCategoryId } : {}),
       };
       if (editDescription.trim().length >= 10) {
         payload.description = editDescription;
@@ -1210,6 +1251,7 @@ export default function VendorDashboardPage() {
                 setNewTitleEn("");
                 setNewDescriptionEn("");
                 setShowAddProductEn(false);
+                void refreshCategories();
                 setAddProductOpen(true);
               }}
               className="px-5 py-2.5 rounded-full bg-[#141414] text-white text-xs font-extrabold hover:bg-[#A45A45] disabled:opacity-45 disabled:cursor-not-allowed transition inline-flex items-center gap-1.5 cursor-pointer"
@@ -1928,15 +1970,35 @@ export default function VendorDashboardPage() {
                   </label>
                   <select
                     suppressHydrationWarning
+                    required
                     value={newCategoryId}
                     onChange={(e) => setNewCategoryId(e.target.value)}
                     className="w-full rounded-xl border border-[#E6E0D6] bg-[#FAF8F5] px-3.5 py-2.5 text-sm"
                   >
-                    {data.categories.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {localize(c.name, c.nameEn)}
+                    {(liveCategories.length > 0
+                      ? liveCategories
+                      : data.categories
+                    ).length === 0 ? (
+                      <option value="" disabled>
+                        {isEn
+                          ? "No categories available yet"
+                          : "لا توجد أقسام متاحة حالياً"}
                       </option>
-                    ))}
+                    ) : (
+                      <>
+                        <option value="" disabled>
+                          {isEn ? "Select a category..." : "اختر القسم..."}
+                        </option>
+                        {(liveCategories.length > 0
+                          ? liveCategories
+                          : data.categories
+                        ).map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {localize(c.name, c.nameEn)}
+                          </option>
+                        ))}
+                      </>
+                    )}
                   </select>
                 </div>
 
@@ -2304,6 +2366,44 @@ export default function VendorDashboardPage() {
                   onChange={(e) => setEditTitle(e.target.value)}
                   className="w-full rounded-xl border border-[#E6E0D6] bg-[#FAF8F5] px-3.5 py-2.5 text-sm"
                 />
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-stone-600 block">
+                  {isEn ? "Category *" : "القسم *"}
+                </label>
+                <select
+                  suppressHydrationWarning
+                  required
+                  value={editCategoryId}
+                  onChange={(e) => setEditCategoryId(e.target.value)}
+                  className="w-full rounded-xl border border-[#E6E0D6] bg-[#FAF8F5] px-3.5 py-2.5 text-sm"
+                >
+                  {(liveCategories.length > 0
+                    ? liveCategories
+                    : data.categories
+                  ).length === 0 ? (
+                    <option value="" disabled>
+                      {isEn
+                        ? "No categories available yet"
+                        : "لا توجد أقسام متاحة حالياً"}
+                    </option>
+                  ) : (
+                    <>
+                      <option value="" disabled>
+                        {isEn ? "Select a category..." : "اختر القسم..."}
+                      </option>
+                      {(liveCategories.length > 0
+                        ? liveCategories
+                        : data.categories
+                      ).map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {localize(c.name, c.nameEn)}
+                        </option>
+                      ))}
+                    </>
+                  )}
+                </select>
               </div>
 
               <div className="space-y-1">

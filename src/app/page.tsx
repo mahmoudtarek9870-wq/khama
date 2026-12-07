@@ -2,6 +2,7 @@ import React, { Suspense } from "react";
 import Link from "next/link";
 import { connection } from "next/server";
 import { Sparkles } from "lucide-react";
+import { prisma } from "@/lib/prisma";
 import { queryCatalogProducts } from "@/lib/catalog";
 import { queryPublicOutfits } from "@/lib/outfits";
 import { buildHomeFeedPage, HOME_SLOTS_PER_PAGE } from "@/lib/home-feed";
@@ -30,7 +31,7 @@ async function HomeProductsSection({
   const requestedPage =
     Number.isFinite(rawPage) && rawPage >= 1 ? Math.floor(rawPage) : 1;
 
-  const [allProducts, allOutfits] = await Promise.all([
+  const [allProducts, allOutfits, categories] = await Promise.all([
     queryCatalogProducts({
       gender,
       sort: "newest",
@@ -38,6 +39,11 @@ async function HomeProductsSection({
     queryPublicOutfits({
       gender,
       includeUnavailable: false,
+    }),
+    prisma.category.findMany({
+      where: { parentId: null },
+      select: { id: true, name: true, nameEn: true, slug: true },
+      orderBy: { name: "asc" },
     }),
   ]);
 
@@ -68,6 +74,36 @@ async function HomeProductsSection({
             : `${totalItems} عنصر · صفحة ${page} من ${totalPages}`}
         </p>
       </div>
+
+      {categories.length > 0 && (
+        <div
+          aria-label={isEn ? "Shop by category" : "تسوق حسب القسم"}
+          className="flex items-center gap-2 overflow-x-auto pb-1 -mx-1 px-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        >
+          <Link
+            href={gender === "ALL" ? "/shop" : `/shop?gender=${gender}`}
+            className="shrink-0 px-3.5 py-1.5 rounded-full bg-[#141414] text-white text-xs font-extrabold hover:bg-[#A45A45] transition"
+          >
+            {isEn ? "All Categories" : "كل الأقسام"}
+          </Link>
+          {categories.map((cat) => {
+            const label = isEn ? cat.nameEn?.trim() || cat.name : cat.name;
+            const href =
+              gender === "ALL"
+                ? `/shop?category=${encodeURIComponent(cat.slug)}`
+                : `/shop?category=${encodeURIComponent(cat.slug)}&gender=${gender}`;
+            return (
+              <Link
+                key={cat.id}
+                href={href}
+                className="shrink-0 px-3.5 py-1.5 rounded-full bg-white border border-[#E6E0D6] text-stone-700 hover:border-[#A45A45] hover:text-[#A45A45] text-xs font-bold transition whitespace-nowrap"
+              >
+                {label}
+              </Link>
+            );
+          })}
+        </div>
+      )}
 
       {/* Unified 12-Card Interleaved Products + Outfits Grid */}
       {feedItems.length === 0 ? (

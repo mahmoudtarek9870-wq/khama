@@ -11,6 +11,7 @@ const updateProductSchema = z.object({
   cutType: z.enum(["SLIM", "REGULAR", "OVERSIZED"]).optional(),
   gender: productGenderSchema.optional(),
   title: z.string().trim().min(3).max(160).optional(),
+  categoryId: z.string().trim().min(1).optional(),
   titleEn: z
     .string()
     .max(160)
@@ -66,6 +67,19 @@ export async function PATCH(
       if (onboardingGateError) return onboardingGateError;
     }
 
+    if (parsed.data.categoryId !== undefined) {
+      const category = await prisma.category.findUnique({
+        where: { id: parsed.data.categoryId },
+        select: { id: true },
+      });
+      if (!category) {
+        return NextResponse.json(
+          { error: "القسم المحدد غير موجود" },
+          { status: 400 }
+        );
+      }
+    }
+
     let nextSizeChartJson: string | undefined;
     if (parsed.data.cutType) {
       try {
@@ -104,6 +118,9 @@ export async function PATCH(
           ? { isActive: parsed.data.isActive }
           : {}),
         ...(parsed.data.title !== undefined ? { title: parsed.data.title } : {}),
+        ...(parsed.data.categoryId !== undefined
+          ? { categoryId: parsed.data.categoryId }
+          : {}),
         ...(parsed.data.titleEn !== undefined
           ? { titleEn: parsed.data.titleEn }
           : {}),

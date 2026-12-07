@@ -640,15 +640,55 @@ export const adminVendorVerifySchema = z.object({
   isVerified: z.boolean(),
 });
 
+const categorySlugSchema = z
+  .string()
+  .trim()
+  .min(2, "الرابط المختصر مطلوب")
+  .max(80)
+  .transform((s) =>
+    s
+      .toLowerCase()
+      .replace(/\s+/g, "-")
+      .replace(/[^a-z0-9-]/g, "")
+      .replace(/-+/g, "-")
+      .replace(/^-|-$/g, "")
+  )
+  .refine((s) => /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(s), {
+    message: "الرابط المختصر يجب أن يحتوي على حروف إنجليزية وأرقام وشرطة فقط",
+  });
+
 export const adminCategoryCreateSchema = z.object({
-  name: z.string().trim().min(2, "اسم القسم مطلوب"),
-  slug: z
-    .string()
-    .trim()
-    .min(2)
-    .transform((s) => s.toLowerCase().replace(/\s+/g, "-")),
+  name: z.string().trim().min(2, "اسم القسم مطلوب").max(120),
+  nameEn: optionalEnText(120),
+  slug: categorySlugSchema,
   parentId: z.string().optional().nullable(),
 });
+
+export const adminCategoryUpdateSchema = z
+  .object({
+    id: z.string().trim().min(1, "معرف القسم مطلوب"),
+    name: z.string().trim().min(2, "اسم القسم مطلوب").max(120).optional(),
+    nameEn: z
+      .string()
+      .max(120, "النص الإنجليزي أطول من الحد المسموح")
+      .optional()
+      .nullable()
+      .transform((v) => {
+        if (v === undefined) return undefined;
+        const trimmed = v?.trim();
+        return trimmed && trimmed.length > 0 ? trimmed : null;
+      }),
+    slug: categorySlugSchema.optional(),
+    parentId: z.string().trim().min(1).optional().nullable(),
+  })
+  .refine(
+    (v) =>
+      v.name !== undefined ||
+      v.nameEn !== undefined ||
+      v.slug !== undefined ||
+      v.parentId !== undefined,
+    { message: "لا توجد حقول للتحديث" }
+  );
 
 export const vendorOutfitCreateSchema = z.object({
   title: z.string().trim().min(3, "اسم الطقم مطلوب (3 أحرف على الأقل)").max(160),

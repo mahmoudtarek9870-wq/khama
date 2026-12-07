@@ -10,6 +10,7 @@ import {
   FolderTree,
   History,
   Mail,
+  Pencil,
   Percent,
   RefreshCw,
   ShieldCheck,
@@ -153,8 +154,16 @@ export default function AdminDashboardPage() {
   const [promoVendorId, setPromoVendorId] = useState("");
 
   const [catName, setCatName] = useState("");
+  const [catNameEn, setCatNameEn] = useState("");
   const [catSlug, setCatSlug] = useState("");
   const [catParentId, setCatParentId] = useState("");
+  const [editingCategoryId, setEditingCategoryId] = useState<string | null>(
+    null
+  );
+  const [catEditName, setCatEditName] = useState("");
+  const [catEditNameEn, setCatEditNameEn] = useState("");
+  const [catEditSlug, setCatEditSlug] = useState("");
+  const [savingCategoryEdit, setSavingCategoryEdit] = useState(false);
 
   const loadDashboard = useCallback(async () => {
     await Promise.resolve();
@@ -376,6 +385,7 @@ export default function AdminDashboardPage() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         name: catName,
+        nameEn: catNameEn.trim() || null,
         slug: catSlug,
         parentId: catParentId || null,
       }),
@@ -390,11 +400,52 @@ export default function AdminDashboardPage() {
       return;
     }
     setCatName("");
+    setCatNameEn("");
     setCatSlug("");
+    setCatParentId("");
     showToast(
       isEn ? "Category added successfully" : "تمت إضافة القسم بنجاح"
     );
     await loadDashboard();
+  };
+
+  const startEditCategory = (cat: AdminCategoryRow) => {
+    setEditingCategoryId(cat.id);
+    setCatEditName(cat.name);
+    setCatEditNameEn(cat.nameEn ?? "");
+    setCatEditSlug(cat.slug);
+  };
+
+  const handleUpdateCategory = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingCategoryId) return;
+    setSavingCategoryEdit(true);
+    try {
+      const res = await fetch("/api/admin/categories", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: editingCategoryId,
+          name: catEditName,
+          nameEn: catEditNameEn,
+          slug: catEditSlug,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        showToast(
+          json.error ||
+            (isEn ? "Failed to update category" : "تعذر تحديث القسم"),
+          "error"
+        );
+        return;
+      }
+      setEditingCategoryId(null);
+      showToast(isEn ? "Category updated" : "تم تحديث القسم بنجاح");
+      await loadDashboard();
+    } finally {
+      setSavingCategoryEdit(false);
+    }
   };
 
   const handleDeleteCategory = async (id: string) => {
@@ -1273,7 +1324,7 @@ export default function AdminDashboardPage() {
             </h2>
 
             <form onSubmit={handleCreateCategory} className="space-y-3">
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <input
                   suppressHydrationWarning
                   type="text"
@@ -1281,9 +1332,20 @@ export default function AdminDashboardPage() {
                   value={catName}
                   onChange={(e) => setCatName(e.target.value)}
                   placeholder={
-                    isEn ? "Category name (e.g., Footwear)" : "اسم القسم (مثال: أحذية)"
+                    isEn ? "Arabic name (e.g., أحذية)" : "الاسم بالعربية (مثال: أحذية)"
                   }
                   className="rounded-xl border border-[#E6E0D6] bg-[#FAF8F5] px-3 py-2.5 text-xs"
+                />
+                <input
+                  suppressHydrationWarning
+                  type="text"
+                  dir="ltr"
+                  value={catNameEn}
+                  onChange={(e) => setCatNameEn(e.target.value)}
+                  placeholder={
+                    isEn ? "English name (e.g., Footwear)" : "الاسم بالإنجليزية (مثال: Footwear)"
+                  }
+                  className="rounded-xl border border-[#E6E0D6] bg-[#FAF8F5] px-3 py-2.5 text-xs text-start"
                 />
                 <input
                   suppressHydrationWarning
@@ -1326,50 +1388,140 @@ export default function AdminDashboardPage() {
               </button>
             </form>
 
-            <div className="space-y-2 pt-3 border-t border-stone-100 max-h-80 overflow-y-auto">
-              {data.categories.map((cat) => (
-                <div
-                  key={cat.id}
-                  className="flex items-center justify-between rounded-xl bg-[#FAF8F5] border border-[#E6E0D6] px-4 py-2.5 text-xs"
-                >
-                  <div>
-                    <span className="font-extrabold">
-                      {localize(cat.name, cat.nameEn)}
-                    </span>
-                    {cat.parent && (
-                      <span className="text-stone-500">
-                        {" "}
-                        (
-                        {isEn
-                          ? `under ${localize(cat.parent.name, cat.parent.nameEn)}`
-                          : `تحت ${localize(cat.parent.name, cat.parent.nameEn)}`}
-                        )
-                      </span>
-                    )}
-                    <span className="text-stone-400 font-mono ms-2" dir="ltr">
-                      /{cat.slug}
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <span className="text-stone-500 font-bold">
-                      {isEn
-                        ? `${cat._count.products} products`
-                        : `${cat._count.products} منتج`}
-                    </span>
-                    {cat._count.products === 0 && (
+            <div className="space-y-2 pt-3 border-t border-stone-100 max-h-96 overflow-y-auto">
+              {data.categories.map((cat) =>
+                editingCategoryId === cat.id ? (
+                  <form
+                    key={cat.id}
+                    onSubmit={handleUpdateCategory}
+                    className="rounded-xl bg-[#FAF8F5] border border-[#A45A45]/45 p-3 space-y-2 text-xs"
+                  >
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      <input
+                        suppressHydrationWarning
+                        type="text"
+                        required
+                        minLength={2}
+                        value={catEditName}
+                        onChange={(e) => setCatEditName(e.target.value)}
+                        placeholder={isEn ? "Arabic name" : "الاسم بالعربية"}
+                        className="rounded-lg border border-[#E6E0D6] bg-white px-2.5 py-1.5 text-xs"
+                      />
+                      <input
+                        suppressHydrationWarning
+                        type="text"
+                        dir="ltr"
+                        value={catEditNameEn}
+                        onChange={(e) => setCatEditNameEn(e.target.value)}
+                        placeholder={isEn ? "English name" : "الاسم بالإنجليزية"}
+                        className="rounded-lg border border-[#E6E0D6] bg-white px-2.5 py-1.5 text-xs text-start"
+                      />
+                      <input
+                        suppressHydrationWarning
+                        type="text"
+                        required
+                        minLength={2}
+                        dir="ltr"
+                        value={catEditSlug}
+                        onChange={(e) => setCatEditSlug(e.target.value)}
+                        placeholder="slug"
+                        className="rounded-lg border border-[#E6E0D6] bg-white px-2.5 py-1.5 text-xs font-mono text-start"
+                      />
+                    </div>
+                    <div className="flex items-center justify-end gap-2">
                       <button
                         suppressHydrationWarning
                         type="button"
+                        onClick={() => setEditingCategoryId(null)}
+                        className="px-3 py-1 rounded-full border border-stone-300 text-stone-600 font-bold hover:bg-stone-100 inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <X className="w-3 h-3" />
+                        <span>{isEn ? "Cancel" : "إلغاء"}</span>
+                      </button>
+                      <button
+                        suppressHydrationWarning
+                        type="submit"
+                        disabled={savingCategoryEdit}
+                        className="px-3 py-1 rounded-full bg-[#141414] text-white font-bold hover:bg-[#A45A45] disabled:opacity-50 inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <Check className="w-3 h-3" />
+                        <span>
+                          {savingCategoryEdit
+                            ? isEn
+                              ? "Saving..."
+                              : "جاري الحفظ..."
+                            : isEn
+                              ? "Save"
+                              : "حفظ"}
+                        </span>
+                      </button>
+                    </div>
+                  </form>
+                ) : (
+                  <div
+                    key={cat.id}
+                    className="flex items-center justify-between rounded-xl bg-[#FAF8F5] border border-[#E6E0D6] px-4 py-2.5 text-xs"
+                  >
+                    <div>
+                      <span className="font-extrabold">
+                        {localize(cat.name, cat.nameEn)}
+                      </span>
+                      {cat.nameEn && (
+                        <span className="text-stone-500 ms-1.5" dir="ltr">
+                          · {isEn ? cat.name : cat.nameEn}
+                        </span>
+                      )}
+                      {cat.parent && (
+                        <span className="text-stone-500">
+                          {" "}
+                          (
+                          {isEn
+                            ? `under ${localize(cat.parent.name, cat.parent.nameEn)}`
+                            : `تحت ${localize(cat.parent.name, cat.parent.nameEn)}`}
+                          )
+                        </span>
+                      )}
+                      <span className="text-stone-400 font-mono ms-2" dir="ltr">
+                        /{cat.slug}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2.5">
+                      <span className="text-stone-500 font-bold">
+                        {isEn
+                          ? `${cat._count.products} products`
+                          : `${cat._count.products} منتج`}
+                      </span>
+                      <button
+                        suppressHydrationWarning
+                        type="button"
+                        onClick={() => startEditCategory(cat)}
+                        className="text-stone-500 hover:text-[#A45A45] cursor-pointer"
+                        title={isEn ? "Edit category" : "تعديل القسم"}
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        suppressHydrationWarning
+                        type="button"
+                        disabled={cat._count.products > 0}
                         onClick={() => handleDeleteCategory(cat.id)}
-                        className="text-stone-400 hover:text-red-600 cursor-pointer"
-                        title={isEn ? "Delete category" : "حذف القسم"}
+                        className="text-stone-400 hover:text-red-600 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
+                        title={
+                          cat._count.products > 0
+                            ? isEn
+                              ? "Cannot delete category with products"
+                              : "لا يمكن حذف قسم يحتوي على منتجات"
+                            : isEn
+                              ? "Delete category"
+                              : "حذف القسم"
+                        }
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
-                    )}
+                    </div>
                   </div>
-                </div>
-              ))}
+                )
+              )}
             </div>
           </div>
         </div>

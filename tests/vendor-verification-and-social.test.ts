@@ -4,6 +4,12 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { NextRequest } from "next/server";
+import { PRODUCTION_CATEGORIES } from "../scripts/seed-categories";
+import {
+  DELETE as adminCategoriesDelete,
+  PATCH as adminCategoriesPatch,
+  POST as adminCategoriesPost,
+} from "../src/app/api/admin/categories/route";
 import { POST as forgotPasswordPost } from "../src/app/api/auth/forgot-password/route";
 import { AR_DICTIONARY } from "../src/lib/i18n/ar";
 import { EN_DICTIONARY } from "../src/lib/i18n/en";
@@ -18,6 +24,8 @@ import {
   getVendorVerificationReadiness,
 } from "../src/lib/vendor-verification";
 import {
+  adminCategoryCreateSchema,
+  adminCategoryUpdateSchema,
   adminVendorVerifySchema,
   vendorApplySchema,
   vendorSettingsSchema,
@@ -378,4 +386,103 @@ test("Sentry privacy config disables PII/cookies/headers and strips sensitive fi
   );
   const gitignore = fs.readFileSync(path.join(root, ".gitignore"), "utf8");
   assert.ok(gitignore.includes(".env.sentry-build-plugin"));
+});
+
+test("production categories seed, validation schemas, admin CSRF & storefront wiring", async () => {
+  assert.equal(PRODUCTION_CATEGORIES.length, 9);
+  const slugs = PRODUCTION_CATEGORIES.map((c) => c.slug);
+  assert.deepEqual(slugs, [
+    "t-shirts",
+    "hoodies",
+    "pants",
+    "sweatshirts",
+    "jackets",
+    "shirts",
+    "sets",
+    "shorts",
+    "accessories",
+  ]);
+  assert.equal(new Set(slugs).size, 9);
+  for (const cat of PRODUCTION_CATEGORIES) {
+    assert.ok(cat.name.trim().length >= 2);
+    assert.ok(cat.nameEn.trim().length >= 2);
+  }
+
+  const created = adminCategoryCreateSchema.safeParse({
+    name: "أحذية جلدية",
+    nameEn: "Leather Footwear",
+    slug: "Leather Footwear",
+    parentId: null,
+  });
+  assert.equal(created.success, true);
+  if (created.success) {
+    assert.equal(created.data.slug, "leather-footwear");
+    assert.equal(created.data.nameEn, "Leather Footwear");
+  }
+
+  const invalidSlug = adminCategoryCreateSchema.safeParse({
+    name: "قسم",
+    slug: "تيشرت",
+  });
+  assert.equal(invalidSlug.success, false);
+
+  const emptyUpdate = adminCategoryUpdateSchema.safeParse({ id: "cat_1" });
+  assert.equal(emptyUpdate.success, false);
+
+  const validUpdate = adminCategoryUpdateSchema.safeParse({
+    id: "cat_1",
+    nameEn: "",
+    slug: "Streetwear",
+  });
+  assert.equal(validUpdate.success, true);
+  if (validUpdate.success) {
+    assert.equal(validUpdate.data.nameEn, null);
+    assert.equal(validUpdate.data.slug, "streetwear");
+    assert.equal(validUpdate.data.name, undefined);
+  }
+
+  // CSRF check before DB calls on POST / PATCH / DELETE
+  for (const [method, handler] of [
+    ["POST", adminCategoriesPost],
+    ["PATCH", adminCategoriesPatch],
+    ["DELETE", adminCategoriesDelete],
+  ] as const) {
+    const req = new NextRequest("http://localhost:3000/api/admin/categories?id=cat_1", {
+      method,
+      headers: {
+        "Content-Type": "application/json",
+        Origin: "https://evil.example",
+      },
+      body: method === "DELETE" ? undefined : JSON.stringify({ id: "cat_1", name: "Test" }),
+    });
+    const res = await handler(req);
+    assert.equal(res.status, 403, `${method} /api/admin/categories must block cross-origin`);
+  }
+
+  const root = process.cwd();
+  const categoriesApiSrc = fs.readFileSync(
+    path.join(root, "src/app/api/categories/route.ts"),
+    "utf8"
+  );
+  assert.ok(categoriesApiSrc.includes("no-store"));
+
+  const adminCategoriesApiSrc = fs.readFileSync(
+    path.join(root, "src/app/api/admin/categories/route.ts"),
+    "utf8"
+  );
+  assert.ok(adminCategoriesApiSrc.includes("status: 409"));
+  assert.ok(adminCategoriesApiSrc.includes("ADMIN_CATEGORY_UPDATE"));
+
+  const vendorSrc = fs.readFileSync(
+    path.join(root, "src/app/vendor/page.tsx"),
+    "utf8"
+  );
+  assert.ok(vendorSrc.includes("editCategoryId"));
+  assert.ok(vendorSrc.includes("refreshCategories"));
+
+  const homeSrc = fs.readFileSync(
+    path.join(root, "src/app/page.tsx"),
+    "utf8"
+  );
+  assert.ok(homeSrc.includes("/shop?category="));
 });

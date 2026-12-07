@@ -87,7 +87,7 @@ export function Navbar() {
     const timer = setTimeout(async () => {
       try {
         const [catRes, storeRes] = await Promise.all([
-          fetch("/api/categories"),
+          fetch("/api/categories", { cache: "no-store" }),
           fetch("/api/brands?pageSize=100"),
         ]);
         if (catRes.ok && active) {
