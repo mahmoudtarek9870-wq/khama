@@ -49,7 +49,7 @@ function AuthPageInner() {
     logout,
     showToast,
   } = useAuthCart();
-  const { locale, localize } = useLocale();
+  const { locale, localize, t } = useLocale();
   const isEn = locale === "en";
 
   const isResetDone = searchParams.get("reset") === "1";
@@ -78,7 +78,10 @@ function AuthPageInner() {
   const [regShoppingPref, setRegShoppingPref] =
     useState<GenderPreference>("ALL");
   const [acceptedTerms, setAcceptedTerms] = useState(false);
-  const [forgotSent, setForgotSent] = useState(false);
+  const [forgotFeedback, setForgotFeedback] = useState<{
+    tone: "success" | "error";
+    message: string;
+  } | null>(null);
 
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [deletePassword, setDeletePassword] = useState("");
@@ -261,7 +264,7 @@ function AuthPageInner() {
     setPassword("");
     setRegShoppingPref("ALL");
     setAcceptedTerms(false);
-    setForgotSent(false);
+    setForgotFeedback(null);
     setEmailVerifyStep(false);
     setVerifyEmailAddress("");
     setEmailOtpCode("");
@@ -373,6 +376,7 @@ function AuthPageInner() {
 
   const handleForgotSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setForgotFeedback(null);
     setLoading(true);
     try {
       const res = await fetch("/api/auth/forgot-password", {
@@ -380,23 +384,32 @@ function AuthPageInner() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email, locale }),
       });
-      const data = await res.json();
-      if (!res.ok) {
-        showToast(
-          data.error ||
-            (isEn ? "Could not send reset link" : "تعذر إرسال رابط الاستعادة"),
-          "error"
-        );
+      const data = (await res.json()) as {
+        code?: string;
+        sent?: boolean;
+        error?: string;
+      };
+      if (res.status === 404 || data.code === "EMAIL_NOT_FOUND") {
+        const msg = t("forgotEmailNotFound");
+        setForgotFeedback({ tone: "error", message: msg });
+        showToast(msg, "error");
         return;
       }
-      setForgotSent(true);
-      showToast(
-        isEn
-          ? "Check your inbox for a reset link"
-          : "تحقق من بريدك الإلكتروني لرابط الاستعادة"
-      );
+      if (!res.ok) {
+        const msg =
+          data.error ||
+          (isEn ? "Could not send reset link" : "تعذر إرسال رابط الاستعادة");
+        setForgotFeedback({ tone: "error", message: msg });
+        showToast(msg, "error");
+        return;
+      }
+      const successMsg = t("forgotResetSent");
+      setForgotFeedback({ tone: "success", message: successMsg });
+      showToast(successMsg);
     } catch {
-      showToast(isEn ? "Connection error" : "حدث خطأ في الاتصال", "error");
+      const errMsg = isEn ? "Connection error" : "حدث خطأ في الاتصال";
+      setForgotFeedback({ tone: "error", message: errMsg });
+      showToast(errMsg, "error");
     } finally {
       setLoading(false);
     }
@@ -1483,7 +1496,7 @@ function AuthPageInner() {
                     type="button"
                     onClick={() => {
                       setMode("login");
-                      setForgotSent(false);
+                      setForgotFeedback(null);
                     }}
                     className={`py-2.5 rounded-full text-xs font-extrabold transition cursor-pointer ${
                       mode === "login" || mode === "forgot"
@@ -1498,7 +1511,7 @@ function AuthPageInner() {
                     type="button"
                     onClick={() => {
                       setMode("register");
-                      setForgotSent(false);
+                      setForgotFeedback(null);
                     }}
                     className={`py-2.5 rounded-full text-xs font-extrabold transition cursor-pointer ${
                       mode === "register"
@@ -1523,11 +1536,16 @@ function AuthPageInner() {
                   </p>
                 </div>
 
-                {forgotSent && (
-                  <div className="rounded-2xl bg-emerald-50 border border-emerald-200 p-4 text-xs text-emerald-900 font-bold">
-                    {isEn
-                      ? "If an account matches this email, a reset link has been sent."
-                      : "إذا كان هذا البريد مسجلاً لدينا، تم إرسال رابط استعادة كلمة المرور إليه."}
+                {forgotFeedback && (
+                  <div
+                    role="alert"
+                    className={`rounded-2xl p-4 text-xs font-bold border ${
+                      forgotFeedback.tone === "success"
+                        ? "bg-emerald-50 border-emerald-200 text-emerald-900"
+                        : "bg-red-50 border-red-200 text-red-700"
+                    }`}
+                  >
+                    {forgotFeedback.message}
                   </div>
                 )}
 
@@ -1541,7 +1559,10 @@ function AuthPageInner() {
                     required
                     dir="ltr"
                     value={email}
-                    onChange={(e) => setEmail(e.target.value)}
+                    onChange={(e) => {
+                      setEmail(e.target.value);
+                      if (forgotFeedback) setForgotFeedback(null);
+                    }}
                     placeholder="customer@khama.eg"
                     className="w-full rounded-xl border border-[#E6E0D6] bg-[#FAF8F5] px-4 py-3 text-sm text-start focus:outline-none focus:border-[#141414]"
                   />
@@ -1570,7 +1591,7 @@ function AuthPageInner() {
                   type="button"
                   onClick={() => {
                     setMode("login");
-                    setForgotSent(false);
+                    setForgotFeedback(null);
                   }}
                   className="w-full text-xs font-bold text-stone-500 hover:text-[#141414] cursor-pointer"
                 >
@@ -1683,7 +1704,7 @@ function AuthPageInner() {
                         type="button"
                         onClick={() => {
                           setMode("forgot");
-                          setForgotSent(false);
+                          setForgotFeedback(null);
                         }}
                         className="text-xs font-bold text-[#A45A45] hover:underline cursor-pointer"
                       >

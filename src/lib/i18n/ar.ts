@@ -142,4 +142,7 @@ export const AR_DICTIONARY: TranslationDictionary = {
   outfitSavePct: "وفر {pct}%",
   outfitUnavailableBadge: "غير متاح حالياً",
   outfitStoreLooksHeading: "إطلالات متجر {store}",
+
+  forgotEmailNotFound: "هذا البريد غير مسجل لدينا",
+  forgotResetSent: "تم إرسال رابط استعادة كلمة المرور إلى بريدك الإلكتروني",
 };

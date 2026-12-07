@@ -146,6 +146,10 @@ export interface TranslationDictionary {
   outfitSavePct: string;
   outfitUnavailableBadge: string;
   outfitStoreLooksHeading: string;
+
+  // Forgot Password
+  forgotEmailNotFound: string;
+  forgotResetSent: string;
 }
 
 export type TranslationKey = keyof TranslationDictionary;

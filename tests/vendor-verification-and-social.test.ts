@@ -3,6 +3,10 @@ import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { NextRequest } from "next/server";
+import { POST as forgotPasswordPost } from "../src/app/api/auth/forgot-password/route";
+import { AR_DICTIONARY } from "../src/lib/i18n/ar";
+import { EN_DICTIONARY } from "../src/lib/i18n/en";
 import { parseSocialHandle, normalizeSocialHandleForSave } from "../src/lib/social";
 import {
   canGrantVerifiedBadge,
@@ -229,4 +233,62 @@ test("admin and vendor dashboard routes remove demo switchers and wait on authLo
   assert.ok(statesSrc.includes("You are not authorized to access this page"));
   assert.ok(statesSrc.includes("يرجى تسجيل الدخول للوصول إلى لوحة تحكم التاجر"));
   assert.ok(statesSrc.includes("Please sign in to access the Vendor Dashboard"));
+});
+
+test("forgot-password enforces CSRF & validation and removes generic enumeration copy", async () => {
+  // Cross-origin CSRF blocked before DB access
+  const csrfReq = new NextRequest("http://localhost:3000/api/auth/forgot-password", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Origin: "https://evil.example",
+      "x-forwarded-for": "198.51.100.41",
+    },
+    body: JSON.stringify({ email: "user@example.com" }),
+  });
+  const csrfRes = await forgotPasswordPost(csrfReq);
+  assert.equal(csrfRes.status, 403);
+
+  // Invalid email rejected with 400 before DB access
+  const badEmailReq = new NextRequest("http://localhost:3000/api/auth/forgot-password", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Origin: "http://localhost:3000",
+      "x-forwarded-for": "198.51.100.42",
+    },
+    body: JSON.stringify({ email: "not-an-email" }),
+  });
+  const badEmailRes = await forgotPasswordPost(badEmailReq);
+  assert.equal(badEmailRes.status, 400);
+
+  // Bilingual feedback dictionary & UI source checks
+  assert.equal(AR_DICTIONARY.forgotEmailNotFound, "هذا البريد غير مسجل لدينا");
+  assert.equal(EN_DICTIONARY.forgotEmailNotFound, "This email is not registered");
+  assert.equal(
+    AR_DICTIONARY.forgotResetSent,
+    "تم إرسال رابط استعادة كلمة المرور إلى بريدك الإلكتروني"
+  );
+  assert.equal(
+    EN_DICTIONARY.forgotResetSent,
+    "A password reset link has been sent to your email"
+  );
+
+  const authSrc = fs.readFileSync(
+    path.join(process.cwd(), "src/app/auth/page.tsx"),
+    "utf8"
+  );
+  const routeSrc = fs.readFileSync(
+    path.join(process.cwd(), "src/app/api/auth/forgot-password/route.ts"),
+    "utf8"
+  );
+  assert.equal(
+    authSrc.includes("إذا كان هذا البريد مسجلاً لدينا، تم إرسال رابط استعادة كلمة المرور إليه."),
+    false
+  );
+  assert.equal(
+    routeSrc.includes("إذا كان البريد الإلكتروني مسجلاً لدينا"),
+    false
+  );
+  assert.ok(routeSrc.includes("EMAIL_NOT_FOUND"));
 });

@@ -142,4 +142,7 @@ export const EN_DICTIONARY: TranslationDictionary = {
   outfitSavePct: "{pct}% OFF",
   outfitUnavailableBadge: "Currently Unavailable",
   outfitStoreLooksHeading: "{store} Outfits",
+
+  forgotEmailNotFound: "This email is not registered",
+  forgotResetSent: "A password reset link has been sent to your email",
 };

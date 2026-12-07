@@ -34,12 +34,15 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const isEn = parsed.data.locale === "en";
     const email = parsed.data.email.toLowerCase();
     const acctLimit = checkRateLimit({
       key: `forgot-acct:${ip}:${email}`,
       limit: 5,
       windowMs: 15 * 60 * 1000,
-      message: "تم تجاوز الحد المسموح لهذا البريد الإلكتروني مؤقتاً",
+      message: isEn
+        ? "Too many password reset requests for this email. Please wait a few minutes."
+        : "تم تجاوز الحد المسموح لهذا البريد الإلكتروني مؤقتاً",
     });
     if (acctLimit.response) return acctLimit.response;
 
@@ -54,57 +57,100 @@ export async function POST(request: NextRequest) {
       },
     });
 
-    if (user && user.isActive) {
-      const { rawToken, tokenHash } = generateOpaqueAuthToken();
-      const now = new Date();
-      const expiresAt = new Date(Date.now() + RESET_TTL_MS);
-
-      await prisma.$transaction(async (tx) => {
-        await tx.authToken.updateMany({
-          where: {
-            userId: user.id,
-            purpose: "PASSWORD_RESET",
-            usedAt: null,
-          },
-          data: { usedAt: now },
-        });
-
-        await tx.authToken.create({
-          data: {
-            userId: user.id,
-            purpose: "PASSWORD_RESET",
-            tokenHash,
-            expiresAt,
-          },
-        });
-      });
-
-      const resetUrl = `${resolveAppBaseUrl(
-        request
-      )}/auth/reset-password?token=${encodeURIComponent(rawToken)}`;
-
-      await sendPasswordResetEmail({
-        to: user.email,
-        name: user.name,
-        resetUrl,
-        locale: parsed.data.locale,
-      });
-
-      await recordAuditLog({
-        actorId: user.id,
-        actorRole: user.role,
-        action: "AUTH_PASSWORD_RESET_REQUESTED",
-        targetType: "User",
-        targetId: user.id,
-        request,
-      });
+    if (!user) {
+      return NextResponse.json(
+        {
+          code: "EMAIL_NOT_FOUND",
+          error: isEn
+            ? "This email is not registered"
+            : "هذا البريد غير مسجل لدينا",
+        },
+        { status: 404 }
+      );
     }
 
-    // Always return identical generic message to prevent email enumeration
+    if (!user.isActive) {
+      return NextResponse.json(
+        {
+          code: "ACCOUNT_DISABLED",
+          error: isEn
+            ? "This account is currently disabled"
+            : "هذا الحساب معطّل حالياً، يرجى التواصل مع الدعم",
+        },
+        { status: 403 }
+      );
+    }
+
+    const { rawToken, tokenHash } = generateOpaqueAuthToken();
+    const now = new Date();
+    const expiresAt = new Date(Date.now() + RESET_TTL_MS);
+
+    const createdToken = await prisma.$transaction(async (tx) => {
+      await tx.authToken.updateMany({
+        where: {
+          userId: user.id,
+          purpose: "PASSWORD_RESET",
+          usedAt: null,
+        },
+        data: { usedAt: now },
+      });
+
+      return tx.authToken.create({
+        data: {
+          userId: user.id,
+          purpose: "PASSWORD_RESET",
+          tokenHash,
+          expiresAt,
+        },
+        select: { id: true },
+      });
+    });
+
+    const resetUrl = `${resolveAppBaseUrl(
+      request
+    )}/auth/reset-password?token=${encodeURIComponent(rawToken)}`;
+
+    const mailResult = await sendPasswordResetEmail({
+      to: user.email,
+      name: user.name,
+      resetUrl,
+      locale: parsed.data.locale,
+    });
+
+    if (!mailResult.ok) {
+      console.warn(
+        `[forgot-password] Failed to dispatch reset email via ${mailResult.provider} for user ${user.id}`
+      );
+      await prisma.authToken
+        .update({
+          where: { id: createdToken.id },
+          data: { usedAt: new Date() },
+        })
+        .catch(() => {});
+
+      return NextResponse.json(
+        {
+          code: "EMAIL_SEND_FAILED",
+          error: isEn
+            ? "Could not send password reset email right now. Please try again later."
+            : "تعذر إرسال رسالة استعادة كلمة المرور حالياً، يرجى المحاولة لاحقاً.",
+        },
+        { status: 503 }
+      );
+    }
+
+    await recordAuditLog({
+      actorId: user.id,
+      actorRole: user.role,
+      action: "AUTH_PASSWORD_RESET_REQUESTED",
+      targetType: "User",
+      targetId: user.id,
+      request,
+    });
+
     return NextResponse.json({
       ok: true,
-      message:
-        "إذا كان البريد الإلكتروني مسجلاً لدينا، ستصلك رسالة تتضمن رابط إعادة تعيين كلمة المرور خلال لحظات.",
+      sent: true,
     });
   } catch {
     return NextResponse.json(

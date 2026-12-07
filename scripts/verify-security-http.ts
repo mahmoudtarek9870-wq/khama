@@ -937,7 +937,7 @@ async function run() {
     assert.ok(auditActions.includes("ADMIN_PROMO_CREATE"));
     assert.ok(auditActions.includes("AUTH_ADMIN_LOGIN_FAILED"));
 
-    console.log("1️⃣8️⃣ Verifying forgot-password anti-enumeration & one-time reset-password revocation...");
+    console.log("1️⃣8️⃣ Verifying forgot-password email check, CSRF/rate limits, & one-time reset-password revocation...");
     const fpEmail = `fp-user-${suffix}@khama.eg`;
     const fpPhone = `0107${String(crypto.randomInt(1000000, 9999999))}`;
     const fpJar = new CookieJar();
@@ -949,22 +949,55 @@ async function run() {
     });
     createdUserIds.push(fpUserId);
 
+    // Cross-origin CSRF attempt rejected before touching DB
+    const fpCsrfRes = await fetch(`${BASE}/api/auth/forgot-password`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Origin: "https://evil.example",
+      },
+      body: JSON.stringify({ email: fpEmail }),
+    });
+    assert.equal(fpCsrfRes.status, 403);
+
+    // Non-existent email returns 404 EMAIL_NOT_FOUND
+    const unknownEmail = `nonexistent-${suffix}@khama.eg`;
     const fpUnknownRes = await api(null, "/api/auth/forgot-password", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email: `nonexistent-${suffix}@khama.eg` }),
+      body: JSON.stringify({ email: unknownEmail }),
     });
+    assert.equal(fpUnknownRes.status, 404);
+    assert.equal(
+      (fpUnknownRes.json as { code?: string }).code,
+      "EMAIL_NOT_FOUND"
+    );
+
+    // Existing active user returns 200 { ok: true, sent: true } and persists single-use token
     const fpKnownRes = await api(null, "/api/auth/forgot-password", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ email: fpEmail }),
     });
-    assert.equal(fpUnknownRes.status, 200);
     assert.equal(fpKnownRes.status, 200);
-    assert.equal(
-      (fpUnknownRes.json as { message: string }).message,
-      (fpKnownRes.json as { message: string }).message
-    );
+    assert.equal((fpKnownRes.json as { ok?: boolean }).ok, true);
+    assert.equal((fpKnownRes.json as { sent?: boolean }).sent, true);
+
+    // Per-email rate limiting remains enforced (5 requests / 15m -> 6th returns 429)
+    for (let attempt = 1; attempt <= 4; attempt++) {
+      const r = await api(null, "/api/auth/forgot-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: unknownEmail }),
+      });
+      assert.equal(r.status, 404);
+    }
+    const fpRateLimited = await api(null, "/api/auth/forgot-password", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: unknownEmail }),
+    });
+    assert.equal(fpRateLimited.status, 429);
 
     const generatedFpToken = await prisma.authToken.findFirst({
       where: { userId: fpUserId, purpose: "PASSWORD_RESET", usedAt: null },
