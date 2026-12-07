@@ -292,3 +292,25 @@ test("forgot-password enforces CSRF & validation and removes generic enumeration
   );
   assert.ok(routeSrc.includes("EMAIL_NOT_FOUND"));
 });
+
+test("default theme strictly uses light mode without prefers-color-scheme fallback", () => {
+  const root = process.cwd();
+  for (const rel of ["src/app/layout.tsx", "src/components/ThemeToggle.tsx"]) {
+    const src = fs.readFileSync(path.join(root, rel), "utf8");
+    assert.equal(
+      src.includes("prefers-color-scheme"),
+      false,
+      `${rel} must not read prefers-color-scheme`
+    );
+    assert.equal(
+      src.includes("matchMedia"),
+      false,
+      `${rel} must not attach matchMedia theme listeners`
+    );
+  }
+  const layoutSrc = fs.readFileSync(
+    path.join(root, "src/app/layout.tsx"),
+    "utf8"
+  );
+  assert.ok(layoutSrc.includes('mode === "dark"'));
+});

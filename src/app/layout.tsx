@@ -64,9 +64,8 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   const initScript = `
     (function () {
       try {
-        var mode = localStorage.getItem("mersal_theme") || "system";
-        var prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
-        var isDark = mode === "dark" || (mode === "system" && prefersDark);
+        var mode = localStorage.getItem("mersal_theme");
+        var isDark = mode === "dark";
         document.documentElement.classList.toggle("dark", isDark);
         document.documentElement.style.colorScheme = isDark ? "dark" : "light";
 

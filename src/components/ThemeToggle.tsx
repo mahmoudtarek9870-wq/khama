@@ -4,64 +4,44 @@ import React, { useEffect, useSyncExternalStore } from "react";
 import { Moon, Sun } from "lucide-react";
 import { useLocale } from "@/components/I18nProvider";
 
-export type ThemeMode = "system" | "dark" | "light";
-export type ResolvedTheme = "dark" | "light";
+export type ThemeMode = "light" | "dark";
+export type ResolvedTheme = ThemeMode;
 
 const STORAGE_KEY = "mersal_theme";
 const THEME_EVENT = "mersal-theme-change";
 
-function getStoredMode(): ThemeMode {
-  if (typeof window === "undefined") return "system";
+function getStoredTheme(): ResolvedTheme {
+  if (typeof window === "undefined") return "light";
   try {
-    const val = localStorage.getItem(STORAGE_KEY);
-    if (val === "dark" || val === "light" || val === "system") return val;
+    return localStorage.getItem(STORAGE_KEY) === "dark" ? "dark" : "light";
   } catch {
     // ignore storage restrictions
-  }
-  return "system";
-}
-
-function getResolvedTheme(): ResolvedTheme {
-  const mode = getStoredMode();
-  if (mode === "dark" || mode === "light") return mode;
-  if (
-    typeof window !== "undefined" &&
-    window.matchMedia?.("(prefers-color-scheme: dark)").matches
-  ) {
-    return "dark";
   }
   return "light";
 }
 
-function applyThemeToDom(mode: ThemeMode) {
+function applyThemeToDom(theme: ResolvedTheme) {
   if (typeof document === "undefined") return;
-  const prefersDark =
-    typeof window !== "undefined" &&
-    window.matchMedia?.("(prefers-color-scheme: dark)").matches;
-  const isDark = mode === "dark" || (mode === "system" && prefersDark);
+  const isDark = theme === "dark";
   document.documentElement.classList.toggle("dark", isDark);
   document.documentElement.style.colorScheme = isDark ? "dark" : "light";
 }
 
 function subscribeTheme(callback: () => void): () => void {
   if (typeof window === "undefined") return () => {};
-  const mq = window.matchMedia?.("(prefers-color-scheme: dark)");
-  const onSystemChange = () => {
-    if (getStoredMode() === "system") {
-      applyThemeToDom("system");
-    }
-    callback();
-  };
   const onCustomChange = () => callback();
+  const onStorageChange = (e: StorageEvent) => {
+    if (!e.key || e.key === STORAGE_KEY) {
+      callback();
+    }
+  };
 
   window.addEventListener(THEME_EVENT, onCustomChange);
-  window.addEventListener("storage", onCustomChange);
-  mq?.addEventListener?.("change", onSystemChange);
+  window.addEventListener("storage", onStorageChange);
 
   return () => {
     window.removeEventListener(THEME_EVENT, onCustomChange);
-    window.removeEventListener("storage", onCustomChange);
-    mq?.removeEventListener?.("change", onSystemChange);
+    window.removeEventListener("storage", onStorageChange);
   };
 }
 
@@ -69,12 +49,12 @@ export function ThemeToggle() {
   const { t } = useLocale();
   const resolvedTheme = useSyncExternalStore<ResolvedTheme>(
     subscribeTheme,
-    getResolvedTheme,
+    getStoredTheme,
     () => "light"
   );
 
   useEffect(() => {
-    applyThemeToDom(getStoredMode());
+    applyThemeToDom(resolvedTheme);
   }, [resolvedTheme]);
 
   const toggleTheme = () => {
@@ -82,7 +62,7 @@ export function ThemeToggle() {
     try {
       localStorage.setItem(STORAGE_KEY, next);
     } catch {
-      // ignore
+      // ignore storage restrictions
     }
     applyThemeToDom(next);
     window.dispatchEvent(new Event(THEME_EVENT));
