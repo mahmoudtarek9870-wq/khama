@@ -657,14 +657,25 @@ export function ProductDetailClient({
                       <BadgeCheck className="w-4 h-4 text-[#A45A45]" />
                     )}
                   </div>
-                  <div className="flex items-center gap-1 text-xs text-stone-500 mt-0.5">
-                    <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
-                    <span className="font-bold text-[#141414]">
-                      {product.brandStats.averageRating.toFixed(1)}
-                    </span>
-                    <span>
-                      {isEn ? "Store rating" : "تقييم المتجر العام"}
-                    </span>
+                  <div className="flex items-center gap-1.5 text-xs text-stone-500 mt-0.5">
+                    {product.brandStats.reviewCount > 0 ? (
+                      <>
+                        <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
+                        <span className="font-bold text-[#141414]">
+                          {product.brandStats.averageRating.toFixed(1)}
+                        </span>
+                        <span>
+                          {isEn ? "Store rating" : "تقييم المتجر العام"}
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        <Sparkles className="w-3.5 h-3.5 text-[#A45A45]" />
+                        <span className="font-extrabold text-[#A45A45]">
+                          {isEn ? "New Brand" : "براند جديد"}
+                        </span>
+                      </>
+                    )}
                   </div>
                 </div>
               </div>

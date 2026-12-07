@@ -1,0 +1,177 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import crypto from "node:crypto";
+import { parseSocialHandle, normalizeSocialHandleForSave } from "../src/lib/social";
+import {
+  canGrantVerifiedBadge,
+  getVendorVerificationReadiness,
+} from "../src/lib/vendor-verification";
+import {
+  adminVendorVerifySchema,
+  vendorApplySchema,
+  vendorSettingsSchema,
+} from "../src/lib/validations";
+
+test("parseSocialHandle & normalizeSocialHandleForSave clean URLs and @/URL glitches", () => {
+  const igUrl = parseSocialHandle("https://www.instagram.com/mahmoudc_c/");
+  assert.deepEqual(igUrl, {
+    handle: "mahmoudc_c",
+    display: "@mahmoudc_c",
+    url: "https://www.instagram.com/mahmoudc_c/",
+    platform: "instagram",
+  });
+  assert.equal(
+    normalizeSocialHandleForSave("https://www.instagram.com/mahmoudc_c/?igsh=abc"),
+    "@mahmoudc_c"
+  );
+
+  const glitched = parseSocialHandle("@ /https://www.instagram.com/mahmoudc_c/");
+  assert.deepEqual(glitched, igUrl);
+  assert.equal(
+    normalizeSocialHandleForSave("@ /https://www.instagram.com/mahmoudc_c/"),
+    "@mahmoudc_c"
+  );
+
+  const bareHandle = parseSocialHandle("@CairoStreet.eg");
+  assert.deepEqual(bareHandle, {
+    handle: "CairoStreet.eg",
+    display: "@CairoStreet.eg",
+    url: "https://www.instagram.com/CairoStreet.eg/",
+    platform: "instagram",
+  });
+
+  const tiktok = parseSocialHandle("https://www.tiktok.com/@cairo.threads");
+  assert.deepEqual(tiktok, {
+    handle: "cairo.threads",
+    display: "@cairo.threads",
+    url: "https://www.tiktok.com/@cairo.threads",
+    platform: "tiktok",
+  });
+  assert.equal(
+    normalizeSocialHandleForSave("https://www.tiktok.com/@cairo.threads"),
+    "https://www.tiktok.com/@cairo.threads"
+  );
+
+  assert.equal(parseSocialHandle("javascript:alert(1)"), null);
+  assert.equal(parseSocialHandle("data:text/html,<script>"), null);
+  assert.equal(parseSocialHandle(""), null);
+  assert.equal(parseSocialHandle("   "), null);
+});
+
+test("vendorApplySchema & vendorSettingsSchema normalize socialHandle and validate KYC keys", () => {
+  const kycKey = `kyc_${crypto.randomUUID()}.webp`;
+  const validApply = vendorApplySchema.safeParse({
+    storeName: "Mahmoud Closet",
+    ownerName: "Mahmoud Adel",
+    email: "mahmoud@mersal.eg",
+    phone: "01012345678",
+    pickupGovernorate: "Cairo",
+    targetAudience: "MEN",
+    socialHandle: "https://www.instagram.com/mahmoudc_c/",
+    bio: "Local Egyptian streetwear brand crafting heavyweight essentials.",
+    returnPolicy: "استبدال واسترجاع مجاني خلال 14 يوم من الاستلام.",
+    kycNationalIdFrontUrl: kycKey,
+    acceptedTerms: true,
+  });
+  assert.equal(validApply.success, true);
+  if (validApply.success) {
+    assert.equal(validApply.data.socialHandle, "@mahmoudc_c");
+    assert.equal(validApply.data.kycNationalIdFrontUrl, kycKey);
+  }
+
+  const xssSocial = vendorApplySchema.safeParse({
+    storeName: "Mahmoud Closet",
+    ownerName: "Mahmoud Adel",
+    email: "mahmoud@mersal.eg",
+    phone: "01012345678",
+    pickupGovernorate: "Cairo",
+    targetAudience: "MEN",
+    socialHandle: "javascript:alert(1)",
+    bio: "Local Egyptian streetwear brand crafting heavyweight essentials.",
+    returnPolicy: "استبدال واسترجاع مجاني خلال 14 يوم من الاستلام.",
+    acceptedTerms: true,
+  });
+  assert.equal(xssSocial.success, false);
+
+  const traversalKyc = vendorApplySchema.safeParse({
+    storeName: "Mahmoud Closet",
+    ownerName: "Mahmoud Adel",
+    email: "mahmoud@mersal.eg",
+    phone: "01012345678",
+    pickupGovernorate: "Cairo",
+    targetAudience: "MEN",
+    socialHandle: "@mahmoudc_c",
+    bio: "Local Egyptian streetwear brand crafting heavyweight essentials.",
+    returnPolicy: "استبدال واسترجاع مجاني خلال 14 يوم من الاستلام.",
+    kycNationalIdFrontUrl: "../../etc/passwd",
+    acceptedTerms: true,
+  });
+  assert.equal(traversalKyc.success, false);
+
+  const settingsValid = vendorSettingsSchema.safeParse({
+    bio: "Local Egyptian streetwear brand crafted in Cairo.",
+    returnPolicy: "استبدال واسترجاع مجاني خلال 14 يوم.",
+    socialHandle: "https://www.instagram.com/mahmoudc_c/",
+  });
+  assert.equal(settingsValid.success, true);
+  if (settingsValid.success) {
+    assert.equal(settingsValid.data.socialHandle, "@mahmoudc_c");
+  }
+});
+
+test("canGrantVerifiedBadge & getVendorVerificationReadiness enforce approval + KYC guardrails", () => {
+  assert.equal(
+    canGrantVerifiedBadge({
+      status: "PENDING",
+      kycNationalIdFrontUrl: `kyc_${crypto.randomUUID()}.webp`,
+    }).ok,
+    false
+  );
+  assert.equal(
+    canGrantVerifiedBadge({
+      status: "APPROVED",
+      kycNationalIdFrontUrl: null,
+    }).ok,
+    false
+  );
+  assert.equal(
+    canGrantVerifiedBadge({
+      status: "APPROVED",
+      kycNationalIdFrontUrl: `kyc_${crypto.randomUUID()}.webp`,
+    }).ok,
+    true
+  );
+
+  const readiness = getVendorVerificationReadiness({
+    status: "APPROVED",
+    kycNationalIdFrontUrl: `kyc_${crypto.randomUUID()}.webp`,
+    logoUrl: "/api/brand-svg?kind=logo&name=TEST",
+    bio: "Clean bio text for brand",
+    socialHandle: "https://www.instagram.com/mahmoudc_c/",
+    activeProductsCount: 3,
+  });
+  assert.equal(readiness.hasKycFront, true);
+  assert.equal(readiness.hasLogoAndBio, true);
+  assert.equal(readiness.hasValidSocial, true);
+  assert.equal(readiness.parsedSocial?.display, "@mahmoudc_c");
+  assert.equal(readiness.hasMinimumProducts, true);
+  assert.equal(readiness.canVerify, true);
+
+  const sparseReadiness = getVendorVerificationReadiness({
+    status: "APPROVED",
+    kycNationalIdFrontUrl: null,
+    logoUrl: "/api/brand-svg?kind=logo&name=TEST",
+    bio: "",
+    socialHandle: "",
+    activeProductsCount: 1,
+  });
+  assert.equal(sparseReadiness.hasKycFront, false);
+  assert.equal(sparseReadiness.hasLogoAndBio, false);
+  assert.equal(sparseReadiness.hasValidSocial, false);
+  assert.equal(sparseReadiness.hasMinimumProducts, false);
+  assert.equal(sparseReadiness.canVerify, false);
+
+  assert.equal(adminVendorVerifySchema.safeParse({ isVerified: true }).success, true);
+  assert.equal(adminVendorVerifySchema.safeParse({ isVerified: false }).success, true);
+  assert.equal(adminVendorVerifySchema.safeParse({ isVerified: "yes" }).success, false);
+});

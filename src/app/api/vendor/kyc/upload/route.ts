@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireVendorSession } from "@/lib/auth";
+import { requireAuthenticatedUser } from "@/lib/auth";
 import { assertSameOrigin } from "@/lib/http";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import { recordAuditLog } from "@/lib/audit";
@@ -15,8 +15,17 @@ export async function POST(request: NextRequest) {
   if (csrfError) return csrfError;
 
   try {
-    const auth = await requireVendorSession({ requireApproved: true });
+    const auth = await requireAuthenticatedUser(
+      "يجب تسجيل الدخول لرفع مستند التوثيق"
+    );
     if (!auth.user) return auth.errorResponse;
+
+    if (auth.user.vendor?.status === "SUSPENDED") {
+      return NextResponse.json(
+        { error: "هذا المتجر موقوف حالياً ولا يمكن رفع مستندات جديدة" },
+        { status: 403 }
+      );
+    }
 
     const rateLimit = checkRateLimit({
       key: `kyc-upload:${auth.user.id}:${getClientIp(request)}`,
@@ -50,15 +59,16 @@ export async function POST(request: NextRequest) {
     const saved = await validateAndPersistPrivateKycFile({
       file,
       docType: rawDocType as KycDocType,
-      vendorId: auth.vendor.id,
+      vendorId: auth.user.vendor?.id ?? null,
+      ownerUserId: auth.user.id,
     });
 
     await recordAuditLog({
       actorId: auth.user.id,
       actorRole: auth.user.role,
       action: "VENDOR_KYC_FILE_UPLOADED",
-      targetType: "Vendor",
-      targetId: auth.vendor.id,
+      targetType: auth.user.vendor ? "Vendor" : "User",
+      targetId: auth.user.vendor?.id ?? auth.user.id,
       request,
       metadata: {
         docType: rawDocType,

@@ -60,7 +60,7 @@ export async function GET(
     const brandAverageRating =
       brandReviewAgg._count._all > 0 && brandReviewAgg._avg.rating !== null
         ? roundMoney(brandReviewAgg._avg.rating)
-        : 4.8;
+        : 0;
 
     const totalReviews = product.reviews.length;
     const averageRating =

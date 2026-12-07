@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { normalizeEgyptPhone } from "./phone";
+import { normalizeSocialHandleForSave } from "./social";
 
 export function isSafeAssetUrl(raw: string): boolean {
   const val = raw.trim();
@@ -385,9 +386,20 @@ export const vendorApplySchema = z.object({
     .transform((v) => normalizeEgyptPhone(v)!),
   pickupGovernorate: governorateSchema,
   targetAudience: vendorTargetAudienceSchema,
-  socialHandle: z.string().trim().min(2, "حساب إنستجرام أو تيك توك مطلوب").max(120),
+  socialHandle: z
+    .string()
+    .trim()
+    .min(2, "حساب إنستجرام أو تيك توك مطلوب")
+    .max(200)
+    .refine(
+      (v) => Boolean(normalizeSocialHandleForSave(v)),
+      "رابط أو اسم حساب إنستجرام / تيك توك غير صالح"
+    )
+    .transform((v) => normalizeSocialHandleForSave(v) ?? v.trim()),
   bio: z.string().trim().min(10, "نبذة البراند يجب أن تكون 10 أحرف على الأقل").max(1500),
   returnPolicy: z.string().trim().min(8, "سياسة الاستبدال والاسترجاع مطلوبة").max(1000),
+  kycNationalIdFrontUrl: optionalPrivateKycKey,
+  kycNationalIdBackUrl: optionalPrivateKycKey,
   acceptedTerms: z.literal(true, {
     message: "يجب الموافقة على شروط تجار مرسال ونسبة العمولة (10%)",
   }),
@@ -564,6 +576,22 @@ export const vendorSettingsSchema = z.object({
   returnPolicy: z.string().trim().min(5),
   returnPolicyEn: optionalEnText(1000),
   storeNameEn: optionalEnText(120),
+  socialHandle: z
+    .string()
+    .trim()
+    .max(200)
+    .optional()
+    .nullable()
+    .transform((v) => {
+      if (v === undefined) return undefined;
+      const trimmed = v?.trim();
+      if (!trimmed) return null;
+      return normalizeSocialHandleForSave(trimmed) ?? "__INVALID__";
+    })
+    .refine(
+      (v) => v === undefined || v === null || v !== "__INVALID__",
+      "رابط أو اسم حساب إنستجرام / تيك توك غير صالح"
+    ),
   freeShippingThreshold: z
     .number()
     .min(0, "حد الشحن المجاني لا يمكن أن يكون سالباً")
@@ -606,6 +634,10 @@ export const adminVendorUpdateSchema = z.object({
   isVerified: z.boolean().optional(),
   telegramChatId: z.string().trim().max(64).optional().nullable(),
   telegramNotificationsEnabled: z.boolean().optional(),
+});
+
+export const adminVendorVerifySchema = z.object({
+  isVerified: z.boolean(),
 });
 
 export const adminCategoryCreateSchema = z.object({

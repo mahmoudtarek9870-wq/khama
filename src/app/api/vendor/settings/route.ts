@@ -37,6 +37,10 @@ export async function PATCH(request: NextRequest) {
           parsed.data.returnPolicyEn !== undefined
             ? parsed.data.returnPolicyEn
             : undefined,
+        socialHandle:
+          parsed.data.socialHandle !== undefined
+            ? parsed.data.socialHandle
+            : undefined,
         freeShippingThreshold:
           parsed.data.freeShippingThreshold === 0
             ? null

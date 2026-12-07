@@ -8,7 +8,14 @@ export async function GET() {
     const auth = await requireAdminSession();
     if (!auth.user) return auth.errorResponse;
 
-    const [vendors, vendorOrders, totalOrdersCount, promoCodes, categories] =
+    const [
+      vendors,
+      activeInStockProducts,
+      vendorOrders,
+      totalOrdersCount,
+      promoCodes,
+      categories,
+    ] =
       await Promise.all([
         prisma.vendor.findMany({
           orderBy: { createdAt: "desc" },
@@ -23,6 +30,14 @@ export async function GET() {
             },
             _count: { select: { products: true, vendorOrders: true } },
           },
+        }),
+        prisma.product.groupBy({
+          by: ["vendorId"],
+          where: {
+            isActive: true,
+            variants: { some: { stockQuantity: { gt: 0 } } },
+          },
+          _count: { _all: true },
         }),
         prisma.vendorOrder.findMany({
           where: { status: { not: "CANCELLED" } },
@@ -96,6 +111,15 @@ export async function GET() {
       };
     });
 
+    const activeCountByVendorId = new Map(
+      activeInStockProducts.map((row) => [row.vendorId, row._count._all])
+    );
+
+    const vendorsWithStats = vendors.map((v) => ({
+      ...v,
+      activeProductsCount: activeCountByVendorId.get(v.id) ?? 0,
+    }));
+
     return NextResponse.json({
       kpis: {
         gmv,
@@ -103,7 +127,7 @@ export async function GET() {
         activeBrandsCount,
         totalOrdersCount,
       },
-      vendors,
+      vendors: vendorsWithStats,
       payouts,
       promoCodes,
       categories,

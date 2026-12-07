@@ -95,7 +95,7 @@ const EXTRA_STORES: ExtraStoreSpec[] = [
     fg: "#F5F7FA",
     subtitle: "MEDITERRANEAN CASUAL WEAR — ALEXANDRIA",
     bio: "متجر سكندري مستوحى من هواء البحر، متخصص في قمصان الكتان والتيشيرتات القطنية الخفيفة المناسبة للخروج اليومي.",
-    returnPolicy: "استبدال مجاني خلال 14 يوم واسترجاع خلال 7 أيام من الاستلام.",
+    returnPolicy: "استبدال واسترجاع مجاني خلال 14 يوم من الاستلام.",
     socialHandle: "@alexharbor.eg",
     freeShippingThreshold: 1400,
     commissionRate: 12,

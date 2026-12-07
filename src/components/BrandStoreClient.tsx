@@ -3,12 +3,13 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   BadgeCheck,
+  ExternalLink,
   ShieldCheck,
   Sparkles,
   Star,
   Truck,
-  AtSign,
 } from "lucide-react";
+import { parseSocialHandle } from "@/lib/social";
 import type { ProductCardDTO } from "@/lib/catalog";
 import type { OutfitDTO } from "@/lib/outfits";
 import { PRODUCT_SIZES, formatEGP } from "@/lib/constants";
@@ -139,15 +140,25 @@ export function BrandStoreClient({
                 {brand.isVerified && (
                   <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#A45A45]/10 text-[#A45A45] text-xs font-bold">
                     <BadgeCheck className="w-4 h-4" />
-                    <span>{isEn ? "Verified Store" : "متجر موثق"}</span>
+                    <span>{isEn ? "Verified Store" : "متجر موثوق"}</span>
                   </span>
                 )}
-                {brand.socialHandle && (
-                  <span className="inline-flex items-center gap-1 text-xs text-stone-500 font-semibold">
-                    <AtSign className="w-3.5 h-3.5" />
-                    {brand.socialHandle.replace(/^@/, "")}
-                  </span>
-                )}
+                {(() => {
+                  const parsedSocial = parseSocialHandle(brand.socialHandle);
+                  if (!parsedSocial) return null;
+                  return (
+                    <a
+                      href={parsedSocial.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      dir="ltr"
+                      className="inline-flex items-center gap-1 text-xs text-stone-600 hover:text-[#A45A45] font-semibold underline-offset-4 hover:underline transition"
+                    >
+                      <span>{parsedSocial.display}</span>
+                      <ExternalLink className="w-3 h-3 opacity-75" />
+                    </a>
+                  );
+                })()}
               </div>
               <p className="text-sm text-stone-600 max-w-2xl leading-relaxed">
                 {storeBio}
@@ -156,17 +167,29 @@ export function BrandStoreClient({
           </div>
 
           <div className="flex items-center gap-3 shrink-0">
-            <div className="px-4 py-2.5 rounded-2xl bg-[#FAF8F5] border border-[#E6E0D6] text-center">
-              <div className="flex items-center justify-center gap-1 font-extrabold text-base">
-                <Star className="w-4 h-4 fill-amber-400 text-amber-400" />
-                <span>{brand.averageRating.toFixed(1)}</span>
+            {brand.reviewCount > 0 ? (
+              <div className="px-4 py-2.5 rounded-2xl bg-[#FAF8F5] border border-[#E6E0D6] text-center">
+                <div className="flex items-center justify-center gap-1 font-extrabold text-base">
+                  <Star className="w-4 h-4 fill-amber-400 text-amber-400" />
+                  <span>{brand.averageRating.toFixed(1)}</span>
+                </div>
+                <span className="text-[11px] text-stone-500">
+                  {isEn
+                    ? `(${brand.reviewCount} reviews)`
+                    : `(${brand.reviewCount} تقييم)`}
+                </span>
               </div>
-              <span className="text-[11px] text-stone-500">
-                {isEn
-                  ? `(${brand.reviewCount} reviews)`
-                  : `(${brand.reviewCount} تقييم)`}
-              </span>
-            </div>
+            ) : (
+              <div className="px-4 py-2.5 rounded-2xl bg-[#FAF8F5] border border-[#E6E0D6] text-center flex flex-col items-center justify-center">
+                <div className="inline-flex items-center gap-1 font-extrabold text-xs sm:text-sm text-[#A45A45]">
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>{isEn ? "New Brand" : "براند جديد"}</span>
+                </div>
+                <span className="text-[11px] text-stone-500 mt-0.5">
+                  {isEn ? "No reviews yet" : "لا توجد تقييمات بعد"}
+                </span>
+              </div>
+            )}
             <div className="px-4 py-2.5 rounded-2xl bg-[#FAF8F5] border border-[#E6E0D6] text-center">
               <div className="font-extrabold text-base">{products.length}</div>
               <span className="text-[11px] text-stone-500">

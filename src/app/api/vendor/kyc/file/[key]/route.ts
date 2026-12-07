@@ -3,7 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { requireAuthenticatedUser } from "@/lib/auth";
 import {
   readKycPrivateFile,
-  readKycSidecarVendorId,
+  readKycSidecarOwner,
   resolveSafeKycFile,
 } from "@/lib/kyc-storage";
 
@@ -27,11 +27,7 @@ export async function GET(
 
   let authorized = auth.user.role === "ADMIN";
 
-  if (
-    !authorized &&
-    auth.user.vendor &&
-    (auth.user.role === "VENDOR" || auth.user.hasVendorAccess)
-  ) {
+  if (!authorized && auth.user.vendor) {
     const ownedRecord = await prisma.vendor.findFirst({
       where: {
         id: auth.user.vendor.id,
@@ -44,14 +40,19 @@ export async function GET(
       },
       select: { id: true },
     });
-
     if (ownedRecord) {
       authorized = true;
-    } else {
-      const sidecarVendorId = await readKycSidecarVendorId(resolved.key);
-      if (sidecarVendorId && sidecarVendorId === auth.user.vendor.id) {
-        authorized = true;
-      }
+    }
+  }
+
+  if (!authorized) {
+    const sidecarOwner = await readKycSidecarOwner(resolved.key);
+    if (
+      sidecarOwner &&
+      (sidecarOwner.ownerUserId === auth.user.id ||
+        (auth.user.vendor && sidecarOwner.vendorId === auth.user.vendor.id))
+    ) {
+      authorized = true;
     }
   }
 

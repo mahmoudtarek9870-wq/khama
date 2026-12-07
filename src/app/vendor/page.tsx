@@ -172,6 +172,7 @@ interface DashboardPayload {
   vendor: VendorOnboardingData & {
     storeNameEn?: string | null;
     slug: string;
+    socialHandle?: string | null;
     bio: string;
     bioEn?: string | null;
     returnPolicy: string;
@@ -227,6 +228,7 @@ export default function VendorDashboardPage() {
 
   // Settings form
   const [storeNameEn, setStoreNameEn] = useState("");
+  const [socialHandle, setSocialHandle] = useState("");
   const [bio, setBio] = useState("");
   const [bioEn, setBioEn] = useState("");
   const [returnPolicy, setReturnPolicy] = useState("");
@@ -299,6 +301,7 @@ export default function VendorDashboardPage() {
         const json = (await res.json()) as DashboardPayload;
         setData(json);
         setStoreNameEn(json.vendor.storeNameEn ?? "");
+        setSocialHandle(json.vendor.socialHandle ?? "");
         setBio(json.vendor.bio);
         setBioEn(json.vendor.bioEn ?? "");
         setReturnPolicy(json.vendor.returnPolicy);
@@ -545,6 +548,7 @@ export default function VendorDashboardPage() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         storeNameEn: storeNameEn.trim() || null,
+        socialHandle: socialHandle.trim() || null,
         bio,
         bioEn: bioEn.trim() || null,
         returnPolicy,
@@ -1543,6 +1547,23 @@ export default function VendorDashboardPage() {
             <h2 className="text-lg font-extrabold">
               {isEn ? "Store & Shipping Settings" : "إعدادات المتجر والشحن"}
             </h2>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-bold text-stone-600 block">
+                {isEn
+                  ? "Instagram / Social Handle (e.g. @brand or URL)"
+                  : "حساب إنستجرام أو تيك توك (اسم الحساب أو الرابط)"}
+              </label>
+              <input
+                suppressHydrationWarning
+                type="text"
+                dir="ltr"
+                value={socialHandle}
+                onChange={(e) => setSocialHandle(e.target.value)}
+                placeholder="@yourbrand.eg"
+                className="w-full rounded-xl border border-[#E6E0D6] bg-[#FAF8F5] px-4 py-2.5 text-sm text-start"
+              />
+            </div>
 
             <div className="space-y-1.5">
               <label className="text-xs font-bold text-stone-600 block">

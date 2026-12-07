@@ -48,7 +48,7 @@ export async function GET(
     const averageRating =
       reviewAgg._count._all > 0 && reviewAgg._avg.rating !== null
         ? roundMoney(reviewAgg._avg.rating)
-        : 4.8;
+        : 0;
 
     return NextResponse.json(
       {

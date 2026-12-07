@@ -5,6 +5,10 @@ import { getCurrentUser, hashPassword } from "@/lib/auth";
 import { buildBrandAssetUrl } from "@/lib/garment-svg";
 import { getDefaultCommissionRate } from "@/lib/constants";
 import { assertSameOrigin } from "@/lib/http";
+import {
+  readKycSidecarOwner,
+  resolveSafeKycFile,
+} from "@/lib/kyc-storage";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import { vendorApplySchema } from "@/lib/validations";
 
@@ -40,6 +44,31 @@ export async function POST(request: NextRequest) {
 
     const currentUser = await getCurrentUser();
     const data = parsed.data;
+
+    // Validate ownership if KYC keys are attached with application (IDOR defense)
+    const attachedKycKeys = [
+      data.kycNationalIdFrontUrl,
+      data.kycNationalIdBackUrl,
+    ].filter((k): k is string => Boolean(k));
+
+    if (attachedKycKeys.length > 0) {
+      if (!currentUser) {
+        return NextResponse.json(
+          { error: "يجب تسجيل الدخول لإرفاق مستندات التوثيق مع الطلب" },
+          { status: 401 }
+        );
+      }
+      for (const kycKey of attachedKycKeys) {
+        const resolved = resolveSafeKycFile(kycKey);
+        const owner = resolved ? await readKycSidecarOwner(resolved.key) : null;
+        if (!owner || owner.ownerUserId !== currentUser.id) {
+          return NextResponse.json(
+            { error: "أحد مستندات التوثيق المرفقة لا يخص حسابك الحالي" },
+            { status: 403 }
+          );
+        }
+      }
+    }
     const rawSlug = data.storeName
       .toLowerCase()
       .replace(/[^\w\s-]/g, "")
@@ -125,7 +154,10 @@ export async function POST(request: NextRequest) {
           governorate: data.pickupGovernorate,
           targetAudience: data.targetAudience,
           acceptedTermsAt,
-          kycStatus: "NOT_SUBMITTED",
+          kycStatus: data.kycNationalIdFrontUrl ? "PENDING_REVIEW" : "NOT_SUBMITTED",
+          kycNationalIdFrontUrl: data.kycNationalIdFrontUrl ?? null,
+          kycNationalIdBackUrl: data.kycNationalIdBackUrl ?? null,
+          kycSubmittedAt: data.kycNationalIdFrontUrl ? new Date() : null,
           commissionRate: getDefaultCommissionRate(),
           telegramLinkToken: `khm_${crypto.randomBytes(8).toString("hex")}`,
           freeShippingThreshold: 1500,

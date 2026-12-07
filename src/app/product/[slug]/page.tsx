@@ -60,7 +60,7 @@ async function ProductLoader({
   const brandAverageRating =
     brandReviewStats._count._all > 0 && brandReviewStats._avg.rating !== null
       ? roundMoney(brandReviewStats._avg.rating)
-      : 4.8;
+      : 0;
 
   const totalReviews = product.reviews.length;
   const averageRating =

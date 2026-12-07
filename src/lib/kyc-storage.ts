@@ -96,9 +96,10 @@ export class InvalidKycUploadError extends Error {
 export async function validateAndPersistPrivateKycFile(params: {
   file: File;
   docType: KycDocType;
-  vendorId: string;
+  vendorId?: string | null;
+  ownerUserId?: string;
 }): Promise<{ key: string; kind: KycStoredKind; contentType: string }> {
-  const { file, docType, vendorId } = params;
+  const { file, docType, vendorId = null, ownerUserId = null } = params;
   const declaredMime = (file.type || "").toLowerCase().trim();
 
   if (declaredMime.includes("svg") || declaredMime.includes("html")) {
@@ -157,7 +158,8 @@ export async function validateAndPersistPrivateKycFile(params: {
     buffer: outputBuffer,
     contentType,
     metadata: {
-      vendorId,
+      vendorId: vendorId ?? null,
+      ownerUserId: ownerUserId ?? null,
       docType,
       originalKind: detectedKind,
       uploadedAt: new Date().toISOString(),
@@ -193,14 +195,30 @@ export async function readKycPrivateFile(key: string): Promise<Buffer | null> {
   return downloadPrivateObject({ namespace: "kyc", key: key.trim() });
 }
 
-export async function readKycSidecarVendorId(
-  keyOrPath: string
-): Promise<string | null> {
+export async function readKycSidecarOwner(keyOrPath: string): Promise<{
+  vendorId: string | null;
+  ownerUserId: string | null;
+} | null> {
   const key = path.basename(keyOrPath.trim());
   if (!PRIVATE_KYC_KEY_REGEX.test(key)) return null;
-  const parsed = await readPrivateObjectMetadata<{ vendorId?: unknown }>({
+  const parsed = await readPrivateObjectMetadata<{
+    vendorId?: unknown;
+    ownerUserId?: unknown;
+  }>({
     namespace: "kyc",
     key,
   });
-  return parsed && typeof parsed.vendorId === "string" ? parsed.vendorId : null;
+  if (!parsed) return null;
+  return {
+    vendorId: typeof parsed.vendorId === "string" ? parsed.vendorId : null,
+    ownerUserId:
+      typeof parsed.ownerUserId === "string" ? parsed.ownerUserId : null,
+  };
+}
+
+export async function readKycSidecarVendorId(
+  keyOrPath: string
+): Promise<string | null> {
+  const owner = await readKycSidecarOwner(keyOrPath);
+  return owner?.vendorId ?? null;
 }

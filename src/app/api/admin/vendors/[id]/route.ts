@@ -5,6 +5,7 @@ import { assertSameOrigin, parseJsonBody } from "@/lib/http";
 import { adminVendorUpdateSchema } from "@/lib/validations";
 import { recordAuditLog } from "@/lib/audit";
 import { issueAndSendVendorActivation } from "@/lib/vendor-activation";
+import { canGrantVerifiedBadge } from "@/lib/vendor-verification";
 
 export async function PATCH(
   request: NextRequest,
@@ -38,16 +39,27 @@ export async function PATCH(
       return NextResponse.json({ error: "البراند غير موجود" }, { status: 404 });
     }
 
+    const nextStatus = parsed.data.status ?? existing.status;
+    if (parsed.data.isVerified === true) {
+      const eligibility = canGrantVerifiedBadge({
+        status: nextStatus,
+        kycNationalIdFrontUrl: existing.kycNationalIdFrontUrl,
+      });
+      if (!eligibility.ok) {
+        return NextResponse.json({ error: eligibility.reason }, { status: 400 });
+      }
+    }
+
     const updated = await prisma.vendor.update({
       where: { id },
       data: {
         ...(parsed.data.status !== undefined
           ? {
               status: parsed.data.status,
-              isVerified:
-                parsed.data.isVerified !== undefined
-                  ? parsed.data.isVerified
-                  : parsed.data.status === "APPROVED",
+              ...(parsed.data.status === "SUSPENDED" &&
+              parsed.data.isVerified === undefined
+                ? { isVerified: false }
+                : {}),
             }
           : {}),
         ...(parsed.data.commissionRate !== undefined

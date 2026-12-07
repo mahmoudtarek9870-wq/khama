@@ -68,7 +68,6 @@ export async function PATCH(
         kycStatus: isApprove ? "VERIFIED" : "REJECTED",
         kycReviewedAt: now,
         kycRejectionReason: isApprove ? null : parsed.data.reason,
-        ...(isApprove ? { isVerified: true } : {}),
       },
     });
 

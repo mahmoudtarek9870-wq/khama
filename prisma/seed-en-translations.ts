@@ -27,7 +27,7 @@ const VENDOR_EN: Record<
     bioEn:
       "Everyday essentials spun from long-staple Mahalla and Mansoura Egyptian cotton with minimal fits and lasting colorfastness.",
     returnPolicyEn:
-      "Instant size exchange within 14 days or full refund within 7 days of delivery.",
+      "Instant size exchange or full refund within 14 days of delivery.",
   },
   "setti-style": {
     storeNameEn: "Setti Style",
@@ -62,7 +62,7 @@ const VENDOR_EN: Record<
     bioEn:
       "Contemporary smart-casual pieces tailored from curated fabrics for workdays and evening outings.",
     returnPolicyEn:
-      "7-day return and 14-day size exchange on all studio garments.",
+      "14-day return and size exchange on all studio garments.",
   },
   "shubra-clique": {
     storeNameEn: "Shubra Clique",

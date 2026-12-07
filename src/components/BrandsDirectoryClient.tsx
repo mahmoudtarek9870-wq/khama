@@ -565,10 +565,17 @@ export function BrandsDirectoryClient({
                         <span>
                           {t("itemsAvailableUnit", { count: store.inStockCount })}
                         </span>
-                        <span className="inline-flex items-center gap-0.5 font-bold text-[#141414]">
-                          <Star className="w-3 h-3 fill-amber-400 text-amber-400" />
-                          <span>{store.bayesianRating.toFixed(1)}</span>
-                        </span>
+                        {store.verifiedReviewCount > 0 ? (
+                          <span className="inline-flex items-center gap-0.5 font-bold text-[#141414]">
+                            <Star className="w-3 h-3 fill-amber-400 text-amber-400" />
+                            <span>{store.bayesianRating.toFixed(1)}</span>
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#A45A45]/10 text-[#A45A45] text-[10px] font-extrabold">
+                            <Sparkles className="w-3 h-3" />
+                            <span>{locale === "en" ? "New Brand" : "براند جديد"}</span>
+                          </span>
+                        )}
                       </div>
                     </div>
                   </div>

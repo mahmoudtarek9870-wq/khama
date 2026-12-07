@@ -52,7 +52,7 @@ async function BrandLoader({ params }: { params: Promise<{ slug: string }> }) {
   const averageRating =
     reviewAgg._count._all > 0 && reviewAgg._avg.rating !== null
       ? roundMoney(reviewAgg._avg.rating)
-      : roundMoney(vendor.bayesianRating);
+      : 0;
 
   let styleTags: string[] = [vendor.primaryStyleTag];
   try {

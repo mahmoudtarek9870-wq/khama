@@ -1058,13 +1058,30 @@ async function run() {
     );
     assert.equal(buyerResend.status, 403);
 
-    // Admin approves pending store -> issues VENDOR_ACTIVATION token
+    // Admin approves pending store -> issues VENDOR_ACTIVATION token & keeps isVerified decoupled (false)
     const approveRes = await api(adminJar, `/api/admin/vendors/${createdVendorId}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ status: "APPROVED" }),
     });
     assert.equal(approveRes.status, 200);
+    assert.equal(
+      (approveRes.json as { vendor: { isVerified: boolean } }).vendor.isVerified,
+      false,
+      "Approving a vendor store must leave isVerified=false by default"
+    );
+
+    // Verification guardrail blocks granting Verified Store badge before National ID is uploaded
+    const blockedVerifyBeforeKyc = await api(
+      adminJar,
+      `/api/admin/vendors/${createdVendorId}/verify`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ isVerified: true }),
+      }
+    );
+    assert.equal(blockedVerifyBeforeKyc.status, 400);
 
     const firstActivationTok = await prisma.authToken.findFirst({
       where: { userId: vendorUser.id, purpose: "VENDOR_ACTIVATION", usedAt: null },
@@ -1744,6 +1761,44 @@ async function run() {
       "VENDOR_ONBOARDING_INCOMPLETE"
     );
 
+    // Authenticated applicant/customer can upload KYC National ID BEFORE opening/activating a store
+    const applicantKycFd = new FormData();
+    applicantKycFd.append("docType", "national_id_front");
+    applicantKycFd.append(
+      "file",
+      new Blob([pngBytes], { type: "image/png" }),
+      "applicant-id-front.png"
+    );
+    const applicantKycRes = await api(buyerJar, "/api/vendor/kyc/upload", {
+      method: "POST",
+      body: applicantKycFd,
+    });
+    assert.equal(
+      applicantKycRes.status,
+      201,
+      `Pre-store KYC upload by authenticated applicant must succeed: ${applicantKycRes.text}`
+    );
+    const applicantKycKey = (applicantKycRes.json as { key: string }).key;
+    const applicantKycFilePath = path.join(
+      process.cwd(),
+      "storage",
+      "private-kyc",
+      applicantKycKey
+    );
+    createdUploadPaths.push(applicantKycFilePath, `${applicantKycFilePath}.meta.json`);
+    assert.equal(
+      (await api(buyerJar, `/api/vendor/kyc/file/${applicantKycKey}`)).status,
+      200
+    );
+    assert.equal(
+      (await api(adminJar, `/api/vendor/kyc/file/${applicantKycKey}`)).status,
+      200
+    );
+    assert.equal(
+      (await api(cairoJar, `/api/vendor/kyc/file/${applicantKycKey}`)).status,
+      403
+    );
+
     // KYC upload rejects SVG cleanly and writes valid PNG privately outside public/
     const kycSvgFd = new FormData();
     kycSvgFd.append("docType", "national_id_front");
@@ -1876,7 +1931,7 @@ async function run() {
       "REJECTED"
     );
 
-    // Admin approves KYC -> 200 VERIFIED -> Vendor can now publish product!
+    // Admin approves KYC -> 200 VERIFIED -> Vendor can now publish products, yet isVerified remains false until explicit verify
     const approveKycRes = await api(
       adminJar,
       `/api/admin/vendors/${createdVendorId}/kyc`,
@@ -1888,8 +1943,15 @@ async function run() {
     );
     assert.equal(approveKycRes.status, 200);
     assert.equal(
-      (approveKycRes.json as { vendor: { kycStatus: string } }).vendor.kycStatus,
+      (approveKycRes.json as { vendor: { kycStatus: string; isVerified: boolean } })
+        .vendor.kycStatus,
       "VERIFIED"
+    );
+    assert.equal(
+      (approveKycRes.json as { vendor: { kycStatus: string; isVerified: boolean } })
+        .vendor.isVerified,
+      false,
+      "KYC approval must NOT auto-grant the public Verified Store badge"
     );
 
     const postKycProd = await api(newVendorJar, "/api/products", {
@@ -1900,6 +1962,48 @@ async function run() {
     assert.equal(postKycProd.status, 201, `Post-KYC publish failed: ${postKycProd.text}`);
     createdProductIds.push(
       (postKycProd.json as { product: { id: string } }).product.id
+    );
+
+    // Explicit Admin Verification Toggle enforces ADMIN role & toggles isVerified cleanly
+    const buyerVerifyAttempt = await api(
+      buyerJar,
+      `/api/admin/vendors/${createdVendorId}/verify`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ isVerified: true }),
+      }
+    );
+    assert.equal(buyerVerifyAttempt.status, 403);
+
+    const explicitVerifyRes = await api(
+      adminJar,
+      `/api/admin/vendors/${createdVendorId}/verify`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ isVerified: true }),
+      }
+    );
+    assert.equal(explicitVerifyRes.status, 200);
+    assert.equal(
+      (explicitVerifyRes.json as { vendor: { isVerified: boolean } }).vendor.isVerified,
+      true
+    );
+
+    const explicitUnverifyRes = await api(
+      adminJar,
+      `/api/admin/vendors/${createdVendorId}/verify`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ isVerified: false }),
+      }
+    );
+    assert.equal(explicitUnverifyRes.status, 200);
+    assert.equal(
+      (explicitUnverifyRes.json as { vendor: { isVerified: boolean } }).vendor.isVerified,
+      false
     );
 
     // Payout change on a VERIFIED vendor logs VENDOR_PAYOUT_UPDATED in AuditLog

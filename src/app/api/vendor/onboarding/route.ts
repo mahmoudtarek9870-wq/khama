@@ -8,7 +8,7 @@ import {
 } from "@/lib/validations";
 import { recordAuditLog } from "@/lib/audit";
 import {
-  readKycSidecarVendorId,
+  readKycSidecarOwner,
   resolveSafeKycFile,
 } from "@/lib/kyc-storage";
 import {
@@ -20,6 +20,7 @@ import {
 async function verifyVendorKycKeyOwnership(params: {
   key: string | null | undefined;
   vendorId: string;
+  userId: string;
   existingKeys: ReadonlySet<string>;
 }): Promise<boolean> {
   if (!params.key) return true;
@@ -27,8 +28,12 @@ async function verifyVendorKycKeyOwnership(params: {
 
   const resolved = resolveSafeKycFile(params.key);
   if (!resolved) return false;
-  const sidecarVendorId = await readKycSidecarVendorId(resolved.fullPath);
-  return sidecarVendorId === params.vendorId;
+  const sidecarOwner = await readKycSidecarOwner(resolved.key);
+  if (!sidecarOwner) return false;
+  return (
+    sidecarOwner.vendorId === params.vendorId ||
+    sidecarOwner.ownerUserId === params.userId
+  );
 }
 
 export async function GET() {
@@ -61,7 +66,7 @@ export async function PATCH(request: NextRequest) {
   if (csrfError) return csrfError;
 
   try {
-    const auth = await requireVendorSession({ requireApproved: true });
+    const auth = await requireVendorSession();
     if (!auth.user) return auth.errorResponse;
 
     const json = await parseJsonBody(request);
@@ -82,6 +87,12 @@ export async function PATCH(request: NextRequest) {
     if (!existing) {
       return NextResponse.json({ error: "البراند غير موجود" }, { status: 404 });
     }
+    if (existing.status === "SUSPENDED") {
+      return NextResponse.json(
+        { error: "هذا المتجر موقوف حالياً ولا يمكن تعديل بياناته" },
+        { status: 403 }
+      );
+    }
 
     const data = parsed.data;
     const existingKeys = new Set(
@@ -93,26 +104,30 @@ export async function PATCH(request: NextRequest) {
       ].filter((v): v is string => Boolean(v))
     );
 
-    // Prevent attaching another vendor's KYC document keys (IDOR defense)
+    // Prevent attaching another user's/vendor's KYC document keys (IDOR defense)
     const keyChecks = await Promise.all([
       verifyVendorKycKeyOwnership({
         key: data.kycNationalIdFrontUrl,
         vendorId: existing.id,
+        userId: auth.user.id,
         existingKeys,
       }),
       verifyVendorKycKeyOwnership({
         key: data.kycNationalIdBackUrl,
         vendorId: existing.id,
+        userId: auth.user.id,
         existingKeys,
       }),
       verifyVendorKycKeyOwnership({
         key: data.kycCommercialRegUrl,
         vendorId: existing.id,
+        userId: auth.user.id,
         existingKeys,
       }),
       verifyVendorKycKeyOwnership({
         key: data.kycTaxCardUrl,
         vendorId: existing.id,
+        userId: auth.user.id,
         existingKeys,
       }),
     ]);

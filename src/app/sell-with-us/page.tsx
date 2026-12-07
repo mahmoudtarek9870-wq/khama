@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import { CheckCircle2, ShieldCheck, Sparkles, Store } from "lucide-react";
+import { CheckCircle2, ExternalLink, Lock, ShieldCheck, Sparkles, Store, Upload } from "lucide-react";
 import { useAuthCart } from "@/components/AuthCartProvider";
 import { useLocale } from "@/components/I18nProvider";
 import { GOVERNORATES, type GovernorateKey } from "@/lib/constants";
@@ -30,6 +30,9 @@ export default function SellWithUsPage() {
   const [socialHandle, setSocialHandle] = useState("");
   const [bio, setBio] = useState("");
   const [returnPolicy, setReturnPolicy] = useState("");
+  const [kycFrontKey, setKycFrontKey] = useState<string | null>(null);
+  const [kycBackKey, setKycBackKey] = useState<string | null>(null);
+  const [uploadingKycField, setUploadingKycField] = useState<"front" | "back" | null>(null);
   const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [policyTouched, setPolicyTouched] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -43,6 +46,49 @@ export default function SellWithUsPage() {
     : isEn
       ? DEFAULT_POLICY_EN
       : DEFAULT_POLICY_AR;
+
+  const handleUploadNationalId = async (
+    side: "front" | "back",
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+
+    setUploadingKycField(side);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      fd.append("docType", side === "front" ? "national_id_front" : "national_id_back");
+      const res = await fetch("/api/vendor/kyc/upload", {
+        method: "POST",
+        body: fd,
+      });
+      const data = (await res.json()) as { key?: string; error?: string };
+      if (!res.ok || !data.key) {
+        showToast(
+          data.error ||
+            (isEn ? "Failed to upload National ID" : "تعذر رفع صورة البطاقة"),
+          "error"
+        );
+        return;
+      }
+      if (side === "front") setKycFrontKey(data.key);
+      else setKycBackKey(data.key);
+      showToast(
+        isEn
+          ? "National ID uploaded privately & encrypted"
+          : "تم رفع صورة البطاقة في الخزنة الخاصة بأمان"
+      );
+    } catch {
+      showToast(
+        isEn ? "Error uploading document" : "حدث خطأ أثناء رفع المستند",
+        "error"
+      );
+    } finally {
+      setUploadingKycField(null);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -78,6 +124,8 @@ export default function SellWithUsPage() {
           socialHandle,
           bio,
           returnPolicy: displayedReturnPolicy,
+          kycNationalIdFrontUrl: kycFrontKey,
+          kycNationalIdBackUrl: kycBackKey,
           acceptedTerms,
         }),
       });
@@ -396,6 +444,112 @@ export default function SellWithUsPage() {
               }}
               className="w-full rounded-xl border border-[#E6E0D6] bg-[#FAF8F5] p-3.5 text-sm focus:outline-none focus:border-[#141414]"
             />
+          </div>
+
+          <div className="rounded-2xl border border-[#E6E0D6] bg-[#FAF8F5] p-4 sm:p-5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Lock className="w-4 h-4 text-[#A45A45]" aria-hidden="true" />
+                <h3 className="text-xs sm:text-sm font-extrabold text-[#141414]">
+                  {isEn
+                    ? "Founder National ID Upload (Private & Encrypted)"
+                    : "صورة البطاقة الشخصية للمؤسس (تُحفظ بسرية تامة)"}
+                </h3>
+              </div>
+              <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-white border border-[#E6E0D6] text-stone-600">
+                {isEn ? "Private Vault · Admin Only" : "خزنة خاصة · للإدارة فقط"}
+              </span>
+            </div>
+
+            {user ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {(
+                  [
+                    {
+                      side: "front" as const,
+                      keyVal: kycFrontKey,
+                      label: isEn
+                        ? "National ID — Front"
+                        : "البطاقة الشخصية (الوجه الأمامي)",
+                    },
+                    {
+                      side: "back" as const,
+                      keyVal: kycBackKey,
+                      label: isEn
+                        ? "National ID — Back (Optional)"
+                        : "البطاقة الشخصية (الوجه الخلفي - اختياري)",
+                    },
+                  ] as const
+                ).map((item) => (
+                  <div
+                    key={item.side}
+                    className="rounded-xl border border-[#E6E0D6] bg-white p-3 space-y-2"
+                  >
+                    <p className="text-xs font-extrabold text-[#141414]">
+                      {item.label}
+                    </p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#141414] text-white text-[11px] font-bold hover:bg-[#A45A45] transition cursor-pointer">
+                        <Upload className="w-3 h-3" aria-hidden="true" />
+                        <span>
+                          {uploadingKycField === item.side
+                            ? isEn
+                              ? "Uploading..."
+                              : "جاري الرفع..."
+                            : item.keyVal
+                            ? isEn
+                              ? "Replace File"
+                              : "استبدال الملف"
+                            : isEn
+                            ? "Upload Image / PDF"
+                            : "رفع صورة أو PDF"}
+                        </span>
+                        <input
+                          suppressHydrationWarning
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp,application/pdf"
+                          disabled={uploadingKycField !== null}
+                          onChange={(e) => void handleUploadNationalId(item.side, e)}
+                          className="hidden"
+                        />
+                      </label>
+                      {item.keyVal && (
+                        <a
+                          href={`/api/vendor/kyc/file/${item.keyVal}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 hover:underline"
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>{isEn ? "View uploaded ID" : "معاينة المرفق"}</span>
+                          <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                        </a>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-xs text-stone-600 leading-relaxed">
+                {isEn ? (
+                  <>
+                    To attach your National ID right now,{" "}
+                    <Link href="/auth" className="font-extrabold text-[#A45A45] underline">
+                      sign in first
+                    </Link>
+                    — or submit your store application now and upload your ID inside your Vendor Dashboard later.
+                  </>
+                ) : (
+                  <>
+                    لإرفاق صورة البطاقة مع الطلب الآن يرجى{" "}
+                    <Link href="/auth" className="font-extrabold text-[#A45A45] underline">
+                      تسجيل الدخول أولاً
+                    </Link>{" "}
+                    — أو يمكنك إرسال الطلب الآن ورفع البطاقة لاحقاً من لوحة التاجر.
+                  </>
+                )}
+              </p>
+            )}
           </div>
 
           <div className="flex items-start gap-3 rounded-2xl border border-[#E6E0D6] bg-[#FAF8F5] p-4">

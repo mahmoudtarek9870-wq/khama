@@ -6,6 +6,7 @@ import {
   BadgeCheck,
   Check,
   DollarSign,
+  ExternalLink,
   FolderTree,
   History,
   Mail,
@@ -17,6 +18,7 @@ import {
   Tag,
   Trash2,
   Wallet,
+  X,
 } from "lucide-react";
 import type { DiscountType, VendorStatus } from "@prisma/client";
 import { AdminOrdersPanel } from "@/components/AdminOrdersPanel";
@@ -35,6 +37,7 @@ import {
   localizeRecordLabel,
 } from "@/lib/constants";
 import { getProductGenderLabel, type ProductGender } from "@/lib/gender";
+import { getVendorVerificationReadiness } from "@/lib/vendor-verification";
 
 interface AdminVendorRow extends AdminKycVendorRow {
   bio: string;
@@ -43,6 +46,7 @@ interface AdminVendorRow extends AdminKycVendorRow {
   commissionRate: number;
   telegramChatId: string | null;
   telegramNotificationsEnabled: boolean;
+  activeProductsCount?: number;
   user: { name: string; email: string; phone: string; mustSetPassword?: boolean };
   _count: { products: number; vendorOrders: number };
 }
@@ -126,6 +130,9 @@ export default function AdminDashboardPage() {
   const [auditPage, setAuditPage] = useState(1);
   const [auditActionFilter, setAuditActionFilter] = useState("");
   const [auditLoading, setAuditLoading] = useState(false);
+  const [verifyingVendorId, setVerifyingVendorId] = useState<string | null>(
+    null
+  );
 
   const [commissionDrafts, setCommissionDrafts] = useState<
     Record<string, number>
@@ -277,6 +284,43 @@ export default function AdminDashboardPage() {
       isEn ? "Store updated successfully" : "تم تحديث بيانات المتجر بنجاح"
     );
     await loadDashboard();
+  };
+
+  const handleToggleVerifyVendor = async (
+    vendorId: string,
+    isVerified: boolean
+  ) => {
+    setVerifyingVendorId(vendorId);
+    try {
+      const res = await fetch(`/api/admin/vendors/${vendorId}/verify`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ isVerified }),
+      });
+      const json = (await res.json()) as { error?: string };
+      if (!res.ok) {
+        showToast(
+          json.error ||
+            (isEn
+              ? "Failed to update verified badge"
+              : "تعذر تحديث شارة التوثيق"),
+          "error"
+        );
+        return;
+      }
+      showToast(
+        isVerified
+          ? isEn
+            ? "Store verified badge granted (Verified Store)"
+            : "تم منح المتجر شارة «متجر موثوق» بنجاح"
+          : isEn
+          ? "Store verified badge revoked"
+          : "تم إلغاء توثيق المتجر وسحب الشارة"
+      );
+      await loadDashboard();
+    } finally {
+      setVerifyingVendorId(null);
+    }
   };
 
   const handleCreatePromo = async (e: React.FormEvent) => {
@@ -587,6 +631,14 @@ export default function AdminDashboardPage() {
           {data.vendors.map((v) => {
             const storeName = localize(v.storeName, v.storeNameEn);
             const storeBio = localize(v.bio, v.bioEn);
+            const readiness = getVendorVerificationReadiness({
+              status: v.status,
+              kycNationalIdFrontUrl: v.kycNationalIdFrontUrl,
+              logoUrl: v.logoUrl,
+              bio: v.bio,
+              socialHandle: v.socialHandle,
+              activeProductsCount: v.activeProductsCount ?? 0,
+            });
             return (
               <div
                 key={v.id}
@@ -606,7 +658,10 @@ export default function AdminDashboardPage() {
                     <div className="flex flex-wrap items-center gap-2">
                       <h3 className="font-extrabold text-base">{storeName}</h3>
                       {v.isVerified && (
-                        <BadgeCheck className="w-4 h-4 text-[#A45A45]" />
+                        <span className="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-[#A45A45]/10 text-[#A45A45] border border-[#A45A45]/30 inline-flex items-center gap-1">
+                          <BadgeCheck className="w-3.5 h-3.5" />
+                          <span>{isEn ? "Verified Store" : "متجر موثوق"}</span>
+                        </span>
                       )}
                       <span
                         className={`px-2.5 py-0.5 rounded-full text-[11px] font-extrabold ${
@@ -646,7 +701,19 @@ export default function AdminDashboardPage() {
                       <strong>{v.founderName || v.user.name}</strong> ·{" "}
                       <span dir="ltr">{v.user.email}</span> ·{" "}
                       <span dir="ltr">{v.user.phone}</span> ·{" "}
-                      <span dir="ltr">{v.socialHandle || v.slug}</span>
+                      {readiness.parsedSocial ? (
+                        <a
+                          href={readiness.parsedSocial.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          dir="ltr"
+                          className="underline hover:text-[#A45A45]"
+                        >
+                          {readiness.parsedSocial.display}
+                        </a>
+                      ) : (
+                        <span dir="ltr">{v.slug}</span>
+                      )}
                     </p>
                     <p className="text-[11px] text-stone-500">
                       {v.pickupGovernorate && (
@@ -685,6 +752,91 @@ export default function AdminDashboardPage() {
                         ? `${v._count.products} products · ${v._count.vendorOrders} orders`
                         : `${v._count.products} منتج · ${v._count.vendorOrders} طلب`}
                     </p>
+
+                    <div className="pt-2 flex flex-wrap items-center gap-2 text-[11px]">
+                      <span className="font-extrabold text-stone-500">
+                        {isEn ? "Verification Checklist:" : "جاهزية التوثيق:"}
+                      </span>
+                      <span
+                        className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full font-bold ${
+                          readiness.hasKycFront
+                            ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
+                            : "bg-red-50 text-red-700 border border-red-200"
+                        }`}
+                      >
+                        {readiness.hasKycFront ? (
+                          <Check className="w-3 h-3" />
+                        ) : (
+                          <X className="w-3 h-3" />
+                        )}
+                        <span>
+                          {isEn ? "National ID" : "صورة البطاقة"}
+                        </span>
+                        {v.kycNationalIdFrontUrl && (
+                          <a
+                            href={`/api/vendor/kyc/file/${encodeURIComponent(
+                              v.kycNationalIdFrontUrl
+                            )}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-0.5 underline font-extrabold ms-1"
+                          >
+                            <span>{isEn ? "View" : "عرض"}</span>
+                            <ExternalLink className="w-2.5 h-2.5" />
+                          </a>
+                        )}
+                      </span>
+                      <span
+                        className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full font-bold ${
+                          readiness.hasLogoAndBio
+                            ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
+                            : "bg-stone-100 text-stone-600"
+                        }`}
+                      >
+                        {readiness.hasLogoAndBio ? (
+                          <Check className="w-3 h-3" />
+                        ) : (
+                          <X className="w-3 h-3" />
+                        )}
+                        <span>
+                          {isEn ? "Logo & Bio" : "الشعار والوصف"}
+                        </span>
+                      </span>
+                      <span
+                        className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full font-bold ${
+                          readiness.hasValidSocial
+                            ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
+                            : "bg-stone-100 text-stone-600"
+                        }`}
+                      >
+                        {readiness.hasValidSocial ? (
+                          <Check className="w-3 h-3" />
+                        ) : (
+                          <X className="w-3 h-3" />
+                        )}
+                        <span>
+                          {isEn ? "Social Link" : "رابط انستجرام"}
+                        </span>
+                      </span>
+                      <span
+                        className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full font-bold ${
+                          readiness.hasMinimumProducts
+                            ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
+                            : "bg-amber-50 text-amber-800 border border-amber-200"
+                        }`}
+                      >
+                        {readiness.hasMinimumProducts ? (
+                          <Check className="w-3 h-3" />
+                        ) : (
+                          <ShoppingBag className="w-3 h-3" />
+                        )}
+                        <span>
+                          {isEn
+                            ? `Active In-Stock: ${readiness.activeProductsCount} (3+ recommended)`
+                            : `المنتجات المتاحة: ${readiness.activeProductsCount} (يفضل 3+)`}
+                        </span>
+                      </span>
+                    </div>
                   </div>
                 </div>
 
@@ -843,6 +995,37 @@ export default function AdminDashboardPage() {
                       <Mail className="w-3.5 h-3.5" />
                       <span>
                         {isEn ? "Resend Activation" : "إرسال رابط التفعيل"}
+                      </span>
+                    </button>
+                  )}
+
+                  {v.isVerified ? (
+                    <button
+                      suppressHydrationWarning
+                      type="button"
+                      disabled={verifyingVendorId === v.id}
+                      onClick={() => void handleToggleVerifyVendor(v.id, false)}
+                      className="px-4 py-2 rounded-full border border-stone-300 bg-white text-stone-700 text-xs font-extrabold hover:bg-stone-50 disabled:opacity-50 inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                      <span>{isEn ? "Revoke Verified" : "إلغاء التوثيق"}</span>
+                    </button>
+                  ) : (
+                    <button
+                      suppressHydrationWarning
+                      type="button"
+                      disabled={
+                        !readiness.canVerify || verifyingVendorId === v.id
+                      }
+                      title={readiness.blockReason ?? undefined}
+                      onClick={() => void handleToggleVerifyVendor(v.id, true)}
+                      className="px-4 py-2 rounded-full bg-[#A45A45] text-white text-xs font-extrabold hover:bg-[#8E4B38] disabled:opacity-45 disabled:cursor-not-allowed inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <BadgeCheck className="w-3.5 h-3.5" />
+                      <span>
+                        {isEn
+                          ? "Verify Store (Grant Badge)"
+                          : "توثيق المتجر (منح شارة متجر موثوق)"}
                       </span>
                     </button>
                   )}

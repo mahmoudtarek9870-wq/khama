@@ -14,7 +14,8 @@
     "test:images": "tsx --test tests/image-optimizer.test.ts",
     "test:ranking": "tsx --test tests/ranking-engine.test.ts",
     "test:outfits": "tsx --test tests/outfits-engine.test.ts",
-    "test:security": "tsx --test tests/security.test.ts"
+    "test:security": "tsx --test tests/security.test.ts",
+    "test:vendor": "tsx --test tests/vendor-verification-and-social.test.ts"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"
