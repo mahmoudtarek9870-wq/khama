@@ -5,6 +5,7 @@ import Link from "next/link";
 import { BadgeCheck, Heart, Star } from "lucide-react";
 import type { ProductCardDTO } from "@/lib/catalog";
 import { formatEGP } from "@/lib/constants";
+import { encodeRouteSlug } from "@/lib/slugs";
 import { useAuthCart } from "@/components/AuthCartProvider";
 import { useLocale } from "@/components/I18nProvider";
 import { VisitorAffinityTracker } from "@/lib/ranking/VisitorAffinityTracker";
@@ -51,7 +52,7 @@ export function ProductCard({
       {/* Compact Visual Container */}
       <div className="relative aspect-square bg-[#F2EEE8] overflow-hidden">
         <Link
-          href={`/product/${product.slug}`}
+          href={`/product/${encodeRouteSlug(product.slug)}`}
           onClick={trackProductClick}
           className="block w-full h-full"
         >
@@ -68,7 +69,7 @@ export function ProductCard({
         {/* Top badges */}
         <div className="absolute top-2 inset-x-2 flex items-center justify-between gap-1.5 pointer-events-none">
           <Link
-            href={`/brand/${product.vendor.slug}`}
+            href={`/brand/${encodeRouteSlug(product.vendor.slug)}`}
             className="pointer-events-auto inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/95 text-[10px] font-bold text-[#141414] border border-stone-200/80 hover:bg-[#141414] hover:text-white transition truncate max-w-[75%]"
           >
             <span className="truncate">{displayVendor}</span>
@@ -124,7 +125,7 @@ export function ProductCard({
           </div>
 
           <Link
-            href={`/product/${product.slug}`}
+            href={`/product/${encodeRouteSlug(product.slug)}`}
             onClick={trackProductClick}
             className="block font-bold text-xs sm:text-sm leading-snug text-[#141414] hover:text-[#A45A45] transition line-clamp-2"
           >

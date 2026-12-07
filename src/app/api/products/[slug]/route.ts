@@ -1,13 +1,21 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { roundMoney } from "@/lib/constants";
+import { decodeRouteSlug, isSafeRouteSlug } from "@/lib/slugs";
 
 export async function GET(
   _request: NextRequest,
   context: { params: Promise<{ slug: string }> }
 ) {
   try {
-    const { slug } = await context.params;
+    const { slug: rawSlug } = await context.params;
+    const slug = decodeRouteSlug(rawSlug);
+    if (!isSafeRouteSlug(slug)) {
+      return NextResponse.json(
+        { error: "المنتج غير موجود" },
+        { status: 404 }
+      );
+    }
     const product = await prisma.product.findUnique({
       where: { slug },
       include: {

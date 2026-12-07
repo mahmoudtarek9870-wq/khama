@@ -20,6 +20,7 @@ import {
 import type { ProductSize } from "@prisma/client";
 import type { OutfitDTO, OutfitItemDTO, OutfitPieceVariantDTO } from "@/lib/outfits";
 import { PRODUCT_SIZES, formatEGP, roundMoney } from "@/lib/constants";
+import { encodeRouteSlug } from "@/lib/slugs";
 import {
   calculateSmartFit,
   type FitFinderResult,
@@ -435,7 +436,7 @@ export function OutfitDetailClient({
           <div className="bg-white rounded-2xl border border-[#E6E0D6] p-4 space-y-3">
             <div className="flex items-center justify-between gap-3">
               <Link
-                href={`/brand/${outfit.vendor.slug}`}
+                href={`/brand/${encodeRouteSlug(outfit.vendor.slug)}`}
                 className="flex items-center gap-3 group"
               >
                 <img
@@ -464,7 +465,7 @@ export function OutfitDetailClient({
               </Link>
 
               <Link
-                href={`/brand/${outfit.vendor.slug}`}
+                href={`/brand/${encodeRouteSlug(outfit.vendor.slug)}`}
                 className="text-xs font-extrabold text-[#A45A45] hover:underline shrink-0"
               >
                 {t("visitStoreLink")}
@@ -656,7 +657,7 @@ export function OutfitDetailClient({
                   >
                     <div className="flex items-start gap-4">
                       <Link
-                        href={`/product/${item.product.slug}`}
+                        href={`/product/${encodeRouteSlug(item.product.slug)}`}
                         className="w-20 h-24 rounded-xl overflow-hidden bg-[#F2EEE8] border border-stone-200 shrink-0 relative"
                       >
                         <img
@@ -682,7 +683,7 @@ export function OutfitDetailClient({
                         </div>
 
                         <Link
-                          href={`/product/${item.product.slug}`}
+                          href={`/product/${encodeRouteSlug(item.product.slug)}`}
                           className="block font-extrabold text-sm sm:text-base text-[#141414] hover:text-[#A45A45] transition"
                         >
                           {pieceTitle}

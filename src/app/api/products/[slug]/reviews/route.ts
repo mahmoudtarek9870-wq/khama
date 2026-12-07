@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { requireAuthenticatedUser } from "@/lib/auth";
 import { assertSameOrigin, parseJsonBody } from "@/lib/http";
 import { checkRateLimit } from "@/lib/rate-limit";
+import { decodeRouteSlug, isSafeRouteSlug } from "@/lib/slugs";
 import { createReviewSchema } from "@/lib/validations";
 
 export async function POST(
@@ -27,7 +28,14 @@ export async function POST(
     });
     if (reviewLimit.response) return reviewLimit.response;
 
-    const { slug } = await context.params;
+    const { slug: rawSlug } = await context.params;
+    const slug = decodeRouteSlug(rawSlug);
+    if (!isSafeRouteSlug(slug)) {
+      return NextResponse.json(
+        { error: "المنتج غير موجود" },
+        { status: 404 }
+      );
+    }
     const product = await prisma.product.findUnique({
       where: { slug },
       select: { id: true, isActive: true },

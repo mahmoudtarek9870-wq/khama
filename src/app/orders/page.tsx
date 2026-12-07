@@ -28,6 +28,7 @@ import type {
 import { useAuthCart } from "@/components/AuthCartProvider";
 import { DashboardAuthSkeleton } from "@/components/DashboardAccessStates";
 import { useLocale } from "@/components/I18nProvider";
+import { encodeRouteSlug } from "@/lib/slugs";
 import {
   COURIER_LABELS,
   COURIER_LABELS_EN,
@@ -601,7 +602,7 @@ function OrdersContent() {
                     <div key={vo.id} className="p-6 space-y-5">
                       <div className="flex flex-wrap items-center justify-between gap-3">
                         <Link
-                          href={`/brand/${vo.vendor.slug}`}
+                          href={`/brand/${encodeRouteSlug(vo.vendor.slug)}`}
                           className="flex items-center gap-3 group"
                         >
                           <img
@@ -738,7 +739,7 @@ function OrdersContent() {
                                 />
                                 <div className="min-w-0">
                                   <Link
-                                    href={`/product/${item.variant.product.slug}`}
+                                    href={`/product/${encodeRouteSlug(item.variant.product.slug)}`}
                                     className="font-bold text-sm hover:text-[#A45A45] line-clamp-1"
                                   >
                                     {productTitle}

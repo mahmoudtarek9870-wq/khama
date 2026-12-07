@@ -1,4 +1,3 @@
-import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import type { ProductSize } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
@@ -7,6 +6,7 @@ import { queryCatalogProducts } from "@/lib/catalog";
 import { buildGarmentImageUrl } from "@/lib/garment-svg";
 import { PRODUCT_SIZES } from "@/lib/constants";
 import { assertSameOrigin, parseJsonBody } from "@/lib/http";
+import { generateAsciiSlug } from "@/lib/slugs";
 import {
   MAX_AFFINITY_HEADER_BYTES,
   parseAffinityPayload,
@@ -148,13 +148,11 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const baseSlug = data.title
-      .toLowerCase()
-      .replace(/[^\w\u0600-\u06FF\s-]/g, "")
-      .trim()
-      .replace(/\s+/g, "-")
-      .slice(0, 48);
-    const slug = `${baseSlug || "product"}-${crypto.randomUUID().slice(0, 6)}`;
+    const slug = generateAsciiSlug({
+      englishText: data.titleEn,
+      primaryText: data.title,
+      fallbackPrefix: category.slug || "product",
+    });
 
     const defaultSizeChartObj = {
       cutType: data.cutType ?? "REGULAR",

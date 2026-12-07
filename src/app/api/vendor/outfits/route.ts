@@ -1,4 +1,3 @@
-import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireVendorSession } from "@/lib/auth";
@@ -6,6 +5,7 @@ import { roundMoney } from "@/lib/constants";
 import { assertSameOrigin, parseJsonBody } from "@/lib/http";
 import { formatOutfitDTO, OUTFIT_QUERY_INCLUDE } from "@/lib/outfits";
 import { suggestOutfitGender } from "@/lib/gender";
+import { generateAsciiSlug } from "@/lib/slugs";
 import { vendorOutfitCreateSchema } from "@/lib/validations";
 
 export async function GET() {
@@ -80,13 +80,11 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const baseSlug = data.title
-      .toLowerCase()
-      .replace(/[^\w\u0600-\u06FF\s-]/g, "")
-      .trim()
-      .replace(/\s+/g, "-")
-      .slice(0, 48);
-    const slug = `${baseSlug || "outfit"}-${crypto.randomUUID().slice(0, 6)}`;
+    const slug = generateAsciiSlug({
+      englishText: data.titleEn,
+      primaryText: data.title,
+      fallbackPrefix: "outfit",
+    });
 
     const created = await prisma.outfit.create({
       data: {

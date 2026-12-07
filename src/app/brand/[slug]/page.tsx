@@ -5,11 +5,16 @@ import { prisma } from "@/lib/prisma";
 import { queryCatalogProducts } from "@/lib/catalog";
 import { queryPublicOutfits } from "@/lib/outfits";
 import { roundMoney } from "@/lib/constants";
+import { decodeRouteSlug, isSafeRouteSlug } from "@/lib/slugs";
 import { BrandStoreClient } from "@/components/BrandStoreClient";
 
 async function BrandLoader({ params }: { params: Promise<{ slug: string }> }) {
   await connection();
-  const { slug } = await params;
+  const { slug: rawSlug } = await params;
+  const slug = decodeRouteSlug(rawSlug);
+  if (!isSafeRouteSlug(slug)) {
+    notFound();
+  }
 
   const vendor = await prisma.vendor.findUnique({
     where: { slug },

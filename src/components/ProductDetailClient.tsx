@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import type { FitFeedback, ProductSize } from "@prisma/client";
 import type { ProductGender } from "@/lib/gender";
+import { encodeRouteSlug } from "@/lib/slugs";
 import {
   FIT_FEEDBACK_LABELS,
   FIT_FEEDBACK_LABELS_EN,
@@ -317,7 +318,8 @@ export function ProductDetailClient({
     }
     setSubmittingReview(true);
     try {
-      const res = await fetch(`/api/products/${product.slug}/reviews`, {
+      const encodedSlug = encodeRouteSlug(product.slug);
+      const res = await fetch(`/api/products/${encodedSlug}/reviews`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ rating, fitFeedback, comment }),
@@ -332,7 +334,7 @@ export function ProductDetailClient({
         return;
       }
 
-      const refreshed = await fetch(`/api/products/${product.slug}`, {
+      const refreshed = await fetch(`/api/products/${encodedSlug}`, {
         cache: "no-store",
       });
       if (refreshed.ok) {
@@ -429,7 +431,7 @@ export function ProductDetailClient({
           <div className="space-y-3">
             <div className="flex items-center justify-between gap-2">
               <Link
-                href={`/brand/${product.vendor.slug}`}
+                href={`/brand/${encodeRouteSlug(product.vendor.slug)}`}
                 className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white border border-[#E6E0D6] text-xs font-bold hover:border-[#141414] transition"
               >
                 <span>{displayVendor}</span>
@@ -681,7 +683,7 @@ export function ProductDetailClient({
               </div>
 
               <Link
-                href={`/brand/${product.vendor.slug}`}
+                href={`/brand/${encodeRouteSlug(product.vendor.slug)}`}
                 className="px-4 py-2 rounded-full bg-[#FAF8F5] border border-[#E6E0D6] text-xs font-bold hover:border-[#141414] transition inline-flex items-center gap-1.5"
               >
                 <Store className="w-3.5 h-3.5" />

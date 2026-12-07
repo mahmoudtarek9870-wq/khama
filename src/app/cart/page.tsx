@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { useAuthCart } from "@/components/AuthCartProvider";
 import { useLocale } from "@/components/I18nProvider";
+import { encodeRouteSlug } from "@/lib/slugs";
 import {
   GOVERNORATES,
   formatEGP,
@@ -260,7 +261,7 @@ export default function CartPage() {
                 >
                   <div className="px-6 py-4 bg-[#FAF8F5] border-b border-[#E6E0D6] flex flex-wrap items-center justify-between gap-3">
                     <Link
-                      href={`/brand/${group.vendor.slug}`}
+                      href={`/brand/${encodeRouteSlug(group.vendor.slug)}`}
                       className="flex items-center gap-3 group"
                     >
                       <img
@@ -390,7 +391,7 @@ export default function CartPage() {
                           <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#E6E0D6]">
                             <div className="flex items-center gap-3 min-w-0">
                               <Link
-                                href={`/outfits/${bundle.outfitSlug}`}
+                                href={`/outfits/${encodeRouteSlug(bundle.outfitSlug)}`}
                                 className="w-14 h-16 rounded-xl overflow-hidden bg-[#F2EEE8] border border-stone-200 shrink-0"
                               >
                                 <img
@@ -425,7 +426,7 @@ export default function CartPage() {
                                   )}
                                 </div>
                                 <Link
-                                  href={`/outfits/${bundle.outfitSlug}`}
+                                  href={`/outfits/${encodeRouteSlug(bundle.outfitSlug)}`}
                                   className="font-extrabold text-sm sm:text-base text-[#141414] hover:text-[#A45A45] block truncate"
                                 >
                                   {bundleTitle}
@@ -517,7 +518,7 @@ export default function CartPage() {
                                   className="rounded-2xl bg-white border border-[#E6E0D6] p-3 flex items-center gap-3"
                                 >
                                   <Link
-                                    href={`/product/${piece.productSlug}`}
+                                    href={`/product/${encodeRouteSlug(piece.productSlug)}`}
                                     className="w-14 h-16 rounded-lg overflow-hidden bg-[#F2EEE8] border border-stone-200 shrink-0"
                                   >
                                     <img
@@ -529,7 +530,7 @@ export default function CartPage() {
 
                                   <div className="flex-1 min-w-0 space-y-0.5">
                                     <Link
-                                      href={`/product/${piece.productSlug}`}
+                                      href={`/product/${encodeRouteSlug(piece.productSlug)}`}
                                       className="font-bold text-xs sm:text-sm text-[#141414] hover:text-[#A45A45] line-clamp-1"
                                     >
                                       {pieceTitle}
@@ -630,7 +631,7 @@ export default function CartPage() {
                           className="p-5 sm:p-6 flex items-center gap-4"
                         >
                           <Link
-                            href={`/product/${item.productSlug}`}
+                            href={`/product/${encodeRouteSlug(item.productSlug)}`}
                             className="w-20 h-24 rounded-xl overflow-hidden bg-[#F2EEE8] border border-stone-200 shrink-0"
                           >
                             <img
@@ -642,7 +643,7 @@ export default function CartPage() {
 
                           <div className="flex-1 min-w-0 space-y-1">
                             <Link
-                              href={`/product/${item.productSlug}`}
+                              href={`/product/${encodeRouteSlug(item.productSlug)}`}
                               className="font-bold text-sm sm:text-base text-[#141414] hover:text-[#A45A45] line-clamp-1"
                             >
                               {productTitle}

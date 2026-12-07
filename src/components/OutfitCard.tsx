@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ArrowLeft, ArrowRight, BadgeCheck, Layers } from "lucide-react";
 import type { OutfitDTO } from "@/lib/outfits";
 import { formatEGP } from "@/lib/constants";
+import { encodeRouteSlug } from "@/lib/slugs";
 import { useLocale } from "@/components/I18nProvider";
 
 export function OutfitCard({
@@ -33,7 +34,7 @@ export function OutfitCard({
     <article className="group bg-white rounded-xl border border-[#A45A45]/45 ring-1 ring-[#A45A45]/15 overflow-hidden flex flex-col hover:border-[#A45A45] hover:shadow-md transition-all duration-200">
       {/* Unified Square Proportion matching ProductCard */}
       <div className="relative aspect-square bg-[#F2EEE8] overflow-hidden">
-        <Link href={`/outfits/${outfit.slug}`} className="block w-full h-full">
+        <Link href={`/outfits/${encodeRouteSlug(outfit.slug)}`} className="block w-full h-full">
           <img
             src={outfit.imageUrl}
             alt={displayTitle}
@@ -103,7 +104,7 @@ export function OutfitCard({
         <div className="space-y-1">
           <div className="flex items-center justify-between gap-1 text-[10px] text-stone-500">
             <Link
-              href={`/brand/${outfit.vendor.slug}`}
+              href={`/brand/${encodeRouteSlug(outfit.vendor.slug)}`}
               className="inline-flex items-center gap-1 font-semibold hover:text-[#A45A45] transition truncate min-w-0"
             >
               <span className="truncate">{displayVendor}</span>
@@ -117,7 +118,7 @@ export function OutfitCard({
           </div>
 
           <Link
-            href={`/outfits/${outfit.slug}`}
+            href={`/outfits/${encodeRouteSlug(outfit.slug)}`}
             className="block font-bold text-xs sm:text-sm leading-snug text-[#141414] hover:text-[#A45A45] transition line-clamp-2"
           >
             {displayTitle}
@@ -137,7 +138,7 @@ export function OutfitCard({
           </div>
 
           <Link
-            href={`/outfits/${outfit.slug}`}
+            href={`/outfits/${encodeRouteSlug(outfit.slug)}`}
             className="inline-flex items-center gap-0.5 text-[11px] font-extrabold text-[#A45A45] hover:text-[#141414] transition shrink-0"
           >
             <span>{isEn ? "Shop Look" : "تسوّق"}</span>

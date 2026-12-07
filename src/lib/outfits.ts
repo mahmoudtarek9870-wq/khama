@@ -1,6 +1,7 @@
 import type { Prisma, ProductSize } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { roundMoney } from "@/lib/constants";
+import { decodeRouteSlug, isSafeRouteSlug } from "@/lib/slugs";
 import {
   normalizeProductGender,
   prioritizeByGender,
@@ -298,8 +299,10 @@ export async function queryPublicOutfits(options?: {
 }
 
 export async function queryPublicOutfitBySlug(
-  slug: string
+  rawSlug: string
 ): Promise<OutfitDTO | null> {
+  const slug = decodeRouteSlug(rawSlug);
+  if (!isSafeRouteSlug(slug)) return null;
   const row = await prisma.outfit.findUnique({
     where: { slug },
     include: OUTFIT_QUERY_INCLUDE,

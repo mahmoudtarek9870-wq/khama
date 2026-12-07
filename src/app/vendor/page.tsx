@@ -73,6 +73,7 @@ import {
   localizeRecordLabel,
 } from "@/lib/constants";
 import type { GarmentType } from "@/lib/garment-svg";
+import { encodeRouteSlug } from "@/lib/slugs";
 import {
   extractCutTypeFromChart,
   getCutTypeLabel,
@@ -822,7 +823,7 @@ export default function VendorDashboardPage() {
             </span>
           </Link>
           <Link
-            href={`/brand/${vendor.slug}`}
+            href={`/brand/${encodeRouteSlug(vendor.slug)}`}
             className="px-4 py-2.5 rounded-full bg-[#FAF8F5] border border-[#E6E0D6] text-xs font-extrabold hover:border-[#141414] inline-flex items-center gap-1.5"
           >
             <span>{isEn ? "View Storefront" : "معاينة صفحة المتجر"}</span>
@@ -1373,7 +1374,7 @@ export default function VendorDashboardPage() {
                           : "معطل"}
                       </button>
                       <Link
-                        href={`/product/${product.slug}`}
+                        href={`/product/${encodeRouteSlug(product.slug)}`}
                         className="px-3 py-1.5 rounded-full border border-[#E6E0D6] text-xs font-bold"
                       >
                         {isEn ? "View" : "عرض"}

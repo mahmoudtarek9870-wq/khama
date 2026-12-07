@@ -11,6 +11,12 @@ import {
   POST as adminCategoriesPost,
 } from "../src/app/api/admin/categories/route";
 import { POST as forgotPasswordPost } from "../src/app/api/auth/forgot-password/route";
+import {
+  decodeRouteSlug,
+  encodeRouteSlug,
+  generateAsciiSlug,
+  isSafeRouteSlug,
+} from "../src/lib/slugs";
 import { AR_DICTIONARY } from "../src/lib/i18n/ar";
 import { EN_DICTIONARY } from "../src/lib/i18n/en";
 import {
@@ -485,4 +491,83 @@ test("production categories seed, validation schemas, admin CSRF & storefront wi
     "utf8"
   );
   assert.ok(homeSrc.includes("/shop?category="));
+});
+
+test("decodeRouteSlug & generateAsciiSlug handle Arabic URL slugs cleanly", () => {
+  // Decodes percent-encoded Arabic slugs cleanly and falls back safely on malformed encoding
+  assert.equal(
+    decodeRouteSlug(
+      " %D9%87%D9%88%D8%AF%D9%8A-%D8%A7%D8%B2%D8%B1%D9%82-cc4f6b "
+    ),
+    "هودي-ازرق-cc4f6b"
+  );
+  assert.equal(decodeRouteSlug("هودي-ازرق-cc4f6b"), "هودي-ازرق-cc4f6b");
+  assert.equal(decodeRouteSlug("%E0%A4%A "), "%E0%A4%A");
+  assert.equal(encodeRouteSlug("هودي-ازرق-cc4f6b"), "%D9%87%D9%88%D8%AF%D9%8A-%D8%A7%D8%B2%D8%B1%D9%82-cc4f6b");
+  assert.equal(encodeRouteSlug("classic-hoodie-a1b2c3"), "classic-hoodie-a1b2c3");
+
+  // Validation allows Unicode/Arabic while blocking traversal and control characters
+  assert.equal(isSafeRouteSlug("هودي-ازرق-cc4f6b"), true);
+  assert.equal(isSafeRouteSlug("classic-hoodie-a1b2c3"), true);
+  assert.equal(isSafeRouteSlug("../etc/passwd"), false);
+  assert.equal(isSafeRouteSlug("bad/slug"), false);
+  assert.equal(isSafeRouteSlug("bad\\slug"), false);
+  assert.equal(isSafeRouteSlug("bad\nslug"), false);
+  assert.equal(isSafeRouteSlug(""), false);
+
+  // New slug generation always outputs pure ASCII `[a-z0-9-]+`
+  const asciiSlugPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+  const fromEn = generateAsciiSlug({
+    englishText: "Heavyweight Hoodie & Zip!",
+    primaryText: "هودي شتوي تقيل",
+    fallbackPrefix: "hoodies",
+  });
+  assert.match(fromEn, /^heavyweight-hoodie-zip-[0-9a-f]{6}$/);
+  assert.match(fromEn, asciiSlugPattern);
+
+  const fromArabicOnly = generateAsciiSlug({
+    englishText: null,
+    primaryText: "هودي أزرق تقيل",
+    fallbackPrefix: "hoodies",
+  });
+  assert.match(fromArabicOnly, /^hoodies-[0-9a-f]{6}$/);
+  assert.match(fromArabicOnly, asciiSlugPattern);
+
+  const brandArabicOnly = generateAsciiSlug({
+    englishText: undefined,
+    primaryText: "براند المعادي",
+    fallbackPrefix: "brand",
+  });
+  assert.match(brandArabicOnly, /^brand-[0-9a-f]{6}$/);
+  assert.match(brandArabicOnly, asciiSlugPattern);
+
+  const outfitArabicOnly = generateAsciiSlug({
+    englishText: "",
+    primaryText: "طقم شتوي كامل",
+    fallbackPrefix: "outfit",
+  });
+  assert.match(outfitArabicOnly, /^outfit-[0-9a-f]{6}$/);
+  assert.match(outfitArabicOnly, asciiSlugPattern);
+
+  // Ensure every [slug] page and API route decodes route params safely
+  const root = process.cwd();
+  for (const rel of [
+    "src/app/product/[slug]/page.tsx",
+    "src/app/api/products/[slug]/route.ts",
+    "src/app/api/products/[slug]/reviews/route.ts",
+    "src/app/brand/[slug]/page.tsx",
+    "src/app/api/brands/[slug]/route.ts",
+    "src/app/outfits/[slug]/page.tsx",
+    "src/app/api/outfits/[slug]/route.ts",
+  ]) {
+    const src = fs.readFileSync(path.join(root, rel), "utf8");
+    assert.ok(
+      src.includes("decodeRouteSlug"),
+      `${rel} must use decodeRouteSlug`
+    );
+    assert.ok(
+      src.includes("isSafeRouteSlug"),
+      `${rel} must validate slug with isSafeRouteSlug`
+    );
+  }
 });

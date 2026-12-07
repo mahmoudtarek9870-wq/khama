@@ -10,6 +10,7 @@ import {
   resolveSafeKycFile,
 } from "@/lib/kyc-storage";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
+import { generateAsciiSlug } from "@/lib/slugs";
 import { vendorApplySchema } from "@/lib/validations";
 
 export async function POST(request: NextRequest) {
@@ -69,12 +70,11 @@ export async function POST(request: NextRequest) {
         }
       }
     }
-    const rawSlug = data.storeName
-      .toLowerCase()
-      .replace(/[^\w\s-]/g, "")
-      .trim()
-      .replace(/\s+/g, "-");
-    const slug = `${rawSlug || "brand"}-${crypto.randomUUID().slice(0, 5)}`;
+    const slug = generateAsciiSlug({
+      englishText: data.storeNameEn,
+      primaryText: data.storeName,
+      fallbackPrefix: "brand",
+    });
 
     const email = data.email.toLowerCase();
 
@@ -132,6 +132,7 @@ export async function POST(request: NextRequest) {
         data: {
           userId: owner.id,
           storeName: data.storeName,
+          storeNameEn: data.storeNameEn ?? null,
           slug,
           logoUrl: buildBrandAssetUrl({
             kind: "logo",

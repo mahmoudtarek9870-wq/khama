@@ -2,6 +2,7 @@ import React, { Suspense } from "react";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { queryPublicOutfitBySlug } from "@/lib/outfits";
+import { decodeRouteSlug, isSafeRouteSlug } from "@/lib/slugs";
 import { OutfitDetailClient } from "@/components/OutfitDetailClient";
 
 async function OutfitDetailLoader({
@@ -10,7 +11,11 @@ async function OutfitDetailLoader({
   params: Promise<{ slug: string }>;
 }) {
   await connection();
-  const { slug } = await params;
+  const { slug: rawSlug } = await params;
+  const slug = decodeRouteSlug(rawSlug);
+  if (!isSafeRouteSlug(slug)) {
+    notFound();
+  }
 
   const outfit = await queryPublicOutfitBySlug(slug);
   if (!outfit) {

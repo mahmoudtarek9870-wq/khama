@@ -364,6 +364,7 @@ const optionalPrivateKycKey = z
 
 export const vendorApplySchema = z.object({
   storeName: z.string().trim().min(2, "اسم البراند مطلوب").max(120),
+  storeNameEn: optionalEnText(120),
   ownerName: z
     .string()
     .trim()

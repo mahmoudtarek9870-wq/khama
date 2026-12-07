@@ -8,6 +8,7 @@ import {
   type ProductDetailData,
 } from "@/components/ProductDetailClient";
 import { normalizeProductGender } from "@/lib/gender";
+import { decodeRouteSlug, isSafeRouteSlug } from "@/lib/slugs";
 
 async function ProductLoader({
   params,
@@ -15,7 +16,11 @@ async function ProductLoader({
   params: Promise<{ slug: string }>;
 }) {
   await connection();
-  const { slug } = await params;
+  const { slug: rawSlug } = await params;
+  const slug = decodeRouteSlug(rawSlug);
+  if (!isSafeRouteSlug(slug)) {
+    notFound();
+  }
 
   const product = await prisma.product.findUnique({
     where: { slug },
