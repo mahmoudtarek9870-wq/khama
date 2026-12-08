@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import {
@@ -105,6 +105,33 @@ export interface ProductDetailData {
   };
 }
 
+function pickRepresentativeSizeMap(
+  variants: ProductDetailData["variants"]
+): Map<ProductSize, ProductDetailData["variants"][number]> {
+  const bySize = new Map<ProductSize, ProductDetailData["variants"][number]>();
+  for (const v of variants) {
+    const existing = bySize.get(v.size);
+    if (!existing || v.stockQuantity > existing.stockQuantity) {
+      bySize.set(v.size, v);
+    }
+  }
+  return bySize;
+}
+
+function resolveNextSelectedSize(
+  prevSize: ProductSize,
+  variants: ProductDetailData["variants"]
+): ProductSize {
+  const bySize = pickRepresentativeSizeMap(variants);
+  const current = bySize.get(prevSize);
+  if (current && current.stockQuantity > 0) {
+    return prevSize;
+  }
+  const firstInStock = variants.find((v) => v.stockQuantity > 0);
+  if (firstInStock) return firstInStock.size;
+  return current ? prevSize : variants[0]?.size ?? prevSize;
+}
+
 export function ProductDetailClient({
   initialProduct,
 }: {
@@ -119,16 +146,7 @@ export function ProductDetailClient({
 
   // One representative variant per size (prefer highest available stock)
   const sizeVariants = useMemo(() => {
-    const bySize = new Map<
-      ProductSize,
-      ProductDetailData["variants"][number]
-    >();
-    for (const v of product.variants) {
-      const existing = bySize.get(v.size);
-      if (!existing || v.stockQuantity > existing.stockQuantity) {
-        bySize.set(v.size, v);
-      }
-    }
+    const bySize = pickRepresentativeSizeMap(product.variants);
     return PRODUCT_SIZES.filter((sz) => bySize.has(sz)).map(
       (sz) => bySize.get(sz)!
     );
@@ -139,6 +157,78 @@ export function ProductDetailClient({
     const firstInStock = product.variants.find((v) => v.stockQuantity > 0);
     return firstInStock?.size ?? product.variants[0]?.size ?? "M";
   });
+
+  const applyLiveProduct = useCallback((nextProduct: ProductDetailData) => {
+    setProduct(nextProduct);
+    setSelectedSize((prevSize) =>
+      resolveNextSelectedSize(prevSize, nextProduct.variants)
+    );
+  }, []);
+
+  // Keep local state in sync when server RSC props update across client navigations
+  const prevInitialRef = useRef(initialProduct);
+  useEffect(() => {
+    if (prevInitialRef.current === initialProduct) return;
+    prevInitialRef.current = initialProduct;
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (!cancelled) {
+        applyLiveProduct(initialProduct);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [initialProduct, applyLiveProduct]);
+
+  // Bypass Next.js Client Router Cache and bfcache so restocks appear immediately
+  useEffect(() => {
+    let activeController: AbortController | null = null;
+    let disposed = false;
+    const encodedSlug = encodeRouteSlug(initialProduct.slug);
+
+    const syncLiveProduct = () => {
+      activeController?.abort();
+      const controller = new AbortController();
+      activeController = controller;
+
+      fetch(`/api/products/${encodedSlug}`, {
+        cache: "no-store",
+        signal: controller.signal,
+      })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((payload: { product?: ProductDetailData } | null) => {
+          if (disposed || controller.signal.aborted || !payload?.product) return;
+          applyLiveProduct(payload.product);
+        })
+        .catch(() => {
+          // Ignore abort / transient offline fetch; SSR initialProduct stays active
+        });
+    };
+
+    syncLiveProduct();
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        syncLiveProduct();
+      }
+    };
+    const handlePageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) {
+        syncLiveProduct();
+      }
+    };
+
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    window.addEventListener("pageshow", handlePageShow);
+
+    return () => {
+      disposed = true;
+      activeController?.abort();
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      window.removeEventListener("pageshow", handlePageShow);
+    };
+  }, [initialProduct.slug, applyLiveProduct]);
 
   // Deduplicated product gallery
   const galleryImages = useMemo(() => {
@@ -339,7 +429,9 @@ export function ProductDetailClient({
       });
       if (refreshed.ok) {
         const refreshedData = await refreshed.json();
-        setProduct(refreshedData.product);
+        if (refreshedData?.product) {
+          applyLiveProduct(refreshedData.product);
+        }
       }
       setComment("");
       showToast(

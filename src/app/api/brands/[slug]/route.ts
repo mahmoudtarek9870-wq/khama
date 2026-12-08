@@ -81,7 +81,7 @@ export async function GET(
       },
       {
         headers: {
-          "Cache-Control": "public, s-maxage=60, stale-while-revalidate=300",
+          "Cache-Control": "private, no-store, max-age=0",
           Vary: "x-mersal-affinity, x-mersal-cart, x-mersal-session",
         },
       }

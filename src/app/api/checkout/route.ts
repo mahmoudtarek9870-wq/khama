@@ -12,6 +12,7 @@ import {
 import { isOnlineGatewaysEnabled, roundMoney } from "@/lib/constants";
 import { assertSameOrigin } from "@/lib/http";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
+import { revalidateStorefrontPaths } from "@/lib/revalidate-storefront";
 import { readPrivateObjectMetadata } from "@/lib/storage-provider";
 import {
   checkoutSchema,
@@ -392,6 +393,20 @@ export async function POST(request: NextRequest) {
         }
         throw err;
       }
+    }
+
+    if (order) {
+      const productSlugs: string[] = [];
+      const vendorSlugs: string[] = [];
+      for (const vo of order.vendorOrders) {
+        if (vo.vendor?.slug) vendorSlugs.push(vo.vendor.slug);
+        for (const item of vo.items) {
+          if (item.variant?.product?.slug) {
+            productSlugs.push(item.variant.product.slug);
+          }
+        }
+      }
+      revalidateStorefrontPaths({ productSlugs, vendorSlugs });
     }
 
     return NextResponse.json({ order }, { status: 201 });

@@ -54,9 +54,7 @@ export async function GET(request: NextRequest) {
       { outfits },
       {
         headers: {
-          "Cache-Control": boundedAffinity
-            ? "private, no-store"
-            : "public, s-maxage=60, stale-while-revalidate=300",
+          "Cache-Control": "private, no-store, max-age=0",
           Vary: "x-mersal-affinity",
         },
       }

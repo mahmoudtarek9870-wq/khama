@@ -6,6 +6,7 @@ import { queryCatalogProducts } from "@/lib/catalog";
 import { buildGarmentImageUrl } from "@/lib/garment-svg";
 import { PRODUCT_SIZES } from "@/lib/constants";
 import { assertSameOrigin, parseJsonBody } from "@/lib/http";
+import { revalidateStorefrontPaths } from "@/lib/revalidate-storefront";
 import { generateAsciiSlug } from "@/lib/slugs";
 import {
   MAX_AFFINITY_HEADER_BYTES,
@@ -100,9 +101,7 @@ export async function GET(request: NextRequest) {
       { products },
       {
         headers: {
-          "Cache-Control": boundedAffinity
-            ? "private, no-store"
-            : "public, s-maxage=60, stale-while-revalidate=300",
+          "Cache-Control": "private, no-store, max-age=0",
           Vary: "x-mersal-affinity",
         },
       }
@@ -271,6 +270,11 @@ export async function POST(request: NextRequest) {
         where: { id: product.id },
         include: { variants: true, images: true, category: true },
       });
+    });
+
+    revalidateStorefrontPaths({
+      productSlugs: created ? [created.slug] : [slug],
+      vendorSlugs: [vendor.slug],
     });
 
     return NextResponse.json({ product: created }, { status: 201 });

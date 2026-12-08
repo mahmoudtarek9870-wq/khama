@@ -4,6 +4,7 @@ import { requireVendorSession } from "@/lib/auth";
 import { roundMoney } from "@/lib/constants";
 import { assertSameOrigin, parseJsonBody } from "@/lib/http";
 import { formatOutfitDTO, OUTFIT_QUERY_INCLUDE } from "@/lib/outfits";
+import { revalidateStorefrontPaths } from "@/lib/revalidate-storefront";
 import { vendorOutfitUpdateSchema } from "@/lib/validations";
 
 export async function PATCH(
@@ -134,6 +135,11 @@ export async function PATCH(
       });
     });
 
+    revalidateStorefrontPaths({
+      vendorSlugs: [auth.vendor.slug],
+      outfitSlugs: [updated.slug],
+    });
+
     return NextResponse.json({ outfit: formatOutfitDTO(updated) });
   } catch {
     return NextResponse.json(
@@ -157,7 +163,7 @@ export async function DELETE(
     const { id } = await context.params;
     const existing = await prisma.outfit.findUnique({
       where: { id },
-      select: { id: true, vendorId: true },
+      select: { id: true, vendorId: true, slug: true },
     });
 
     if (!existing) {
@@ -169,6 +175,11 @@ export async function DELETE(
 
     // Deletes ONLY Outfit and cascading OutfitItem rows; underlying Products stay untouched
     await prisma.outfit.delete({ where: { id } });
+
+    revalidateStorefrontPaths({
+      vendorSlugs: [auth.vendor.slug],
+      outfitSlugs: [existing.slug],
+    });
 
     return NextResponse.json({ deleted: true, id });
   } catch {

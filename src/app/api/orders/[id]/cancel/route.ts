@@ -7,6 +7,7 @@ import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import { customerCancelOrderSchema } from "@/lib/validations";
 import { restoreSubOrderStock, syncParentOrderStatus } from "@/lib/ledger";
 import { recordAuditLog } from "@/lib/audit";
+import { revalidateStorefrontPaths } from "@/lib/revalidate-storefront";
 
 const CANCELLABLE_SUBORDER_STATUSES: ReadonlyArray<VendorOrderStatus> = [
   "PENDING_CONFIRMATION",
@@ -75,6 +76,16 @@ export async function POST(
               id: true,
               vendorId: true,
               status: true,
+              vendor: { select: { slug: true } },
+              items: {
+                select: {
+                  variant: {
+                    select: {
+                      product: { select: { slug: true } },
+                    },
+                  },
+                },
+              },
             },
           },
         },
@@ -178,9 +189,22 @@ export async function POST(
         },
       });
 
+      const productSlugs: string[] = [];
+      const vendorSlugs: string[] = [];
+      for (const vo of cancellableTargets) {
+        if (vo.vendor?.slug) vendorSlugs.push(vo.vendor.slug);
+        for (const item of vo.items) {
+          if (item.variant?.product?.slug) {
+            productSlugs.push(item.variant.product.slug);
+          }
+        }
+      }
+
       return {
         order: refreshedOrder,
         cancelledVendorOrderIds: cancelledIds,
+        productSlugs,
+        vendorSlugs,
       };
     });
 
@@ -196,6 +220,11 @@ export async function POST(
         cancelledVendorOrderIds: result.cancelledVendorOrderIds,
         reason: cancelReason,
       },
+    });
+
+    revalidateStorefrontPaths({
+      productSlugs: result.productSlugs,
+      vendorSlugs: result.vendorSlugs,
     });
 
     return NextResponse.json({

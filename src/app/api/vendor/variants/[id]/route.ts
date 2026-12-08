@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireVendorSession } from "@/lib/auth";
 import { assertSameOrigin, parseJsonBody } from "@/lib/http";
+import { revalidateStorefrontPaths } from "@/lib/revalidate-storefront";
 import { vendorVariantUpdateSchema } from "@/lib/validations";
 
 export async function PATCH(
@@ -28,7 +29,15 @@ export async function PATCH(
 
     const variant = await prisma.productVariant.findUnique({
       where: { id },
-      include: { product: { select: { vendorId: true } } },
+      include: {
+        product: {
+          select: {
+            vendorId: true,
+            slug: true,
+            vendor: { select: { slug: true } },
+          },
+        },
+      },
     });
 
     if (!variant) {
@@ -46,6 +55,11 @@ export async function PATCH(
           ? { priceOverride: parsed.data.priceOverride }
           : {}),
       },
+    });
+
+    revalidateStorefrontPaths({
+      productSlugs: [variant.product.slug],
+      vendorSlugs: [variant.product.vendor.slug],
     });
 
     return NextResponse.json({ variant: updated });

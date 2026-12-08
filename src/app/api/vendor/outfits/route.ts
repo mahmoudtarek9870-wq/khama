@@ -5,6 +5,7 @@ import { roundMoney } from "@/lib/constants";
 import { assertSameOrigin, parseJsonBody } from "@/lib/http";
 import { formatOutfitDTO, OUTFIT_QUERY_INCLUDE } from "@/lib/outfits";
 import { suggestOutfitGender } from "@/lib/gender";
+import { revalidateStorefrontPaths } from "@/lib/revalidate-storefront";
 import { generateAsciiSlug } from "@/lib/slugs";
 import { vendorOutfitCreateSchema } from "@/lib/validations";
 
@@ -106,6 +107,11 @@ export async function POST(request: NextRequest) {
         },
       },
       include: OUTFIT_QUERY_INCLUDE,
+    });
+
+    revalidateStorefrontPaths({
+      vendorSlugs: [auth.vendor.slug],
+      outfitSlugs: [created.slug],
     });
 
     return NextResponse.json(

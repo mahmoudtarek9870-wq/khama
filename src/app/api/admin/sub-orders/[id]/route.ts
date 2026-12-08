@@ -10,6 +10,7 @@ import {
   syncParentOrderStatus,
 } from "@/lib/ledger";
 import { roundMoney } from "@/lib/constants";
+import { revalidateStorefrontPaths } from "@/lib/revalidate-storefront";
 
 export async function PATCH(
   request: NextRequest,
@@ -38,7 +39,19 @@ export async function PATCH(
     const result = await prisma.$transaction(async (tx) => {
       const existing = await tx.vendorOrder.findUnique({
         where: { id },
-        include: { order: true, vendor: true },
+        include: {
+          order: true,
+          vendor: true,
+          items: {
+            include: {
+              variant: {
+                include: {
+                  product: { select: { slug: true } },
+                },
+              },
+            },
+          },
+        },
       });
       if (!existing) {
         throw new SafeDomainError("الشحنة غير موجودة", 404);
@@ -105,10 +118,11 @@ export async function PATCH(
       });
 
       let ledgerEntry = null;
+      let restoredStock = false;
       if (input.status === "DELIVERED") {
         ledgerEntry = await postDeliveryLedgerEntry(tx, existing.id);
       } else if (input.status === "CANCELLED" || input.status === "RETURNED") {
-        await restoreSubOrderStock(tx, existing.id);
+        restoredStock = await restoreSubOrderStock(tx, existing.id);
 
         // If previously DELIVERED and an UNSETTLED ledger entry exists, record an adjustment
         if (input.status === "RETURNED") {
@@ -151,7 +165,13 @@ export async function PATCH(
 
       await syncParentOrderStatus(tx, existing.orderId);
 
-      return { vendorOrder: updated, ledgerEntry };
+      return {
+        vendorOrder: updated,
+        ledgerEntry,
+        restoredStock,
+        vendorSlug: existing.vendor.slug,
+        productSlugs: existing.items.map((item) => item.variant.product.slug),
+      };
     });
 
     await recordAuditLog({
@@ -167,7 +187,17 @@ export async function PATCH(
       },
     });
 
-    return NextResponse.json(result);
+    if (result.restoredStock) {
+      revalidateStorefrontPaths({
+        productSlugs: result.productSlugs,
+        vendorSlugs: [result.vendorSlug],
+      });
+    }
+
+    return NextResponse.json({
+      vendorOrder: result.vendorOrder,
+      ledgerEntry: result.ledgerEntry,
+    });
   } catch (err) {
     if (err instanceof SafeDomainError) {
       return NextResponse.json({ error: err.message }, { status: err.status });

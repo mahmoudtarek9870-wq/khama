@@ -5,6 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { NextRequest } from "next/server";
 import { PRODUCTION_CATEGORIES } from "../scripts/seed-categories";
+import { revalidateStorefrontPaths } from "../src/lib/revalidate-storefront";
 import {
   DELETE as adminCategoriesDelete,
   PATCH as adminCategoriesPatch,
@@ -570,4 +571,57 @@ test("decodeRouteSlug & generateAsciiSlug handle Arabic URL slugs cleanly", () =
       `${rel} must validate slug with isSafeRouteSlug`
     );
   }
+});
+
+test("real-time product stock disables edge caching and revalidates mutated paths", () => {
+  // Calling revalidateStorefrontPaths outside Next request scope must not throw
+  revalidateStorefrontPaths({
+    productSlugs: ["هودي-ازرق-cc4f6b", "classic-hoodie-a1b2c3"],
+    vendorSlugs: ["brand-68849"],
+    outfitSlugs: ["winter-outfit-a1b2c3"],
+  });
+
+  const root = process.cwd();
+  for (const apiPath of [
+    "src/app/api/products/[slug]/route.ts",
+    "src/app/api/products/route.ts",
+    "src/app/api/brands/[slug]/route.ts",
+    "src/app/api/outfits/route.ts",
+  ]) {
+    const src = fs.readFileSync(path.join(root, apiPath), "utf8");
+    assert.ok(
+      src.includes("private, no-store, max-age=0"),
+      `${apiPath} must disable shared/stale edge cache`
+    );
+    assert.equal(
+      src.includes("s-maxage"),
+      false,
+      `${apiPath} must not set s-maxage on live inventory endpoints`
+    );
+  }
+
+  for (const mutationRoute of [
+    "src/app/api/vendor/variants/[id]/route.ts",
+    "src/app/api/vendor/products/[id]/route.ts",
+    "src/app/api/products/route.ts",
+    "src/app/api/checkout/route.ts",
+    "src/app/api/orders/[id]/cancel/route.ts",
+    "src/app/api/admin/sub-orders/[id]/route.ts",
+    "src/app/api/vendor/outfits/route.ts",
+    "src/app/api/vendor/outfits/[id]/route.ts",
+  ]) {
+    const src = fs.readFileSync(path.join(root, mutationRoute), "utf8");
+    assert.ok(
+      src.includes("revalidateStorefrontPaths"),
+      `${mutationRoute} must revalidate affected storefront paths`
+    );
+  }
+
+  const productClientSrc = fs.readFileSync(
+    path.join(root, "src/components/ProductDetailClient.tsx"),
+    "utf8"
+  );
+  assert.ok(productClientSrc.includes("AbortController"));
+  assert.ok(productClientSrc.includes('cache: "no-store"'));
+  assert.ok(productClientSrc.includes("resolveNextSelectedSize"));
 });

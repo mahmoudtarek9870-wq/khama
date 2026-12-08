@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireVendorSession } from "@/lib/auth";
 import { assertSameOrigin, parseJsonBody } from "@/lib/http";
+import { revalidateStorefrontPaths } from "@/lib/revalidate-storefront";
 import { productGenderSchema } from "@/lib/validations";
 import { assertVendorCanPublish } from "@/lib/vendor-onboarding";
 
@@ -54,7 +55,10 @@ export async function PATCH(
       return NextResponse.json({ error: "بيانات غير صالحة" }, { status: 400 });
     }
 
-    const product = await prisma.product.findUnique({ where: { id } });
+    const product = await prisma.product.findUnique({
+      where: { id },
+      include: { vendor: { select: { slug: true } } },
+    });
     if (!product) {
       return NextResponse.json({ error: "المنتج غير موجود" }, { status: 404 });
     }
@@ -137,6 +141,11 @@ export async function PATCH(
           ? { sizeChartJson: nextSizeChartJson }
           : {}),
       },
+    });
+
+    revalidateStorefrontPaths({
+      productSlugs: [updated.slug],
+      vendorSlugs: [product.vendor.slug],
     });
 
     return NextResponse.json({ product: updated });
